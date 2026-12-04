@@ -106,6 +106,8 @@ fn main() {
     let (watched, failed) = (status.clone(), status.clone());
     app.run(move |cx: &mut App| {
         init(cx);
+        // Questions such as "Remove this notebook?" in the app's own dialog, not the platform's or GPUI's.
+        ui_kit::prompt::install(|_| note_page::style::palette(), cx);
         shell::set_listed(listed, cx);
         shell::set_notebook_files(config, runtime::default_recent_path(), cx);
         shell::watch_exit_status(watched, cx);

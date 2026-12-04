@@ -10,6 +10,7 @@ pub mod icon;
 pub mod look;
 pub mod menu;
 pub mod probe;
+pub mod prompt;
 pub mod segmented;
 pub mod tooltip;
 
@@ -170,5 +171,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("space", gpui::NoAction, Some(button::BUTTON)),
         KeyBinding::new("left", Left, Some(segmented::SEGMENTS)),
         KeyBinding::new("right", Right, Some(segmented::SEGMENTS)),
+        KeyBinding::new("enter", prompt::Confirm, Some(prompt::PROMPT)),
+        KeyBinding::new("escape", prompt::Dismiss, Some(prompt::PROMPT)),
+        KeyBinding::new("tab", prompt::Next, Some(prompt::PROMPT)),
+        KeyBinding::new("right", prompt::Next, Some(prompt::PROMPT)),
+        KeyBinding::new("shift-tab", prompt::Prev, Some(prompt::PROMPT)),
+        KeyBinding::new("left", prompt::Prev, Some(prompt::PROMPT)),
     ]);
 }
