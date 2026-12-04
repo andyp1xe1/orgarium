@@ -25,6 +25,11 @@ use gpui::{
     Stateful, StatefulInteractiveElement, Styled, actions, div, point, px,
 };
 
+/// A column named `id` that scrolls when its content is taller than it.
+pub fn scrolling(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
+    div().id(id).overflow_y_scroll()
+}
+
 /// A popover card, named `id` and read out as a dialog called `label`.
 pub fn dialog(id: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
     div().id(id).probe(id).role(Role::Dialog).aria_label(label)

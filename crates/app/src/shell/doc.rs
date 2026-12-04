@@ -104,6 +104,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        super::registry::record_recent(&path, cx);
         let reader = page_reader(&page);
         match register_base {
             Some(base) => {

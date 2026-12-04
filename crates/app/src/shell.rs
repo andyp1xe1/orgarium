@@ -29,9 +29,11 @@ pub(crate) use doc::{LoadedNote, load_note};
 #[cfg(test)]
 pub(super) use registry::store;
 pub use registry::{
-    focus_existing, init_store, persist_session, quit_on_signal, read_listed, request_quit,
-    set_listed, watch_exit_status,
+    config_file, focus_existing, init_store, listed, persist_session, quit_on_signal, read_listed,
+    recent_file, request_quit, set_listed, set_notebook_files, watch_exit_status,
 };
+#[cfg(test)]
+pub(crate) use tests::app as test_app;
 
 use gpui::{
     Context, CursorStyle, Decorations, Div, Entity, FocusHandle, FontWeight, HitboxBehavior,
@@ -176,21 +178,13 @@ impl Shell {
             .text_size(px(13.))
             .child(self.steps(cx))
             .child(
-                div()
+                drag_area()
                     .flex_1()
                     .h_full()
                     .flex()
                     .gap_2()
                     .items_center()
                     .text_color(style::muted())
-                    .window_control_area(WindowControlArea::Drag)
-                    .on_mouse_down(MouseButton::Left, |e, window, _| {
-                        if e.click_count == 2 {
-                            window.zoom_window();
-                        } else {
-                            window.start_window_move();
-                        }
-                    })
                     .child(self.name())
                     .children(self.error.as_ref().map(|e| {
                         div()
@@ -227,28 +221,14 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let floating = matches!(
-            window.window_decorations(),
-            Decorations::Client { tiling } if !tiling.is_tiled()
-        ) && !window.is_maximized()
-            && !window.is_fullscreen();
-        if !floating {
-            window.set_client_inset(px(0.));
-        }
         let body = div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(style::paper())
-            .when(floating, |d| {
-                d.border_1().border_color(style::faint()).rounded(px(10.))
-            })
-            .overflow_hidden()
             .child(self.header(cx))
             .child(div().flex_1().min_h_0().child(self.page.clone()));
-        div()
+        framed(body, window)
             .key_context("App")
-            .size_full()
             .on_action(cx.listener(|shell, _: &SaveNow, _, cx| {
                 shell.save_now(cx);
             }))
@@ -266,9 +246,43 @@ impl Render for Shell {
             .on_action(cx.listener(|shell, _: &Quit, _, cx| {
                 shell.request_quit(cx);
             }))
-            .when(floating, |d| apply_floating_frame(d, window))
-            .child(body)
     }
+}
+
+/// Where a press moves the window, and a double press maximizes it: a header's empty part.
+pub(crate) fn drag_area() -> Div {
+    div()
+        .window_control_area(WindowControlArea::Drag)
+        .on_mouse_down(MouseButton::Left, |e, window, _| {
+            if e.click_count == 2 {
+                window.zoom_window();
+            } else {
+                window.start_window_move();
+            }
+        })
+}
+
+/// A window's client-drawn frame around `body`: the paper, and while the window floats, a border, rounded corners,
+/// and edges to resize it by.
+pub(crate) fn framed(body: Div, window: &mut Window) -> Div {
+    let floating = matches!(
+        window.window_decorations(),
+        Decorations::Client { tiling } if !tiling.is_tiled()
+    ) && !window.is_maximized()
+        && !window.is_fullscreen();
+    if !floating {
+        window.set_client_inset(px(0.));
+    }
+    let body = body
+        .bg(style::paper())
+        .when(floating, |d| {
+            d.border_1().border_color(style::faint()).rounded(px(10.))
+        })
+        .overflow_hidden();
+    div()
+        .size_full()
+        .when(floating, |d| apply_floating_frame(d, window))
+        .child(body)
 }
 
 /// Add resize hitboxes and inset padding for floating client-decorated windows.

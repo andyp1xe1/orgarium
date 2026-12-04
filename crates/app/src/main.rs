@@ -2,6 +2,7 @@
 mod cli;
 #[cfg(test)]
 mod cli_tests;
+mod home;
 mod launch;
 mod licenses;
 mod shell;
@@ -40,9 +41,6 @@ fn initial_entries(notes: Vec<PathBuf>, daemon: bool) -> (Vec<SessionEntry>, boo
         let entries = runtime::default_session_path()
             .and_then(|f| runtime::load_session(&f).ok())
             .unwrap_or_default();
-        if entries.is_empty() {
-            fail(cli::USAGE);
-        }
         return (entries, true);
     }
     let entries = notes
@@ -86,12 +84,16 @@ fn main() {
         None
     } else {
         match SingleInstance::acquire(&paths) {
+            InstanceRole::HandedOff if paths.is_empty() && SingleInstance::ask_home() => {
+                return report("already running, showed the launch screen there");
+            }
             InstanceRole::HandedOff => return report("already running, opened the notes there"),
             InstanceRole::Primary { guard, incoming } => Some((guard, incoming)),
             InstanceRole::Standalone => None,
         }
     };
-    let listed = shell::read_listed();
+    let config = runtime::ConfigFile::user();
+    let listed = shell::read_listed(config.as_ref());
     let (url_tx, url_rx) = async_channel::unbounded::<PathBuf>();
     let status = std::rc::Rc::new(std::cell::Cell::new(0));
     let app = gpui_platform::application();
@@ -104,6 +106,7 @@ fn main() {
     app.run(move |cx: &mut App| {
         init(cx);
         shell::set_listed(listed, cx);
+        shell::set_notebook_files(config, runtime::default_recent_path(), cx);
         shell::watch_exit_status(watched, cx);
         if daemon {
             cx.set_quit_mode(QuitMode::Explicit);
@@ -125,6 +128,7 @@ fn main() {
                     cx.update(|cx| match request {
                         Request::Open(path) => open_or_focus(path, cx),
                         Request::Quit => shell::request_quit(cx),
+                        Request::Home => home::show(cx),
                     });
                 }
             })
@@ -149,9 +153,14 @@ fn main() {
                     .await;
             }
             cx.update(|cx| {
-                if !opened && !daemon {
+                // Notes named on the command line that do not open are an error; with nothing to reopen, the
+                // launch screen offers what to open.
+                if !opened && !daemon && !is_resume {
                     failed.set(1);
                     return cx.quit();
+                }
+                if !opened && !daemon {
+                    home::show(cx);
                 }
                 if opened {
                     shell::persist_session(cx);

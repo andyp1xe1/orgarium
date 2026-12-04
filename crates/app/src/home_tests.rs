@@ -1,0 +1,198 @@
+//! The launch screen: what it lists, and each way it opens or starts a note.
+use super::{Home, untitled_in};
+use crate::shell::Shell;
+use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
+use std::fs;
+use std::path::{Path, PathBuf};
+use ui_kit::Controls;
+
+/// A test app whose config and recent list live in `dir`, with the launch screen open.
+fn launch(dir: &Path, listed: Vec<PathBuf>) -> (TestAppContext, WindowHandle<Home>) {
+    let app = crate::shell::test_app();
+    let config = runtime::ConfigFile {
+        path: dir.join("config/config.toml"),
+        home: None,
+    };
+    app.update(|cx| {
+        crate::init(cx);
+        crate::shell::set_listed(listed, cx);
+        crate::shell::set_notebook_files(Some(config), Some(dir.join("state/recent")), cx);
+        super::show(cx);
+    });
+    app.run_until_parked();
+    let home = app.update(|cx| cx.windows().into_iter().find_map(|w| w.downcast::<Home>()));
+    (app, home.expect("the launch screen is open"))
+}
+
+fn press(app: &TestAppContext, home: WindowHandle<Home>, name: &str) {
+    let mut cx = VisualTestContext::from_window(home.into(), app);
+    cx.run_until_parked();
+    let at = cx
+        .update(|_, cx| Controls::get(cx, name))
+        .expect(name)
+        .center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+}
+
+/// The notes open in windows, and whether the launch screen is still open.
+fn windows(app: &TestAppContext) -> (Vec<PathBuf>, bool) {
+    app.run_until_parked();
+    app.update(|cx| {
+        let shells = cx
+            .windows()
+            .into_iter()
+            .filter_map(|w| w.downcast::<Shell>());
+        let notes = shells
+            .filter_map(|w| w.read_with(cx, |s, _| s.path.as_path().to_path_buf()).ok())
+            .collect();
+        let home = cx
+            .windows()
+            .into_iter()
+            .any(|w| w.downcast::<Home>().is_some());
+        (notes, home)
+    })
+}
+
+fn real(dir: &tempfile::TempDir) -> PathBuf {
+    dir.path().canonicalize().unwrap()
+}
+
+#[test]
+fn untitled_names_count_up_and_leave_existing_notes_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    fs::write(root.join("untitled.org"), "kept").unwrap();
+    assert_eq!(untitled_in(&root).unwrap(), root.join("untitled-2.org"));
+    assert_eq!(untitled_in(&root).unwrap(), root.join("untitled-3.org"));
+    assert_eq!(
+        fs::read_to_string(root.join("untitled.org")).unwrap(),
+        "kept"
+    );
+}
+
+#[test]
+fn a_recent_note_opens_and_the_screen_closes_and_gone_notes_are_not_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let (a, gone) = (root.join("a.org"), root.join("gone.org"));
+    fs::write(&a, "* A\n").unwrap();
+    let recent = root.join("state/recent");
+    runtime::record_recent(&recent, &a).unwrap();
+    runtime::record_recent(&recent, &gone).unwrap();
+    let (app, home) = launch(&root, Vec::new());
+    let listed = app
+        .update(|cx| home.read_with(cx, |h, _| h.recent.clone()))
+        .unwrap();
+    assert_eq!(listed, std::slice::from_ref(&a));
+    press(&app, home, "recent-0");
+    assert_eq!(windows(&app), (vec![a.clone()], false));
+    assert_eq!(
+        runtime::load_recent(&recent).unwrap()[0],
+        a,
+        "opening keeps it first"
+    );
+}
+
+#[test]
+fn the_plus_by_a_notebook_starts_a_note_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = real(&dir).join("notes");
+    fs::create_dir(&notes).unwrap();
+    let (app, home) = launch(&real(&dir), vec![notes.clone()]);
+    press(&app, home, "new-in-0");
+    let made = notes.join("untitled.org");
+    assert!(made.is_file());
+    assert_eq!(windows(&app), (vec![made], false));
+}
+
+#[test]
+fn new_note_asks_for_a_folder_and_starts_the_note_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let (app, home) = launch(&root, Vec::new());
+    press(&app, home, "new-note");
+    let chosen = root.clone();
+    app.simulate_path_prompt_response(|options| {
+        assert!(options.directories && !options.files);
+        Some(vec![chosen])
+    });
+    assert_eq!(windows(&app), (vec![root.join("untitled.org")], false));
+}
+
+#[test]
+fn open_file_opens_every_chosen_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let (a, b) = (root.join("a.org"), root.join("b.org"));
+    fs::write(&a, "a\n").unwrap();
+    fs::write(&b, "b\n").unwrap();
+    let (app, home) = launch(&root, Vec::new());
+    press(&app, home, "open-file");
+    let chosen = vec![a.clone(), b.clone()];
+    app.simulate_path_prompt_response(|options| {
+        assert!(options.files && options.multiple);
+        Some(chosen)
+    });
+    let (mut open, home_open) = windows(&app);
+    open.sort();
+    assert_eq!((open, home_open), (vec![a, b], false));
+}
+
+#[test]
+fn open_folder_lists_it_in_the_config_and_on_the_screen() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let notes = root.join("notes");
+    fs::create_dir(&notes).unwrap();
+    let (app, home) = launch(&root, Vec::new());
+    press(&app, home, "open-folder");
+    let chosen = notes.clone();
+    app.simulate_path_prompt_response(|_| Some(vec![chosen]));
+    app.run_until_parked();
+    let config = runtime::ConfigFile {
+        path: root.join("config/config.toml"),
+        home: None,
+    };
+    let listed: Vec<_> = config
+        .load()
+        .unwrap()
+        .notebooks
+        .into_iter()
+        .map(|n| n.path)
+        .collect();
+    assert_eq!(listed, std::slice::from_ref(&notes));
+    let shown = app
+        .update(|cx| home.read_with(cx, |h, _| h.notebooks.clone()))
+        .unwrap();
+    assert_eq!(shown, [notes]);
+    assert_eq!(
+        windows(&app),
+        (Vec::new(), true),
+        "the screen stays to start a note"
+    );
+}
+
+#[test]
+fn a_cancelled_prompt_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, home) = launch(&real(&dir), Vec::new());
+    press(&app, home, "new-note");
+    app.simulate_path_prompt_response(|_| None);
+    assert_eq!(windows(&app), (Vec::new(), true));
+    assert!(!real(&dir).join("untitled.org").exists());
+}
+
+#[test]
+fn showing_it_again_brings_the_same_window_forward() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _) = launch(&real(&dir), Vec::new());
+    app.update(super::show);
+    let count = app.update(|cx| {
+        cx.windows()
+            .into_iter()
+            .filter(|w| w.downcast::<Home>().is_some())
+            .count()
+    });
+    assert_eq!(count, 1);
+}

@@ -22,6 +22,9 @@ struct Notebooks {
     by_scope: BTreeMap<Scope, WeakEntity<Notebook>>,
     /// The folders `config.toml` lists, with symbolic links resolved.
     listed: Arc<Vec<PathBuf>>,
+    /// The config the launch screen adds notebooks to, and the list of recent notes; none in tests.
+    config: Option<runtime::ConfigFile>,
+    recent: Option<PathBuf>,
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
     session: Option<SessionWriter>,
     quit_task: Option<Task<()>>,
@@ -101,10 +104,10 @@ pub(super) fn acquire_notebook(scope: Scope, cx: &mut App) -> Entity<Notebook> {
     notebook
 }
 
-/// The folders `config.toml` lists, with symbolic links resolved. A config that does not read is reported, and a
-/// listed folder that is not there is left out.
-pub fn read_listed() -> Vec<PathBuf> {
-    let Some(file) = runtime::ConfigFile::user() else {
+/// The folders `file` lists, with symbolic links resolved. A config that does not read is reported, and a listed
+/// folder that is not there is left out.
+pub fn read_listed(file: Option<&runtime::ConfigFile>) -> Vec<PathBuf> {
+    let Some(file) = file else {
         return Vec::new();
     };
     match file.load() {
@@ -127,7 +130,39 @@ pub fn set_listed(listed: Vec<PathBuf>, cx: &mut App) {
     }
 }
 
-pub(super) fn listed(cx: &App) -> Arc<Vec<PathBuf>> {
+/// Use `config` for the notebooks the launch screen adds and `recent` for the notes opened lately.
+pub fn set_notebook_files(
+    config: Option<runtime::ConfigFile>,
+    recent: Option<PathBuf>,
+    cx: &mut App,
+) {
+    if let Some(n) = notebooks_mut(cx) {
+        (n.config, n.recent) = (config, recent);
+    }
+}
+
+pub fn config_file(cx: &App) -> Option<runtime::ConfigFile> {
+    cx.try_global::<Notebooks>().and_then(|n| n.config.clone())
+}
+
+pub fn recent_file(cx: &App) -> Option<PathBuf> {
+    cx.try_global::<Notebooks>().and_then(|n| n.recent.clone())
+}
+
+/// Put `path` first among the recent notes, off the UI thread.
+pub(super) fn record_recent(path: &CanonicalPath, cx: &mut App) {
+    if let Some(file) = recent_file(cx) {
+        let note = path.as_path().to_path_buf();
+        runtime::spawn_io(cx, move || {
+            if let Err(e) = runtime::record_recent(&file, &note) {
+                crate::report(format_args!("{}: {e}", file.display()));
+            }
+        })
+        .detach();
+    }
+}
+
+pub fn listed(cx: &App) -> Arc<Vec<PathBuf>> {
     cx.try_global::<Notebooks>()
         .map(|n| Arc::clone(&n.listed))
         .unwrap_or_default()

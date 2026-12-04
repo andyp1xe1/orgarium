@@ -9,7 +9,8 @@ usage: orgarium [-df] [NOTE.org...]
        orgarium --quit | --licenses | --help
 
 Open the notes in the running app. If it is not running, start it in the background.
-With no notes, open the notes that were open when the app last quit, unless -d is given.
+With no notes, open the notes that were open when the app last quit, or the launch screen
+if there were none. With -d and no notes, open nothing.
 In the background, the app writes its log to $XDG_STATE_HOME/orgarium/log.
 
   -d, --daemon      keep the app running with no windows open

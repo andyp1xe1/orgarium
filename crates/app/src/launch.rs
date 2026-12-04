@@ -17,13 +17,18 @@ pub(crate) enum Started {
     TimedOut,
 }
 
-/// Hand `open` to the running app, or start one in the background with `flags` and `notes` and wait until it is up.
+/// Hand `open` to the running app, or with nothing to open ask it for the launch screen; else start one in the
+/// background with `flags` and `notes` and wait until it is up.
 pub(crate) fn in_background(
     flags: &[&str],
     notes: &[CanonicalPath],
     open: &[CanonicalPath],
 ) -> i32 {
-    if SingleInstance::open_in_running(open) {
+    let handed = match open {
+        [] => SingleInstance::ask_home(),
+        open => SingleInstance::open_in_running(open),
+    };
+    if handed {
         return 0;
     }
     let Some(log) = runtime::default_log_path() else {
