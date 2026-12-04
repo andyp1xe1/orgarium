@@ -10,7 +10,10 @@ The mark is an italic O drawn as a coil of wire, with an r woven through it. The
 | ~tile-org-teal.svg~ | App icon                     | Org's sage O, cream r, on ink          |
 | ~tile-org-dark.svg~ | App icon                     | Org's sage O, cream r, on dark teal    |
 | ~tile-org-mane.svg~ | App icon                     | Orange O, cream r, on dark teal        |
+| ~banner-orange.svg~ | Banner, to look at           | Orange O, ink letters, on nothing      |
 
 The seal always keeps the O and the r cream. Only its disc changes colour.
+
+The banner is the logo's woven O and r beginning the name, with nothing behind them: where the logo paints a band of background, the banner cuts it out. The app draws it from two layers on one viewBox, ~banner-wires.svg~ and ~banner-letters.svg~, and fills each from the theme, the wires with the accent and the letters with the ink, so it suits a light or a dark ground. ~banner-orange.svg~ is both in fixed colours.
 
 ~draw.py~ draws every file. Change the colours or the layout there and run it again. Its first lines say how to run it.
