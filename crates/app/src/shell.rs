@@ -13,6 +13,8 @@ mod history;
 #[cfg(test)]
 mod labels_tests;
 #[cfg(test)]
+mod leaving_tests;
+#[cfg(test)]
 mod nav_tests;
 mod registry;
 mod reload;
@@ -21,16 +23,14 @@ mod reload_tests;
 #[cfg(test)]
 mod review_tests;
 #[cfg(test)]
-mod session_tests;
-#[cfg(test)]
 mod tests;
 
 pub(crate) use doc::{LoadedNote, load_note};
 #[cfg(test)]
 pub(super) use registry::store;
 pub use registry::{
-    config_file, focus_existing, init_store, listed, persist_session, quit_on_signal, read_listed,
-    recent_file, request_quit, set_listed, set_notebook_files, watch_exit_status,
+    caret_of, config_file, focus_existing, init_store, listed, quit_on_signal, read_listed,
+    recent_notes, request_quit, set_config, set_listed, set_recent, watch_exit_status,
 };
 #[cfg(test)]
 pub(crate) use tests::app as test_app;

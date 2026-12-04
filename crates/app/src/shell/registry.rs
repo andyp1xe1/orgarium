@@ -1,4 +1,5 @@
-//! Process-wide globals: document store, shared per-notebook index/watcher, window routing, quit flush, and session persistence.
+//! Process-wide globals: document store, shared per-notebook index/watcher, window routing, quit flush, and the recent
+//! notes with their carets.
 use super::{Arrival, Shell, doc::find};
 use gpui::{
     AnyWindowHandle, App, AppContext, AsyncApp, Entity, EntityId, Global, PromptLevel, Task,
@@ -6,7 +7,7 @@ use gpui::{
 };
 use notebook::Scope;
 use runtime::{
-    CanonicalPath, DocumentStore, Notebook, QuitSignal, SaveError, SessionEntry, SessionWriter,
+    CanonicalPath, DocumentStore, Notebook, QuitSignal, RecentNote, RecentWriter, SaveError,
 };
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -22,11 +23,12 @@ struct Notebooks {
     by_scope: BTreeMap<Scope, WeakEntity<Notebook>>,
     /// The folders `config.toml` lists, with symbolic links resolved.
     listed: Arc<Vec<PathBuf>>,
-    /// The config the launch screen adds notebooks to, and the list of recent notes; none in tests.
+    /// The config the launch screen adds notebooks to; none in tests.
     config: Option<runtime::ConfigFile>,
-    recent: Option<PathBuf>,
+    /// The notes opened lately, newest first, each with its caret, and what writes them; no writer in tests.
+    recent: Vec<RecentNote>,
+    recent_writer: Option<RecentWriter>,
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
-    session: Option<SessionWriter>,
     quit_task: Option<Task<()>>,
     use_os_watcher: bool,
     #[cfg(test)]
@@ -47,18 +49,18 @@ pub fn init_store(cx: &mut App) {
     init_runtime(
         cx,
         true,
-        runtime::default_session_path().map(SessionWriter::new),
+        runtime::default_recent_path().map(RecentWriter::new),
     );
 }
 
-pub(super) fn init_runtime(cx: &mut App, use_os_watcher: bool, session: Option<SessionWriter>) {
+pub(super) fn init_runtime(cx: &mut App, use_os_watcher: bool, writer: Option<RecentWriter>) {
     if cx.try_global::<Store>().is_none() {
         let store = cx.new(|_| DocumentStore::new());
         cx.set_global(Store(store));
     }
     if cx.try_global::<Notebooks>().is_none() {
         cx.set_global(Notebooks {
-            session,
+            recent_writer: writer,
             use_os_watcher,
             ..Default::default()
         });
@@ -67,11 +69,11 @@ pub(super) fn init_runtime(cx: &mut App, use_os_watcher: bool, session: Option<S
 }
 
 #[cfg(test)]
-pub(super) fn set_session_writer_for_test(file: PathBuf, cx: &mut App) {
+pub(super) fn set_recent_writer_for_test(file: PathBuf, cx: &mut App) {
     if !cx.has_global::<Notebooks>() {
         cx.set_global(Notebooks::default());
     }
-    cx.global_mut::<Notebooks>().session = Some(SessionWriter::new(file));
+    cx.global_mut::<Notebooks>().recent_writer = Some(RecentWriter::new(file));
 }
 
 #[cfg(test)]
@@ -130,14 +132,17 @@ pub fn set_listed(listed: Vec<PathBuf>, cx: &mut App) {
     }
 }
 
-/// Use `config` for the notebooks the launch screen adds and `recent` for the notes opened lately.
-pub fn set_notebook_files(
-    config: Option<runtime::ConfigFile>,
-    recent: Option<PathBuf>,
-    cx: &mut App,
-) {
+/// Use `config` for the notebooks the launch screen adds.
+pub fn set_config(config: Option<runtime::ConfigFile>, cx: &mut App) {
     if let Some(n) = notebooks_mut(cx) {
-        (n.config, n.recent) = (config, recent);
+        n.config = config;
+    }
+}
+
+/// Start from `recent`, the notes read at launch.
+pub fn set_recent(recent: Vec<RecentNote>, cx: &mut App) {
+    if let Some(n) = notebooks_mut(cx) {
+        n.recent = recent;
     }
 }
 
@@ -145,20 +150,40 @@ pub fn config_file(cx: &App) -> Option<runtime::ConfigFile> {
     cx.try_global::<Notebooks>().and_then(|n| n.config.clone())
 }
 
-pub fn recent_file(cx: &App) -> Option<PathBuf> {
-    cx.try_global::<Notebooks>().and_then(|n| n.recent.clone())
+/// The notes opened lately, newest first.
+pub fn recent_notes(cx: &App) -> Vec<RecentNote> {
+    cx.try_global::<Notebooks>()
+        .map(|n| n.recent.clone())
+        .unwrap_or_default()
 }
 
-/// Put `path` first among the recent notes, off the UI thread.
-pub(super) fn record_recent(path: &CanonicalPath, cx: &mut App) {
-    if let Some(file) = recent_file(cx) {
-        let note = path.as_path().to_path_buf();
-        runtime::spawn_io(cx, move || {
-            if let Err(e) = runtime::record_recent(&file, &note) {
-                crate::report(format_args!("{}: {e}", file.display()));
-            }
-        })
-        .detach();
+/// Where the caret was when `path` was last seen.
+pub fn caret_of(path: &CanonicalPath, cx: &App) -> Option<usize> {
+    let n = cx.try_global::<Notebooks>()?;
+    n.recent.iter().find(|r| r.path == *path).map(|r| r.caret)
+}
+
+/// Put `path` first among the recent notes, at `caret`: a note was opened.
+pub(super) fn remember(path: &CanonicalPath, caret: usize, cx: &mut App) {
+    edit_recent(cx, |list| runtime::remember(list, path, caret));
+}
+
+/// Keep `caret` as where `path` was, in its place in the list: a note was saved or left.
+pub(super) fn keep_caret(path: &CanonicalPath, caret: usize, cx: &mut App) {
+    edit_recent(cx, |list| match list.iter_mut().find(|r| r.path == *path) {
+        Some(note) => note.caret = caret,
+        None => runtime::remember(list, path, caret),
+    });
+}
+
+/// Change the list, then write it off the UI thread.
+fn edit_recent(cx: &mut App, change: impl FnOnce(&mut Vec<RecentNote>)) {
+    let bg = cx.background_executor().clone();
+    if let Some(n) = notebooks_mut(cx) {
+        change(&mut n.recent);
+        if let Some(writer) = n.recent_writer.as_mut() {
+            writer.enqueue(n.recent.clone(), &bg);
+        }
     }
 }
 
@@ -229,41 +254,18 @@ pub(super) fn focus_open_note(
     .is_ok()
 }
 
-pub(super) fn collect_session(
-    current: Option<SessionEntry>,
-    skip: Option<EntityId>,
-    cx: &App,
-) -> Vec<SessionEntry> {
-    current
-        .into_iter()
-        .chain(
-            live_shells(skip, cx)
-                .into_iter()
-                .map(|(_, s)| s.read(cx).session_entry(cx)),
-        )
-        .collect()
-}
-
-pub fn persist_session(cx: &mut App) {
-    enqueue_session(collect_session(None, None, cx), cx);
-}
-
-pub(super) fn enqueue_session(entries: Vec<SessionEntry>, cx: &mut App) {
-    let bg = cx.background_executor().clone();
-    if cx.has_global::<Notebooks>()
-        && let Some(w) = cx.global_mut::<Notebooks>().session.as_mut()
-    {
-        w.enqueue(entries, &bg);
+/// Keep every open note's caret, then write the list; done once the list is on disk.
+fn flush_recent(cx: &mut App) -> Option<Task<()>> {
+    let carets: Vec<_> = (live_shells(None, cx).into_iter())
+        .map(|(_, s)| (s.read(cx).path.clone(), s.read(cx).caret(cx)))
+        .collect();
+    for (path, caret) in carets {
+        keep_caret(&path, caret, cx);
     }
-}
-
-fn flush_final_session(cx: &mut App) -> Option<Task<()>> {
-    let entries = collect_session(None, None, cx);
     let bg = cx.background_executor().clone();
-    notebooks_mut(cx)?
-        .session
-        .as_mut()
-        .map(|w| w.flush(entries, &bg))
+    let n = notebooks_mut(cx)?;
+    let list = n.recent.clone();
+    n.recent_writer.as_mut().map(|w| w.flush(list, &bg))
 }
 
 /// Who answers when a note does not save while leaving.
@@ -385,7 +387,7 @@ fn finish_quit(status: i32, cx: &mut App) {
     cx.quit();
 }
 
-/// Quit: close overlays, save every open note (asking about any that does not save), write the session, and exit.
+/// Quit: close overlays, save every open note (asking about any that does not save), keep their carets, and exit.
 pub fn request_quit(cx: &mut App) {
     start_quit(Ask::Window, 0, cx);
 }
@@ -427,8 +429,8 @@ fn start_quit(ask: Ask, status: i32, cx: &mut App) {
         cx.update(|cx| {
             store(cx).update(cx, |s, _| unsaved.iter().for_each(|p| s.discard(p)));
         });
-        if let Some(session) = cx.update(flush_final_session) {
-            session.await;
+        if let Some(written) = cx.update(flush_recent) {
+            written.await;
         }
         cx.update(|cx| finish_quit(status, cx));
     });

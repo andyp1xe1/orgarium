@@ -81,19 +81,13 @@ impl Home {
         home
     }
 
-    /// Read the recent notes that are still there, and take the listed notebooks.
+    /// Take the listed notebooks and the recent notes, keeping those still there, checked off the UI thread.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.notebooks = shell::listed(cx).to_vec();
-        let Some(file) = shell::recent_file(cx) else {
-            return;
-        };
+        let recent = shell::recent_notes(cx);
         let read = runtime::spawn_io(cx, move || {
-            let recent = runtime::load_recent(&file).unwrap_or_default();
-            recent
-                .into_iter()
-                .filter(|p| p.is_file())
-                .take(SHOWN)
-                .collect()
+            let paths = recent.into_iter().map(|n| n.path.as_path().to_path_buf());
+            paths.filter(|p| p.is_file()).take(SHOWN).collect()
         });
         self._task = Some(cx.spawn(async move |this, cx| {
             let recent = read.await;
@@ -118,9 +112,7 @@ impl Home {
                 let resolve =
                     cx.update(|cx| runtime::spawn_io(cx, move || CanonicalPath::resolve(&path)));
                 if let Ok(canon) = resolve.await {
-                    opened |= cx
-                        .update(|cx| crate::open_or_focus_at(canon, None, false, cx))
-                        .await;
+                    opened |= cx.update(|cx| crate::open_or_focus_at(canon, cx)).await;
                 }
             }
             if opened {

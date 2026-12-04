@@ -217,15 +217,15 @@ fn quit_reaches_the_running_app_and_fails_with_none() {
 }
 
 #[test]
-fn home_reaches_the_running_app_and_fails_with_none() {
+fn show_reaches_the_running_app_and_fails_with_none() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    assert!(!SingleInstance::ask_home_in(&root), "no app");
+    assert!(!SingleInstance::ask_show_in(&root), "no app");
 
     let (_guard, incoming) = match SingleInstance::acquire_in(&root, &[]) {
         InstanceRole::Primary { guard, incoming } => (guard, incoming),
         _ => panic!("must become primary"),
     };
-    assert!(SingleInstance::ask_home_in(&root));
-    assert_eq!(recv(&incoming), Request::Home);
+    assert!(SingleInstance::ask_show_in(&root));
+    assert_eq!(recv(&incoming), Request::Show);
 }

@@ -52,15 +52,15 @@ impl Drop for ExitGuard {
 async fn enqueue_racing_worker_exit_is_written(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    let file = root.join("session");
+    let file = root.join("recent");
     let a = CanonicalPath::resolve(&root.join("a.org")).unwrap();
     fs::write(a.as_path(), "alpha").unwrap();
 
     let exit = ExitGuard::install();
-    let mut writer = SessionWriter::new(file.clone());
+    let mut writer = RecentWriter::new(file.clone());
     let bg = cx.background_executor.clone();
     let mk = |caret| {
-        vec![SessionEntry {
+        vec![RecentNote {
             path: a.clone(),
             caret,
         }]
@@ -72,7 +72,7 @@ async fn enqueue_racing_worker_exit_is_written(cx: &mut TestAppContext) {
         exit.entered.try_recv().is_ok(),
         "worker paused right after finding empty queue and before exiting"
     );
-    assert_eq!(load_session(&file).unwrap(), mk(1));
+    assert_eq!(load_recent(&file).unwrap(), mk(1));
 
     // Enqueue a newer snapshot in the window between the worker seeing an empty queue and exiting.
     exit.disarm();
@@ -81,7 +81,7 @@ async fn enqueue_racing_worker_exit_is_written(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     assert_eq!(
-        load_session(&file).unwrap(),
+        load_recent(&file).unwrap(),
         mk(2),
         "enqueue racing worker exit must not be stranded"
     );

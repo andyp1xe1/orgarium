@@ -1,50 +1,50 @@
-//! Session snapshot tests, and leaving: overlays, conflict dialogs, and quit signals.
+//! Leaving a note: its caret kept in the recent list and found again, overlays, conflict dialogs, and quit signals.
 use super::Shell;
 use super::registry::{
-    quit_count_for_test, quit_on_signal, set_session_writer_for_test, watch_exit_status,
+    quit_count_for_test, quit_on_signal, set_recent, set_recent_writer_for_test, watch_exit_status,
 };
-use super::tests::{app, cmd, notes, open, real};
+use super::tests::{app, caret, cmd, notes, open, real};
 use runtime::test_support::IoPause;
-use runtime::{AUTOSAVE_DELAY, CanonicalPath, QuitSignal, load_session};
+use runtime::{AUTOSAVE_DELAY, CanonicalPath, QuitSignal, RecentNote, load_recent};
 use std::fs;
 
 #[test]
-fn autosave_updates_session_caret_for_crash_recovery() {
+fn saving_keeps_the_caret_in_the_recent_list() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let path = root.join("note.org");
-    let session_file = root.join("session");
+    let recent_file = root.join("recent");
     fs::write(&path, "hello").unwrap();
 
     let mut app = app();
     let clock = app.executor();
     let (_, cx) = open(&mut app, path.clone());
-    cx.update(|_, cx| set_session_writer_for_test(session_file.clone(), cx));
+    cx.update(|_, cx| set_recent_writer_for_test(recent_file.clone(), cx));
 
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input(" world");
     clock.advance_clock(AUTOSAVE_DELAY);
     cx.run_until_parked();
 
-    let entries = load_session(&session_file).unwrap();
+    let entries = load_recent(&recent_file).unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].path.as_path(), path.as_path());
     assert_eq!(entries[0].caret, "hello world".len());
 }
 
 #[test]
-fn closing_window_removes_it_from_session_snapshot() {
+fn closing_a_window_keeps_its_note_and_caret_in_the_recent_list() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let (a, b) = notes(&root, "#+title: A\n", "#+title: B\n");
     let ca = CanonicalPath::resolve(&a).unwrap();
     let cb = CanonicalPath::resolve(&b).unwrap();
-    let session_file = root.join("session");
+    let recent_file = root.join("recent");
 
     let app = app();
     app.update(|cx| {
         crate::init(cx);
-        set_session_writer_for_test(session_file.clone(), cx);
+        set_recent_writer_for_test(recent_file.clone(), cx);
         crate::open_or_focus(ca.clone(), cx);
         crate::open_or_focus(cb.clone(), cx);
     });
@@ -59,6 +59,7 @@ fn closing_window_removes_it_from_session_snapshot() {
     });
     app.update(|cx| {
         let _ = wa.update(cx, |s, w, cx| {
+            s.page.update(cx, |p, cx| p.set_caret(3, cx));
             if s.request_close(w, cx) {
                 w.remove_window();
             }
@@ -66,9 +67,13 @@ fn closing_window_removes_it_from_session_snapshot() {
     });
     app.run_until_parked();
 
-    let entries = load_session(&session_file).unwrap();
-    assert_eq!(entries.len(), 1, "closed window removed from session");
-    assert_eq!(entries[0].path, cb);
+    let entries = load_recent(&recent_file).unwrap();
+    let listed: Vec<_> = entries.iter().map(|n| (n.path.clone(), n.caret)).collect();
+    assert_eq!(
+        listed,
+        [(cb, 0), (ca, 3)],
+        "the closed note stays, at its caret"
+    );
 
     app.update(|cx| {
         for w in cx.windows() {
@@ -79,16 +84,16 @@ fn closing_window_removes_it_from_session_snapshot() {
 }
 
 #[test]
-fn quit_captures_final_session_after_flush() {
+fn quit_keeps_the_final_caret_after_the_notes_are_saved() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let path = root.join("note.org");
-    let session_file = root.join("session");
+    let recent_file = root.join("recent");
     fs::write(&path, "start").unwrap();
 
     let mut app = app();
     let (shell, cx) = open(&mut app, path.clone());
-    cx.update(|_, cx| set_session_writer_for_test(session_file.clone(), cx));
+    cx.update(|_, cx| set_recent_writer_for_test(recent_file.clone(), cx));
 
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("!");
@@ -97,7 +102,7 @@ fn quit_captures_final_session_after_flush() {
     cx.run_until_parked();
     assert!(pause.try_take_started(), "dirty note flush paused");
 
-    // Move caret to 0 (no text edit) while flush is in flight; final session snapshot runs AFTER flush.
+    // Move the caret to 0 (no edit) while the save is in flight; the list is written after it.
     let page = shell.read_with(cx, |s, _| s.page.clone());
     page.update(cx, |p, cx| p.set_caret(0, cx));
 
@@ -106,9 +111,43 @@ fn quit_captures_final_session_after_flush() {
     cx.run_until_parked();
 
     assert_eq!(fs::read_to_string(&path).unwrap(), "start!");
-    let entries = load_session(&session_file).unwrap();
+    let entries = load_recent(&recent_file).unwrap();
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].caret, 0, "quit captured post-flush caret");
+    assert_eq!(
+        entries[0].caret, 0,
+        "quit kept the caret from after the save"
+    );
+}
+
+#[test]
+fn a_note_opens_where_its_caret_was_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let path = root.join("note.org");
+    fs::write(&path, "first line\nsecond line\n").unwrap();
+    let note = CanonicalPath::resolve(&path).unwrap();
+
+    let app = app();
+    app.update(|cx| {
+        crate::init(cx);
+        set_recent(
+            vec![RecentNote {
+                path: note.clone(),
+                caret: 13,
+            }],
+            cx,
+        );
+        crate::open_or_focus(note.clone(), cx);
+    });
+    app.run_until_parked();
+    let shell = app.update(|cx| cx.windows()[0].downcast::<Shell>().unwrap());
+    let mut cx = gpui::VisualTestContext::from_window(shell.into(), &app);
+    let shell = shell.root(&mut cx).unwrap();
+    assert_eq!(
+        caret(&shell, &mut cx),
+        13,
+        "at \"second line\", where it was"
+    );
 }
 
 #[test]

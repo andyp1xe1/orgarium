@@ -47,7 +47,7 @@ A decoration styles a range, hides it until the caret enters, hangs it left of t
 - *Saving.* A save writes a temporary file and renames it over the note, only if the file still has the hash the note was read with. Otherwise the header offers Reload and Keep mine. A deleted note is a state of its own, not an empty file.
 - *The notebook.* One ~Notebook~ per folder owns the watcher, the scan, and a pure ~LiveIndex~. Each file's entry carries a generation, so an older read never replaces a newer one and a deleted note stays deleted. The app reads immutable snapshots.
 - *One process.* The first launch holds a file lock and listens on a local socket. A later launch hands its notes over and exits. A note that is already open gets its window focused.
-- *Leaving.* Close, quit, and Unix signals flush through one path with a 2-second deadline, and check again in the same turn that they act. A session file keeps the open notes and their carets.
+- *Leaving.* Close, quit, and Unix signals flush through one path with a 2-second deadline, and check again in the same turn that they act. The recent list in the state folder keeps the notes opened lately, each with its caret, and a note opens again where it was left. Nothing reopens by itself at launch.
 
 The live index must equal one read fresh after random file changes, and ~NoteState~ must match a reference model over random interleavings. Merging external changes ([[https://github.com/andyp1xe1/orgarium/issues/56][#56]]) and caching the index in SQLite ([[https://github.com/andyp1xe1/orgarium/issues/57][#57]]) come next.
 

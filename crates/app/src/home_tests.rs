@@ -8,6 +8,15 @@ use ui_kit::Controls;
 
 /// A test app whose config and recent list live in `dir`, with the launch screen open.
 fn launch(dir: &Path, listed: Vec<PathBuf>) -> (TestAppContext, WindowHandle<Home>) {
+    launch_with(dir, listed, Vec::new())
+}
+
+/// [`launch`], with `recent` as the notes opened lately.
+fn launch_with(
+    dir: &Path,
+    listed: Vec<PathBuf>,
+    recent: Vec<runtime::RecentNote>,
+) -> (TestAppContext, WindowHandle<Home>) {
     let app = crate::shell::test_app();
     let config = runtime::ConfigFile {
         path: dir.join("config/config.toml"),
@@ -16,7 +25,8 @@ fn launch(dir: &Path, listed: Vec<PathBuf>) -> (TestAppContext, WindowHandle<Hom
     app.update(|cx| {
         crate::init(cx);
         crate::shell::set_listed(listed, cx);
-        crate::shell::set_notebook_files(Some(config), Some(dir.join("state/recent")), cx);
+        crate::shell::set_config(Some(config), cx);
+        crate::shell::set_recent(recent, cx);
         super::show(cx);
     });
     app.run_until_parked();
@@ -77,21 +87,22 @@ fn a_recent_note_opens_and_the_screen_closes_and_gone_notes_are_not_listed() {
     let root = real(&dir);
     let (a, gone) = (root.join("a.org"), root.join("gone.org"));
     fs::write(&a, "* A\n").unwrap();
-    let recent = root.join("state/recent");
-    runtime::record_recent(&recent, &a).unwrap();
-    runtime::record_recent(&recent, &gone).unwrap();
-    let (app, home) = launch(&root, Vec::new());
+    fs::write(&gone, "").unwrap();
+    let note = |p: &PathBuf| runtime::RecentNote {
+        path: runtime::CanonicalPath::resolve(p).unwrap(),
+        caret: 0,
+    };
+    let recent = vec![note(&gone), note(&a)];
+    fs::remove_file(&gone).unwrap();
+    let (app, home) = launch_with(&root, Vec::new(), recent);
     let listed = app
         .update(|cx| home.read_with(cx, |h, _| h.recent.clone()))
         .unwrap();
     assert_eq!(listed, std::slice::from_ref(&a));
     press(&app, home, "recent-0");
     assert_eq!(windows(&app), (vec![a.clone()], false));
-    assert_eq!(
-        runtime::load_recent(&recent).unwrap()[0],
-        a,
-        "opening keeps it first"
-    );
+    let first = app.update(|cx| crate::shell::recent_notes(cx)[0].path.clone());
+    assert_eq!(first.as_path(), a, "opening puts it first");
 }
 
 #[test]
