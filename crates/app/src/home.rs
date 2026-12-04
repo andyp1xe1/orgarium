@@ -3,8 +3,8 @@
 use crate::shell::{self, drag_area, framed};
 use gpui::{
     App, AppContext, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    PathPromptOptions, Render, SharedString, Styled, Task, TitlebarOptions, Window, WindowBounds,
-    WindowDecorations, WindowOptions, div, px, size,
+    PathPromptOptions, PromptLevel, Render, SharedString, Styled, Task, TitlebarOptions, Window,
+    WindowBounds, WindowDecorations, WindowOptions, div, px, size,
 };
 use note_page::style;
 use runtime::CanonicalPath;
@@ -20,6 +20,8 @@ mod tests;
 const SHOWN: usize = 8;
 
 pub struct Home {
+    /// What the top shows: Orgarium's own banner, until a setting names another.
+    banner: crate::banner::Banner,
     recent: Vec<PathBuf>,
     notebooks: Vec<PathBuf>,
     error: Option<SharedString>,
@@ -69,6 +71,7 @@ pub fn show(cx: &mut App) {
 impl Home {
     fn new(cx: &mut Context<Self>) -> Self {
         let mut home = Home {
+            banner: crate::banner::Banner::orgarium(),
             recent: Vec::new(),
             notebooks: Vec::new(),
             error: None,
@@ -142,15 +145,42 @@ impl Home {
 
     /// List `dir` in the config as a notebook.
     fn add_notebook(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        self.change_listing(move |config| config.add_notebook(&dir).map(drop), cx);
+    }
+
+    /// Ask whether to take `dir` off the list of notebooks, and take it off if so. Its notes stay where they are.
+    fn confirm_unlist(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let name = name_of(&dir);
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &format!("Remove {name} from your notebooks?"),
+            Some("Its folder and notes stay where they are. Only the list in config.toml changes."),
+            &["Remove", "Cancel"],
+            cx,
+        );
+        self._task = Some(cx.spawn(async move |this, cx| {
+            if answer.await == Ok(0) {
+                let unlist = move |config: &runtime::ConfigFile| unlist(config, &dir);
+                let _ = this.update(cx, |home, cx| home.change_listing(unlist, cx));
+            }
+        }));
+    }
+
+    /// Edit the config's list of notebooks off the UI thread, then show the list it holds now.
+    fn change_listing(
+        &mut self,
+        edit: impl FnOnce(&runtime::ConfigFile) -> io::Result<()> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
         let Some(config) = shell::config_file(cx) else {
-            return self.fail("There is no config to list the notebook in.", cx);
+            return self.fail("There is no config to list notebooks in.", cx);
         };
-        let add = runtime::spawn_io(cx, move || {
-            config.add_notebook(&dir)?;
+        let change = runtime::spawn_io(cx, move || {
+            edit(&config)?;
             Ok::<_, io::Error>(shell::read_listed(Some(&config)))
         });
         self._task = Some(cx.spawn(async move |this, cx| {
-            let added = add.await;
+            let added = change.await;
             let _ = this.update(cx, |home, cx| match added {
                 Ok(listed) => {
                     shell::set_listed(listed, cx);
@@ -188,6 +218,17 @@ impl Home {
             });
         }));
     }
+}
+
+/// Take `dir` off the list in `config`. The config names a folder as the user wrote it and `dir` has its links
+/// resolved, so each listed folder is resolved before they are compared.
+fn unlist(config: &runtime::ConfigFile, dir: &Path) -> io::Result<()> {
+    for listed in config.load()?.notebooks {
+        if listed.path == dir || listed.path.canonicalize().is_ok_and(|p| p == dir) {
+            config.remove_notebook(&listed.path)?;
+        }
+    }
+    Ok(())
 }
 
 /// Make an empty note in `dir` named `untitled.org`, or `untitled-2.org` and on when that is taken.
@@ -268,27 +309,6 @@ impl Home {
             )
     }
 
-    fn banner() -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .font_family(style::SERIF)
-                    .text_size(px(46.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(style::ink())
-                    .child("Orgarium"),
-            )
-            .child(
-                div()
-                    .text_size(px(14.))
-                    .text_color(style::muted())
-                    .child("Org notes, on a clean page."),
-            )
-    }
-
     fn actions(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = style::palette();
         let ask = |id: &'static str, text: &'static str, ask: Ask| {
@@ -346,7 +366,7 @@ impl Home {
     fn notebook_rows(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
         let pal = style::palette();
         let rows = self.notebooks.iter().enumerate().map(|(i, dir)| {
-            let (name, folder) = (name_of(dir), dir.clone());
+            let (name, folder, listed) = (name_of(dir), dir.clone(), dir.clone());
             div()
                 .id(SharedString::from(format!("notebook-{i}")))
                 .flex()
@@ -366,6 +386,15 @@ impl Home {
                             home.new_note(folder.clone(), window, cx)
                         })),
                 )
+                .child(
+                    Button::new(SharedString::from(format!("remove-{i}")), "", pal)
+                        .icon(Icon::X)
+                        .label(format!("Remove {name} from notebooks"))
+                        .about("Remove from notebooks")
+                        .on_click(cx.listener(move |home, _, window, cx| {
+                            home.confirm_unlist(listed.clone(), window, cx)
+                        })),
+                )
                 .into_any_element()
         });
         rows.collect()
@@ -375,14 +404,15 @@ impl Home {
 impl Render for Home {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let column = div()
-            .w(px(560.))
+            .w_full()
+            .max_w(px(560.))
             .flex()
             .flex_col()
             .gap(px(32.))
             .py(px(40.))
             .font_family(style::SANS)
             .text_size(px(14.))
-            .child(Self::banner())
+            .child(self.banner.draw(520.))
             .child(self.actions(cx))
             .children(self.error.clone().map(|e| {
                 div()
@@ -411,6 +441,7 @@ impl Render for Home {
                     .min_h_0()
                     .flex()
                     .justify_center()
+                    .px(px(32.))
                     .child(column),
             );
         framed(body, window).key_context("Home")

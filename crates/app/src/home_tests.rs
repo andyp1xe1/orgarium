@@ -196,3 +196,62 @@ fn showing_it_again_brings_the_same_window_forward() {
     });
     assert_eq!(count, 1);
 }
+
+#[test]
+fn the_x_by_a_notebook_asks_first_and_unlists_it_only_on_remove() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let notes = root.join("notes");
+    fs::create_dir(&notes).unwrap();
+    fs::write(notes.join("kept.org"), "* Kept\n").unwrap();
+    let config = runtime::ConfigFile {
+        path: root.join("config/config.toml"),
+        home: None,
+    };
+    config.add_notebook(&notes).unwrap();
+    let (app, home) = launch(&root, vec![notes.clone()]);
+    let listed = |app: &TestAppContext| {
+        let shown = app
+            .update(|cx| home.read_with(cx, |h, _| h.notebooks.clone()))
+            .unwrap();
+        let saved: Vec<_> = config
+            .load()
+            .unwrap()
+            .notebooks
+            .into_iter()
+            .map(|n| n.path)
+            .collect();
+        (shown, saved)
+    };
+    let cx = VisualTestContext::from_window(home.into(), &app);
+    press(&app, home, "remove-0");
+    assert!(cx.has_pending_prompt(), "it asks before it removes");
+    cx.simulate_prompt_answer("Cancel");
+    app.run_until_parked();
+    assert_eq!(listed(&app), (vec![notes.clone()], vec![notes.clone()]));
+    press(&app, home, "remove-0");
+    cx.simulate_prompt_answer("Remove");
+    app.run_until_parked();
+    assert_eq!(listed(&app), (Vec::new(), Vec::new()));
+    assert!(
+        notes.join("kept.org").is_file(),
+        "the notes stay where they are"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_notebook_listed_through_a_link_is_unlisted_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let notes = root.join("notes");
+    fs::create_dir(&notes).unwrap();
+    std::os::unix::fs::symlink(&notes, root.join("link")).unwrap();
+    let config = runtime::ConfigFile {
+        path: root.join("config/config.toml"),
+        home: None,
+    };
+    config.add_notebook(&root.join("link")).unwrap();
+    super::unlist(&config, &notes).unwrap();
+    assert!(config.load().unwrap().notebooks.is_empty());
+}

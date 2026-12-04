@@ -1,4 +1,5 @@
 //! Orgarium: open an Org note and edit it.
+mod banner;
 mod cli;
 #[cfg(test)]
 mod cli_tests;
