@@ -5,6 +5,7 @@ mod io;
 mod note_state;
 mod notebook;
 mod path;
+mod recent;
 mod session;
 mod signals;
 mod store;
@@ -24,6 +25,7 @@ pub use note_state::{
 };
 pub use notebook::{LiveIndex, Notebook};
 pub use path::{CanonicalPath, decode_path, encode_path};
+pub use recent::{RECENT_LIMIT, default_recent_path, load_recent, record_recent};
 pub use session::{
     SessionEntry, SessionWriter, default_log_path, default_session_path, load_session, save_session,
 };

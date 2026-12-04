@@ -118,7 +118,7 @@ pub fn default_log_path() -> Option<PathBuf> {
     state_dir().map(|d| d.join("log"))
 }
 
-fn state_dir() -> Option<PathBuf> {
+pub(crate) fn state_dir() -> Option<PathBuf> {
     #[cfg(unix)]
     if let Some(dir) = std::env::var_os("XDG_STATE_HOME")
         && !dir.is_empty()
