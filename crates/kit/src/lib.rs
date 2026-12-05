@@ -6,6 +6,7 @@ pub mod button;
 pub mod calendar;
 pub mod clock;
 pub mod dropdown;
+pub mod field;
 pub mod icon;
 pub mod look;
 pub mod menu;
@@ -16,6 +17,7 @@ pub mod tooltip;
 
 pub use button::Button;
 pub use dropdown::{Dropdown, Item};
+pub use field::{InputEvent, InputState, field};
 pub use icon::Icon;
 pub use segmented::Segmented;
 
