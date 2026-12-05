@@ -206,6 +206,32 @@ def banner(rest="garium"):
 
 
 WIRE_LAYER, LETTER_LAYER, BANNER_BOX = banner()
+
+
+def mark(edge=34, gap=40, halo=16):
+    """The woven O and r drawn as an icon, with nothing behind them: the header's way to the dashboard. At icon
+    sizes the coil would blur, so the O is one thick outline, still passing over the r's stem and under the rest of
+    it, with gaps as much wider. Returns the shared clips and masks, the ring and the r as layers that never
+    overlap, so the app can draw them grey at rest and in the logo's colours on hover, and a square viewBox."""
+    ox0, oy0, ox1, oy1 = ink_bounds("ETbb-Italic.otf", "O", O_CENTRE, O_SIZE)
+    rx0, ry0, rx1, ry1 = ink_bounds("ETbb-BoldItalic.otf", "r", R_CENTRE, R_SIZE)
+    pad = edge / 2 + 4
+    left, top = min(ox0, rx0) - pad, min(oy0, ry0) - pad
+    side = max(max(ox1, rx1) + pad - left, max(oy1, ry1) + pad - top)
+    room = 'maskUnits="userSpaceOnUse" x="-2000" y="-2000" width="8000" height="6000"'
+    whole = '<rect x="-2000" y="-2000" width="8000" height="6000" fill="#fff"/>'
+    ring = f'<path d="{O}" fill="none" stroke="#000" stroke-width="{edge}"/>'
+    rules = (f'<defs><clipPath id="over"><polygon points="{OVER}"/></clipPath>'
+             f'<mask id="ring-clear-of-r" {room}>{whole}<path d="{R}" fill="#000" stroke="#000" '
+             f'stroke-width="{gap}" stroke-linejoin="round"/></mask>'
+             f'<mask id="r-clear-of-ring" {room}>{whole}<g clip-path="url(#over)">'
+             f'<path d="{O}" fill="none" stroke="#000" stroke-width="{edge + 2 * halo}"/></g></mask></defs>')
+    wires = f'<g mask="url(#ring-clear-of-r)">{ring}</g><g clip-path="url(#over)">{ring}</g>'
+    letter = f'<path d="{R}" fill="#000" mask="url(#r-clear-of-ring)"/>'
+    return rules, wires, letter, f"{left:.0f} {top:.0f} {side:.0f} {side:.0f}"
+
+
+MARK_RULES, MARK_WIRES, MARK_LETTER, MARK_BOX = mark()
 # The app colours each layer from its theme: the wires as its accent, the letters as its ink.
 BANNERS = {
     "banner-wires": weave_rules() + WIRE_LAYER("#000"),
@@ -229,6 +255,11 @@ if __name__ == "__main__":
                f'viewBox="0 0 512 512">{body}</svg>\n')
         with open(os.path.join(HERE, name + ".svg"), "w") as f:
             f.write(svg)
+    side = MARK_BOX.split()[2]
+    for name, layer in (("mark-wires", MARK_WIRES), ("mark-letter", MARK_LETTER)):
+        with open(os.path.join(HERE, name + ".svg"), "w") as f:
+            f.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="{side}" height="{side}" '
+                    f'viewBox="{MARK_BOX}">{MARK_RULES}{layer}</svg>\n')
     for name, body in BANNERS.items():
         w, h = BANNER_BOX.split()[2:]
         svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" '
