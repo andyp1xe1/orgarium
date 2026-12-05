@@ -86,3 +86,31 @@ fn a_note_opened_from_the_dashboard_opens_here_at_its_caret_and_back_returns() {
     cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!(path(&shell, cx), a);
 }
+
+#[test]
+fn back_leaves_a_notebooks_page_then_the_dashboard() {
+    let dir = tempfile::tempdir().unwrap();
+    let [a, ..] = chain(&real(&dir));
+    let mut app = app();
+    let (shell, cx) = open(&mut app, a.clone());
+    press(cx, Control::Home.id());
+    press(cx, "notebook-0");
+    let in_notebook = |shell: &Entity<Shell>, cx: &mut VisualTestContext| {
+        shell.read_with(cx, |s, cx| {
+            s.desk
+                .as_ref()
+                .is_some_and(|d| d.view.read(cx).in_notebook())
+        })
+    };
+    assert!(in_notebook(&shell, cx));
+    assert_eq!(enabled(&shell, cx), (true, false));
+    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes(step_key(Step::Back));
+    assert!(
+        on_desk(&shell, cx) && !in_notebook(&shell, cx),
+        "Back to the dashboard first"
+    );
+    cx.simulate_keystrokes(step_key(Step::Back));
+    assert!(!on_desk(&shell, cx));
+    assert_eq!(path(&shell, cx), a, "then to the note");
+}

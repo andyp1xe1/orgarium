@@ -81,7 +81,8 @@ pub(super) fn quit_count_for_test(cx: &App) -> usize {
     cx.try_global::<Notebooks>().map_or(0, |n| n.quit_count)
 }
 
-pub(super) fn acquire_notebook(scope: Scope, cx: &mut App) -> Entity<Notebook> {
+/// The notebook `scope` covers, shared by every window that shows one of its notes: its index stays live.
+pub(crate) fn acquire_notebook(scope: Scope, cx: &mut App) -> Entity<Notebook> {
     if let Some(existing) = cx
         .try_global::<Notebooks>()
         .and_then(|n| n.by_scope.get(&scope))

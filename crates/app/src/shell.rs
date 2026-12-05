@@ -29,6 +29,7 @@ mod review_tests;
 mod tests;
 
 pub(crate) use doc::{LoadedNote, load_note};
+pub(crate) use registry::acquire_notebook;
 #[cfg(test)]
 pub(super) use registry::store;
 pub use registry::{

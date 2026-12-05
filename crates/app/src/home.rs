@@ -11,9 +11,12 @@ use runtime::CanonicalPath;
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod naming;
+mod notebook;
 #[cfg(test)]
 mod tests;
 mod view;
+mod when;
 
 /// How many recent notes the screen lists.
 const SHOWN: usize = 8;
@@ -24,8 +27,13 @@ pub struct Home {
     focus: FocusHandle,
     /// What the top shows: Orgarium's own banner, until a setting names another.
     banner: crate::banner::Banner,
-    recent: Vec<PathBuf>,
+    /// The notes opened lately that are still there, with their titles.
+    recent: Vec<(PathBuf, String)>,
     notebooks: Vec<PathBuf>,
+    /// The notebook whose page shows in place of the dashboard, if any.
+    notebook: Option<notebook::NotebookPage>,
+    /// The new note whose name is being asked for, if any.
+    naming: Option<naming::Naming>,
     error: Option<SharedString>,
     _task: Option<Task<()>>,
 }
@@ -100,6 +108,8 @@ impl Home {
             banner: crate::banner::Banner::orgarium(),
             recent: Vec::new(),
             notebooks: Vec::new(),
+            notebook: None,
+            naming: None,
             error: None,
             _task: None,
         };
@@ -107,13 +117,19 @@ impl Home {
         home
     }
 
-    /// Take the listed notebooks and the recent notes, keeping those still there, checked off the UI thread.
+    /// Take the listed notebooks and the recent notes, keeping those still there with their titles, read off the UI
+    /// thread as a notebook's index reads them.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.notebooks = shell::listed(cx).to_vec();
         let recent = shell::recent_notes(cx);
         let read = runtime::spawn_io(cx, move || {
             let paths = recent.into_iter().map(|n| n.path.as_path().to_path_buf());
-            paths.filter(|p| p.is_file()).take(SHOWN).collect()
+            let titled = |path: PathBuf| {
+                let text = std::fs::read_to_string(&path).ok()?;
+                let title = ::notebook::title(&org_syntax::parse(&text), &path);
+                Some((path, title))
+            };
+            paths.filter_map(titled).take(SHOWN).collect()
         });
         self._task = Some(cx.spawn(async move |this, cx| {
             let recent = read.await;
@@ -179,16 +195,9 @@ impl Home {
         }));
     }
 
-    /// Start an untitled note in `dir` and open it.
+    /// Start a note in `dir`: ask for its name where + was pressed.
     fn new_note(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let make = runtime::spawn_io(cx, move || untitled_in(&dir));
-        self._task = Some(cx.spawn_in(window, async move |this, cx| {
-            let made = make.await;
-            let _ = this.update_in(cx, |home, window, cx| match made {
-                Ok(note) => home.open(vec![note], window, cx),
-                Err(e) => home.fail(format!("The note was not made: {e}"), cx),
-            });
-        }));
+        self.start_naming(dir, window, cx);
     }
 
     /// List `dir` in the config as a notebook.
@@ -277,30 +286,6 @@ fn unlist(config: &runtime::ConfigFile, dir: &Path) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-/// Make an empty note in `dir` named `untitled.org`, or `untitled-2.org` and on when that is taken.
-pub(crate) fn untitled_in(dir: &Path) -> io::Result<PathBuf> {
-    for n in 1..1000 {
-        let name = match n {
-            1 => "untitled.org".to_owned(),
-            n => format!("untitled-{n}.org"),
-        };
-        let path = dir.join(name);
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
-            Ok(_) => return Ok(path),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e),
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "every untitled name is taken",
-    ))
 }
 
 /// `path` for people: under the home folder as `~`.

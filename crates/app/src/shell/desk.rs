@@ -11,7 +11,16 @@ pub(crate) struct Desk {
     /// The step that leaves it for the note: Back when the mark put it in front of the note, Forward when ‹ went to
     /// it from the first note.
     pub(super) leave: Step,
-    _events: Subscription,
+    /// Whether a notebook's page shows on it, which Back leaves first.
+    in_notebook: bool,
+    _events: [Subscription; 2],
+}
+
+impl Desk {
+    /// Whether Back goes somewhere: from a notebook's page to the dashboard, or from the dashboard to the note.
+    pub(super) fn can_go_back(&self) -> bool {
+        self.in_notebook || self.leave == Step::Back
+    }
 }
 
 impl Shell {
@@ -21,13 +30,23 @@ impl Shell {
             return;
         }
         let view = Home::embedded(cx);
-        let events = cx.subscribe_in(&view, window, |s, _, e: &OpenNotes, w, cx| {
-            s.open_from_desk(e.0.clone(), w, cx)
-        });
+        let events = [
+            cx.subscribe_in(&view, window, |s, _, e: &OpenNotes, w, cx| {
+                s.open_from_desk(e.0.clone(), w, cx)
+            }),
+            // The header's Back follows the dashboard to and from its notebook pages.
+            cx.observe(&view, |s, view, cx| {
+                if let Some(desk) = &mut s.desk {
+                    desk.in_notebook = view.read(cx).in_notebook();
+                }
+                cx.notify();
+            }),
+        ];
         window.focus(&view.focus_handle(cx), cx);
         self.desk = Some(Desk {
             view,
             leave,
+            in_notebook: false,
             _events: events,
         });
         self.settle_focus(window, cx);

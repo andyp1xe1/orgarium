@@ -135,7 +135,7 @@ impl Shell {
         match control {
             Control::Home => self.desk.is_none(),
             // Behind the first note is the dashboard, so Back always goes somewhere from a note.
-            Control::Back => self.desk.as_ref().is_none_or(|d| d.leave == Step::Back),
+            Control::Back => self.desk.as_ref().is_none_or(|d| d.can_go_back()),
             Control::Forward => match &self.desk {
                 Some(d) => d.leave == Step::Forward,
                 None => self.history.can(Step::Forward),

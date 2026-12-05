@@ -1,5 +1,5 @@
 //! The launch screen: what it lists, and each way it opens or starts a note.
-use super::{Home, untitled_in};
+use super::Home;
 use crate::shell::Shell;
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use std::fs;
@@ -69,16 +69,30 @@ fn real(dir: &tempfile::TempDir) -> PathBuf {
 }
 
 #[test]
-fn untitled_names_count_up_and_leave_existing_notes_alone() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    fs::write(root.join("untitled.org"), "kept").unwrap();
-    assert_eq!(untitled_in(&root).unwrap(), root.join("untitled-2.org"));
-    assert_eq!(untitled_in(&root).unwrap(), root.join("untitled-3.org"));
+fn a_typed_name_is_the_file_name_and_the_title() {
+    use super::naming::file_name;
+    let named = |f: &str, t: &str| Ok(Some((f.to_owned(), t.to_owned())));
     assert_eq!(
-        fs::read_to_string(root.join("untitled.org")).unwrap(),
-        "kept"
+        file_name("Meeting notes"),
+        named("Meeting notes.org", "Meeting notes")
     );
+    assert_eq!(file_name("  Trip.org "), named("Trip.org", "Trip"));
+    assert_eq!(file_name(""), Ok(None));
+    assert_eq!(file_name(" .org"), Ok(None));
+    assert!(file_name("a/b").is_err());
+    assert!(file_name("a\\b").is_err());
+    assert!(
+        file_name(".hidden").is_err(),
+        "a dot first would hide it from the notebook"
+    );
+}
+
+/// Type `name` into the focused field and press Enter.
+fn name_it(app: &TestAppContext, home: WindowHandle<Home>, name: &str) {
+    let mut cx = VisualTestContext::from_window(home.into(), app);
+    cx.simulate_input(name);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
 }
 
 #[test]
@@ -96,7 +110,11 @@ fn a_recent_note_opens_and_the_screen_closes_and_gone_notes_are_not_listed() {
     fs::remove_file(&gone).unwrap();
     let (app, home) = launch_with(&root, Vec::new(), recent);
     let listed = app
-        .update(|cx| home.read_with(cx, |h, _| h.recent.clone()))
+        .update(|cx| {
+            home.read_with(cx, |h, _| {
+                h.recent.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>()
+            })
+        })
         .unwrap();
     assert_eq!(listed, std::slice::from_ref(&a));
     press(&app, home, "recent-0");
@@ -111,19 +129,25 @@ fn a_recent_note_opens_and_the_screen_closes_and_gone_notes_are_not_listed() {
 }
 
 #[test]
-fn the_plus_by_a_notebook_starts_a_note_in_it() {
+fn the_plus_by_a_notebook_asks_for_a_name_and_starts_the_note_by_it() {
     let dir = tempfile::tempdir().unwrap();
     let notes = real(&dir).join("notes");
     fs::create_dir(&notes).unwrap();
     let (app, home) = launch(&real(&dir), vec![notes.clone()]);
     press(&app, home, "new-in-0");
-    let made = notes.join("untitled.org");
-    assert!(made.is_file());
+    assert_eq!(
+        windows(&app),
+        (Vec::new(), true),
+        "it asks for the name first"
+    );
+    name_it(&app, home, "Trip plan");
+    let made = notes.join("Trip plan.org");
+    assert_eq!(fs::read_to_string(&made).unwrap(), "#+title: Trip plan\n");
     assert_eq!(windows(&app), (vec![made], false));
 }
 
 #[test]
-fn new_note_asks_for_a_folder_and_starts_the_note_there() {
+fn new_note_asks_for_a_folder_then_a_name() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let (app, home) = launch(&root, Vec::new());
@@ -133,7 +157,9 @@ fn new_note_asks_for_a_folder_and_starts_the_note_there() {
         assert!(options.directories && !options.files);
         Some(vec![chosen])
     });
-    assert_eq!(windows(&app), (vec![root.join("untitled.org")], false));
+    app.run_until_parked();
+    name_it(&app, home, "Ideas");
+    assert_eq!(windows(&app), (vec![root.join("Ideas.org")], false));
 }
 
 #[test]
@@ -270,4 +296,125 @@ fn a_notebook_listed_through_a_link_is_unlisted_too() {
     config.add_notebook(&root.join("link")).unwrap();
     super::unlist(&config, &notes).unwrap();
     assert!(config.load().unwrap().notebooks.is_empty());
+}
+
+/// Notes in `dir`, each changed `hours` ago: old, new, and one in a subfolder.
+fn dated_notes(dir: &Path) -> [PathBuf; 3] {
+    let note = |rel: &str, text: &str, hours: u64| {
+        let path = dir.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text).unwrap();
+        let at = std::time::SystemTime::now() - std::time::Duration::from_secs(hours * 3600);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(at)
+            .unwrap();
+        path
+    };
+    [
+        note("old.org", "#+title: Old one\n", 72),
+        note("new.org", "* New one\n", 1),
+        note("sub/deep.org", "#+title: Deep\n", 48),
+    ]
+}
+
+fn page(app: &TestAppContext, home: WindowHandle<Home>) -> Vec<(String, String)> {
+    app.run_until_parked();
+    app.update(|cx| {
+        home.read_with(cx, |h, cx| {
+            let page = h.notebook.as_ref().expect("a notebook's page shows");
+            let filter = page.filter.read(cx).value().to_string();
+            (page.entries.iter())
+                .filter(|e| super::notebook::matches(&e.title, &filter))
+                .map(|e| (e.title.clone(), e.place.clone()))
+                .collect()
+        })
+        .unwrap()
+    })
+}
+
+#[test]
+fn a_notebooks_page_lists_its_notes_newest_first_and_the_filter_narrows_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = real(&dir).join("notes");
+    let [_, new, _] = dated_notes(&notes);
+    let (app, home) = launch(&real(&dir), vec![notes.clone()]);
+    press(&app, home, "notebook-0");
+    let titles = |rows: Vec<(String, String)>| rows.into_iter().map(|(t, _)| t).collect::<Vec<_>>();
+    assert_eq!(titles(page(&app, home)), ["New one", "Deep", "Old one"]);
+    assert!(
+        page(&app, home).contains(&("Deep".into(), "sub".into())),
+        "the subfolder is shown"
+    );
+
+    let mut cx = VisualTestContext::from_window(home.into(), &app);
+    cx.simulate_input("ONE");
+    assert_eq!(
+        titles(page(&app, home)),
+        ["New one", "Old one"],
+        "case does not matter"
+    );
+    press(&app, home, "note-0");
+    assert_eq!(
+        windows(&app),
+        (vec![new], false),
+        "the window becomes the note's"
+    );
+}
+
+#[test]
+fn back_leaves_a_notebooks_page_for_the_dashboard() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = real(&dir).join("notes");
+    dated_notes(&notes);
+    let (app, home) = launch(&real(&dir), vec![notes]);
+    press(&app, home, "notebook-0");
+    let shown =
+        |app: &TestAppContext| app.update(|cx| home.read_with(cx, |h, _| h.in_notebook()).unwrap());
+    assert!(shown(&app));
+    press(&app, home, "back");
+    assert!(!shown(&app), "back on the dashboard");
+}
+
+#[test]
+fn escape_makes_no_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = real(&dir).join("notes");
+    fs::create_dir(&notes).unwrap();
+    let (app, home) = launch(&real(&dir), vec![notes.clone()]);
+    press(&app, home, "new-in-0");
+    let mut cx = VisualTestContext::from_window(home.into(), &app);
+    cx.simulate_input("Draft");
+    cx.simulate_keystrokes("escape");
+    app.run_until_parked();
+    let asking = app.update(|cx| home.read_with(cx, |h, _| h.naming.is_some()).unwrap());
+    assert!(!asking, "the field is gone");
+    assert_eq!(
+        fs::read_dir(&notes).unwrap().count(),
+        0,
+        "and no note was made"
+    );
+}
+
+#[test]
+fn a_taken_name_leaves_the_note_alone_and_enter_then_opens_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = real(&dir).join("notes");
+    fs::create_dir(&notes).unwrap();
+    let kept = notes.join("Plan.org");
+    fs::write(&kept, "* Kept\n").unwrap();
+    let (app, home) = launch(&real(&dir), vec![notes.clone()]);
+    press(&app, home, "new-in-0");
+    name_it(&app, home, "Plan");
+    let problem = app.update(|cx| {
+        home.read_with(cx, |h, _| h.naming.as_ref().and_then(|n| n.problem.clone()))
+            .unwrap()
+    });
+    assert!(problem.is_some_and(|p| p.contains("already there")));
+    assert_eq!(fs::read_to_string(&kept).unwrap(), "* Kept\n");
+    let mut cx = VisualTestContext::from_window(home.into(), &app);
+    cx.simulate_keystrokes("enter");
+    assert_eq!(windows(&app), (vec![kept], false));
 }

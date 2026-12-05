@@ -125,7 +125,10 @@ impl Shell {
     /// first note, and while it shows, only the step back to the note goes anywhere.
     pub fn step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(desk) = &self.desk {
-            if desk.leave == step {
+            let view = desk.view.clone();
+            let left_page =
+                step == Step::Back && view.update(cx, |home, cx| home.close_notebook(window, cx));
+            if !left_page && desk.leave == step {
                 self.hide_desk(window, cx);
             }
             return;
