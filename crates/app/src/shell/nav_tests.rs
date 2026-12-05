@@ -40,7 +40,7 @@ pub(super) fn stacks(
     })
 }
 
-fn enabled(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> (bool, bool) {
+pub(super) fn enabled(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> (bool, bool) {
     shell.read_with(cx, |s, _| {
         (s.enabled(Control::Back), s.enabled(Control::Forward))
     })
@@ -64,7 +64,11 @@ fn back_and_forward_walk_both_stacks_and_put_the_caret_back() {
     let [a, b, c, _] = chain(&real(&dir));
     let mut app = app();
     let (shell, cx) = open(&mut app, a.clone());
-    assert_eq!(enabled(&shell, cx), (false, false));
+    assert_eq!(
+        enabled(&shell, cx),
+        (true, false),
+        "the dashboard is behind the first note"
+    );
     let in_a = follow(&shell, cx, "to b");
     let in_b = follow(&shell, cx, "to c");
     assert_eq!(path(&shell, cx), c);
@@ -78,9 +82,7 @@ fn back_and_forward_walk_both_stacks_and_put_the_caret_back() {
     cx.simulate_keystrokes(step_key(Step::Back));
     assert_eq!((path(&shell, cx), caret(&shell, cx)), (a.clone(), in_a));
     assert_eq!(stacks(&shell, cx), (vec![], vec![c.clone(), b.clone()]));
-    assert_eq!(enabled(&shell, cx), (false, true));
-    cx.simulate_keystrokes(step_key(Step::Back));
-    assert_eq!(path(&shell, cx), a, "nothing behind the first note");
+    assert_eq!(enabled(&shell, cx), (true, true));
 
     cx.simulate_keystrokes(step_key(Step::Forward));
     assert_eq!((path(&shell, cx), caret(&shell, cx)), (b.clone(), in_b));
@@ -261,15 +263,15 @@ fn f6_reaches_the_header_whose_buttons_show_a_ring_and_work_from_the_keys() {
     cx.simulate_keystrokes("f6");
     assert_eq!(
         focused(&shell, cx),
-        Some(Control::Minimize),
-        "skips disabled buttons"
+        Some(Control::Home),
+        "the mark comes first"
     );
     cx.simulate_keystrokes("shift-tab");
     assert_eq!(focused(&shell, cx), Some(Control::Close), "wraps around");
     cx.simulate_keystrokes("escape");
     assert_eq!(focused(&shell, cx), None);
     follow(&shell, cx, "to b");
-    cx.simulate_keystrokes("f6");
+    cx.simulate_keystrokes("f6 tab");
     assert_eq!(focused(&shell, cx), Some(Control::Back));
     let ring = cx.update(|_, cx| {
         (cx.global::<Controls>().marks.iter().rev())
@@ -280,7 +282,7 @@ fn f6_reaches_the_header_whose_buttons_show_a_ring_and_work_from_the_keys() {
     assert!(contrast(color, ground) >= 3., "the ring has 3:1");
     key(cx, "enter");
     assert_eq!(path(&shell, cx), a);
-    cx.simulate_keystrokes("f6");
+    cx.simulate_keystrokes("f6 tab tab");
     assert_eq!(focused(&shell, cx), Some(Control::Forward));
     cx.simulate_keystrokes("tab");
     assert_eq!(focused(&shell, cx), Some(Control::Minimize));
@@ -358,26 +360,24 @@ fn a_header_press_leaves_the_focus_on_the_page_or_the_next_button_that_works() {
             gpui::Focusable::focus_handle(page.read(cx), cx).is_focused(window)
         })
     };
-    cx.simulate_keystrokes("f6");
+    cx.simulate_keystrokes("f6 tab");
     key(cx, "enter");
     assert_eq!(path(&shell, cx), b);
     assert!(
         page_focused(cx),
         "a step puts the focus on the page it opens"
     );
-    fs::remove_file(&a).unwrap();
-    cx.simulate_keystrokes("f6");
-    assert_eq!(focused(&shell, cx), Some(Control::Back));
+    fs::remove_file(&c).unwrap();
+    cx.simulate_keystrokes("f6 tab tab");
+    assert_eq!(focused(&shell, cx), Some(Control::Forward));
     key(cx, "enter");
-    assert_eq!(path(&shell, cx), b, "a is gone");
-    assert_eq!(enabled(&shell, cx), (false, true));
+    assert_eq!(path(&shell, cx), b, "c is gone");
+    assert_eq!(enabled(&shell, cx), (true, false));
     assert_eq!(
         focused(&shell, cx),
-        Some(Control::Forward),
+        Some(Control::Minimize),
         "the focus moves on from the button that went disabled"
     );
-    key(cx, "enter");
-    assert_eq!(path(&shell, cx), c);
 }
 
 #[cfg(unix)]

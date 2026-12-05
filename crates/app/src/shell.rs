@@ -3,6 +3,9 @@
 mod alias_tests;
 #[cfg(test)]
 mod corpus_tests;
+mod desk;
+#[cfg(test)]
+mod desk_tests;
 mod doc;
 #[cfg(test)]
 mod guard_matrix_tests;
@@ -13,6 +16,8 @@ mod history;
 #[cfg(test)]
 mod labels_tests;
 #[cfg(test)]
+mod leaving_tests;
+#[cfg(test)]
 mod nav_tests;
 mod registry;
 mod reload;
@@ -21,17 +26,18 @@ mod reload_tests;
 #[cfg(test)]
 mod review_tests;
 #[cfg(test)]
-mod session_tests;
-#[cfg(test)]
 mod tests;
 
 pub(crate) use doc::{LoadedNote, load_note};
+pub(crate) use registry::acquire_notebook;
 #[cfg(test)]
 pub(super) use registry::store;
 pub use registry::{
-    focus_existing, init_store, persist_session, quit_on_signal, read_listed, request_quit,
-    set_listed, watch_exit_status,
+    caret_of, config_file, focus_existing, init_store, listed, quit_on_signal, read_listed,
+    recent_notes, request_quit, set_config, set_listed, set_recent, watch_exit_status,
 };
+#[cfg(test)]
+pub(crate) use tests::app as test_app;
 
 use gpui::{
     Context, CursorStyle, Decorations, Div, Entity, FocusHandle, FontWeight, HitboxBehavior,
@@ -57,6 +63,8 @@ pub struct Shell {
     pub(super) pending_nav: Option<Task<()>>,
     pub(super) pending_close: Option<Task<()>>,
     pub(super) notebook: Entity<Notebook>,
+    /// The dashboard, while it shows in place of the note.
+    pub(super) desk: Option<desk::Desk>,
     /// Notes behind and ahead, with the caret to restore.
     pub(super) history: History,
     /// Focus of each header button, in `Control::ALL` order.
@@ -94,17 +102,15 @@ impl Shell {
 
     /// The icon button for `control`, named `name`, focusable from the keyboard.
     fn control(&self, control: Control, icon: ui_kit::Icon, name: &'static str) -> ui_kit::Button {
-        let pal = ui_kit::Palette {
-            ink: style::muted(),
-            ..style::palette()
-        };
-        ui_kit::Button::new(control.id(), "", pal)
-            .icon(icon)
-            .label(name)
-            .disabled(!self.enabled(control))
+        header::button(control.id(), icon, name, self.enabled(control))
             .track_focus(self.focus_of(control))
-            .min_w(px(36.))
-            .h(px(28.))
+    }
+
+    /// The mark: the dashboard, in place of the note.
+    fn mark(&self, cx: &mut Context<Self>) -> ui_kit::Button {
+        header::mark(self.desk.is_some())
+            .track_focus(self.focus_of(Control::Home))
+            .on_click(cx.listener(|s, _, w, cx| s.show_desk(Step::Back, w, cx)))
     }
 
     /// Back and Forward, each with its key in the tooltip.
@@ -174,24 +180,17 @@ impl Shell {
             .px_3()
             .font_family(style::SANS)
             .text_size(px(13.))
+            .child(self.mark(cx))
             .child(self.steps(cx))
             .child(
-                div()
+                drag_area()
                     .flex_1()
                     .h_full()
                     .flex()
                     .gap_2()
                     .items_center()
                     .text_color(style::muted())
-                    .window_control_area(WindowControlArea::Drag)
-                    .on_mouse_down(MouseButton::Left, |e, window, _| {
-                        if e.click_count == 2 {
-                            window.zoom_window();
-                        } else {
-                            window.start_window_move();
-                        }
-                    })
-                    .child(self.name())
+                    .children(self.desk.is_none().then(|| self.name()))
                     .children(self.error.as_ref().map(|e| {
                         div()
                             .id("error")
@@ -227,28 +226,17 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let floating = matches!(
-            window.window_decorations(),
-            Decorations::Client { tiling } if !tiling.is_tiled()
-        ) && !window.is_maximized()
-            && !window.is_fullscreen();
-        if !floating {
-            window.set_client_inset(px(0.));
-        }
         let body = div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(style::paper())
-            .when(floating, |d| {
-                d.border_1().border_color(style::faint()).rounded(px(10.))
-            })
-            .overflow_hidden()
             .child(self.header(cx))
-            .child(div().flex_1().min_h_0().child(self.page.clone()));
-        div()
+            .child(div().flex_1().min_h_0().child(match &self.desk {
+                Some(desk) => desk.view.clone().into_any_element(),
+                None => self.page.clone().into_any_element(),
+            }));
+        framed(body, window)
             .key_context("App")
-            .size_full()
             .on_action(cx.listener(|shell, _: &SaveNow, _, cx| {
                 shell.save_now(cx);
             }))
@@ -266,9 +254,43 @@ impl Render for Shell {
             .on_action(cx.listener(|shell, _: &Quit, _, cx| {
                 shell.request_quit(cx);
             }))
-            .when(floating, |d| apply_floating_frame(d, window))
-            .child(body)
     }
+}
+
+/// Where a press moves the window, and a double press maximizes it: a header's empty part.
+pub(crate) fn drag_area() -> Div {
+    div()
+        .window_control_area(WindowControlArea::Drag)
+        .on_mouse_down(MouseButton::Left, |e, window, _| {
+            if e.click_count == 2 {
+                window.zoom_window();
+            } else {
+                window.start_window_move();
+            }
+        })
+}
+
+/// A window's client-drawn frame around `body`: the paper, and while the window floats, a border, rounded corners,
+/// and edges to resize it by.
+pub(crate) fn framed(body: Div, window: &mut Window) -> Div {
+    let floating = matches!(
+        window.window_decorations(),
+        Decorations::Client { tiling } if !tiling.is_tiled()
+    ) && !window.is_maximized()
+        && !window.is_fullscreen();
+    if !floating {
+        window.set_client_inset(px(0.));
+    }
+    let body = body
+        .bg(style::paper())
+        .when(floating, |d| {
+            d.border_1().border_color(style::faint()).rounded(px(10.))
+        })
+        .overflow_hidden();
+    div()
+        .size_full()
+        .when(floating, |d| apply_floating_frame(d, window))
+        .child(body)
 }
 
 /// Add resize hitboxes and inset padding for floating client-decorated windows.

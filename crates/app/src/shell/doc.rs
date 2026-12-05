@@ -1,7 +1,7 @@
 //! Shell page lifecycle, store/index event handling, saving, and close/quit flushing.
 use super::registry::{
-    Ask, acquire_notebook, collect_session, enqueue_session, is_open_elsewhere, listed,
-    register_shell, save_or_ask, store as global_store,
+    Ask, acquire_notebook, is_open_elsewhere, keep_caret, listed, register_shell, remember,
+    save_or_ask, store as global_store,
 };
 use super::reload::remap_caret;
 use super::{Arrival, Miss, Shell, header::Control};
@@ -10,7 +10,7 @@ use note_page::{NoteRef, PageEvent, TextPage};
 use notebook::{Index, Place, Scope};
 use runtime::{
     CanonicalPath, DiskState, DocumentStore, Input, NoteReader, Notebook, Phase, SaveError,
-    SessionEntry, StoreEvent,
+    StoreEvent,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -85,6 +85,7 @@ impl Shell {
             error: None,
             pending_nav: None,
             pending_close: None,
+            desk: None,
             history: Default::default(),
             controls: Control::ALL.iter().map(|_| cx.focus_handle()).collect(),
         };
@@ -130,8 +131,8 @@ impl Shell {
         }
         self._events = Some(cx.subscribe_in(&page, window, Self::on_page));
         (self.page, self.path, self.error) = (page, path, None);
+        remember(&self.path.clone(), self.caret(cx), cx);
         if persist {
-            self.save_session(cx);
             cx.notify();
         }
     }
@@ -172,7 +173,7 @@ impl Shell {
                 self.notebook
                     .update(cx, |nb, cx| nb.update_from_text(path, text, cx));
                 self.error = None;
-                self.save_session(cx);
+                keep_caret(&self.path.clone(), self.caret(cx), cx);
                 cx.notify();
             }
             StoreEvent::Reload {
@@ -282,18 +283,9 @@ impl Shell {
         Ok(())
     }
 
-    pub(super) fn session_entry(&self, cx: &App) -> SessionEntry {
-        SessionEntry {
-            path: self.path.clone(),
-            caret: self.page.read(cx).editor.sel.head,
-        }
-    }
-
-    fn save_session(&self, cx: &mut Context<Self>) {
-        enqueue_session(
-            collect_session(Some(self.session_entry(cx)), Some(cx.entity_id()), cx),
-            cx,
-        );
+    /// Where the caret is in the open note.
+    pub(super) fn caret(&self, cx: &App) -> usize {
+        self.page.read(cx).editor.sel.head
     }
 
     pub(super) fn fail(&mut self, error: String, cx: &mut Context<Self>) {
@@ -309,13 +301,7 @@ impl Shell {
             .detach();
     }
 
-    fn finish_close(
-        &mut self,
-        path: &CanonicalPath,
-        owner: gpui::EntityId,
-        discard: bool,
-        cx: &mut Context<Self>,
-    ) {
+    fn finish_close(&mut self, path: &CanonicalPath, discard: bool, cx: &mut Context<Self>) {
         self.store.update(cx, |st, cx| {
             if discard {
                 st.discard(path);
@@ -323,15 +309,15 @@ impl Shell {
                 st.unregister(path, cx);
             }
         });
-        enqueue_session(collect_session(None, Some(owner), cx), cx);
+        keep_caret(path, self.caret(cx), cx);
     }
 
     /// Close this window: close overlays and save the note, asking in a dialog if it does not save. True if it closes now.
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.page.update(cx, |p, cx| p.dismiss_overlays(window, cx));
-        let (owner, path) = (cx.entity_id(), self.path.clone());
+        let path = self.path.clone();
         if self.store.read(cx).is_clean(&path, cx) {
-            self.finish_close(&path, owner, false, cx);
+            self.finish_close(&path, false, cx);
             return true;
         }
         self.pending_close = Some(cx.spawn_in(window, async move |this, cx| {
@@ -339,7 +325,7 @@ impl Shell {
                 return;
             };
             let _ = this.update_in(cx, |s, window, cx| {
-                s.finish_close(&path, owner, !unsaved.is_empty(), cx);
+                s.finish_close(&path, !unsaved.is_empty(), cx);
                 window.remove_window();
             });
         }));

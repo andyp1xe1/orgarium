@@ -17,6 +17,8 @@ const POLL_STEP: Duration = Duration::from_millis(10);
 pub enum Request {
     Open(CanonicalPath),
     Quit,
+    /// Come forward: a launch with nothing to open. The app raises its window, or shows the dashboard with none.
+    Show,
 }
 
 /// Result of attempting to become (or hand off to) the single running Orgarium process.
@@ -90,6 +92,15 @@ impl SingleInstance {
 
     pub fn ask_to_quit_in(dir: &Path) -> bool {
         Self::ask(dir, b"quit\n", "ok")
+    }
+
+    /// Ask the running app to come forward. False when no app answers.
+    pub fn ask_show() -> bool {
+        Self::ask_show_in(&default_runtime_dir())
+    }
+
+    pub fn ask_show_in(dir: &Path) -> bool {
+        Self::ask(dir, b"show\n", "ok")
     }
 
     /// Whether a running app answers that it is up.
@@ -207,8 +218,13 @@ fn serve_loop(
             }
             let _ = write_all_until(&mut conn, b"ok\n", deadline);
         }
-        if trimmed == "quit" {
-            let _ = tx.try_send(Request::Quit);
+        let simple = match trimmed {
+            "quit" => Some(Request::Quit),
+            "show" => Some(Request::Show),
+            _ => None,
+        };
+        if let Some(request) = simple {
+            let _ = tx.try_send(request);
             let _ = write_all_until(&mut conn, b"ok\n", deadline);
         }
     }

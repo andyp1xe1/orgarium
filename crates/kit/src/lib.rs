@@ -6,15 +6,18 @@ pub mod button;
 pub mod calendar;
 pub mod clock;
 pub mod dropdown;
+pub mod field;
 pub mod icon;
 pub mod look;
 pub mod menu;
 pub mod probe;
+pub mod prompt;
 pub mod segmented;
 pub mod tooltip;
 
 pub use button::Button;
 pub use dropdown::{Dropdown, Item};
+pub use field::{InputEvent, InputState, field};
 pub use icon::Icon;
 pub use segmented::Segmented;
 
@@ -24,6 +27,11 @@ use gpui::{
     App, BoxShadow, Div, Hsla, InteractiveElement, KeyBinding, ParentElement, Role, SharedString,
     Stateful, StatefulInteractiveElement, Styled, actions, div, point, px,
 };
+
+/// A column named `id` that scrolls when its content is taller than it.
+pub fn scrolling(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
+    div().id(id).overflow_y_scroll()
+}
 
 /// A popover card, named `id` and read out as a dialog called `label`.
 pub fn dialog(id: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
@@ -165,5 +173,11 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("space", gpui::NoAction, Some(button::BUTTON)),
         KeyBinding::new("left", Left, Some(segmented::SEGMENTS)),
         KeyBinding::new("right", Right, Some(segmented::SEGMENTS)),
+        KeyBinding::new("enter", prompt::Confirm, Some(prompt::PROMPT)),
+        KeyBinding::new("escape", prompt::Dismiss, Some(prompt::PROMPT)),
+        KeyBinding::new("tab", prompt::Next, Some(prompt::PROMPT)),
+        KeyBinding::new("right", prompt::Next, Some(prompt::PROMPT)),
+        KeyBinding::new("shift-tab", prompt::Prev, Some(prompt::PROMPT)),
+        KeyBinding::new("left", prompt::Prev, Some(prompt::PROMPT)),
     ]);
 }

@@ -1,6 +1,12 @@
-//! The header's buttons and how the keyboard reaches them: F6 moves between the page and the header, and Tab and the arrows move between its buttons.
+//! The header's buttons, the same in every window, and how the keyboard reaches them: F6 moves between the page and
+//! the header, and Tab and the arrows move between its buttons.
 use super::{Shell, history::Step};
-use gpui::{App, Context, FocusHandle, Focusable, KeyBinding, SharedString, Window, actions};
+use gpui::{
+    App, Context, FocusHandle, Focusable, KeyBinding, ParentElement, SharedString, Styled, Window,
+    actions, px,
+};
+use note_page::style;
+use ui_kit::{Button, Icon};
 
 actions!(app, [SwitchFocus, FocusPage, NextControl, PrevControl]);
 
@@ -10,6 +16,8 @@ pub const HEADER: &str = "Header";
 /// The header's buttons, left to right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Control {
+    /// The mark: the dashboard.
+    Home,
     Back,
     Forward,
     Minimize,
@@ -18,7 +26,8 @@ pub enum Control {
 }
 
 impl Control {
-    pub const ALL: [Control; 5] = [
+    pub const ALL: [Control; 6] = [
+        Control::Home,
         Control::Back,
         Control::Forward,
         Control::Minimize,
@@ -29,6 +38,7 @@ impl Control {
     /// The button's name, for tests and checks.
     pub fn id(self) -> &'static str {
         match self {
+            Control::Home => "dashboard",
             Control::Back => "back",
             Control::Forward => "forward",
             Control::Minimize => "minimize",
@@ -36,6 +46,47 @@ impl Control {
             Control::Close => "close",
         }
     }
+}
+
+/// A header button: an icon in the header's quiet ink, named `name`. Every window's header is made of these.
+pub(crate) fn button(id: &'static str, icon: Icon, name: &'static str, enabled: bool) -> Button {
+    let pal = ui_kit::Palette {
+        ink: style::muted(),
+        ..style::palette()
+    };
+    Button::new(id, "", pal)
+        .icon(icon)
+        .label(name)
+        .disabled(!enabled)
+        .min_w(px(36.))
+        .h(px(28.))
+}
+
+/// The mark, first in every header: the way to the dashboard, doing nothing while the dashboard is `here`. It is
+/// quiet at rest, in the header's grey, and shows the logo's colours on hover: the wires in the accent and the r in
+/// the ink, as the banner draws them.
+pub(crate) fn mark(here: bool) -> Button {
+    use crate::banner::{Ink, MARK_LETTER, MARK_WIRES};
+    let layers = |wires: gpui::Hsla, letter: gpui::Hsla| {
+        let layer = |bytes: &[u8], ink| {
+            gpui::svg()
+                .data(bytes)
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .text_color(ink)
+        };
+        gpui::div()
+            .relative()
+            .size(px(18.))
+            .child(layer(MARK_WIRES, wires))
+            .child(layer(MARK_LETTER, letter))
+    };
+    button(Control::Home.id(), Icon::Square, "Dashboard", !here)
+        .body(layers(style::muted(), style::muted()))
+        .lit(layers(Ink::Accent.color(), Ink::Text.color()))
+        .about("Dashboard")
 }
 
 /// The keys of Back and Forward on macOS or on Linux; the page uses Alt with the arrows for words on macOS.
@@ -82,8 +133,13 @@ impl Shell {
     /// Whether `control` can be pressed now.
     pub fn enabled(&self, control: Control) -> bool {
         match control {
-            Control::Back => self.history.can(Step::Back),
-            Control::Forward => self.history.can(Step::Forward),
+            Control::Home => self.desk.is_none(),
+            // Behind the first note is the dashboard, so Back always goes somewhere from a note.
+            Control::Back => self.desk.as_ref().is_none_or(|d| d.can_go_back()),
+            Control::Forward => match &self.desk {
+                Some(d) => d.leave == Step::Forward,
+                None => self.history.can(Step::Forward),
+            },
             _ => true,
         }
     }
@@ -119,8 +175,12 @@ impl Shell {
         }
     }
 
+    /// Focus what fills the window: the dashboard while it shows, else the page.
     pub fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.page.focus_handle(cx), cx);
+        match &self.desk {
+            Some(desk) => window.focus(&desk.view.focus_handle(cx), cx),
+            None => window.focus(&self.page.focus_handle(cx), cx),
+        }
         cx.notify();
     }
 

@@ -177,10 +177,12 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "chrono",
  "gpui-pre",
  "gpui-pre-platform",
  "note-page",
  "notebook",
+ "org-syntax",
  "org-text",
  "runtime",
  "tempfile",
@@ -6358,6 +6360,7 @@ name = "ui-kit"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "futures",
  "gpui-base",
  "gpui-pre",
  "ui-kit",

@@ -3,9 +3,10 @@
 //! Space, and the accessible role.
 use crate::{Icon, Palette, Probed, look, solid, tooltip::tip};
 use gpui::{
-    App, ClickEvent, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    Refineable, RenderOnce, Role, SharedString, StatefulInteractiveElement, StyleRefinement,
-    Styled, Window, accesskit::Toggled, div, prelude::FluentBuilder, px, transparent_black,
+    AnimationExt, AnyElement, App, ClickEvent, FocusHandle, FontWeight, Hsla, InteractiveElement,
+    IntoElement, ParentElement, Refineable, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, accesskit::Toggled, div,
+    prelude::FluentBuilder, px, transparent_black,
 };
 use std::rc::Rc;
 
@@ -50,6 +51,10 @@ pub struct Button {
     pub(crate) focus: Option<FocusHandle>,
     pub(crate) handler: Option<Handler>,
     pub(crate) drawn: Option<Drawn>,
+    /// Content in place of the text, such as an app's own mark; give it a `label`.
+    body: Option<AnyElement>,
+    /// Content drawn over the body while the pointer is on the button.
+    lit: Option<AnyElement>,
     style: StyleRefinement,
 }
 
@@ -90,8 +95,23 @@ impl Button {
             focus: None,
             handler: None,
             drawn: None,
+            body: None,
+            lit: None,
             style: StyleRefinement::default(),
         }
+    }
+
+    /// Show `body` in place of the text, such as a mark of the app's own. Give it a `label`.
+    pub fn body(mut self, body: impl IntoElement) -> Self {
+        self.body = Some(body.into_any_element());
+        self
+    }
+
+    /// Draw `lit` over the body while the pointer is on the button, fading in and out: such as a mark that is quiet
+    /// at rest and shows its own colours on hover. Give it the body's shape.
+    pub fn lit(mut self, lit: impl IntoElement) -> Self {
+        self.lit = Some(lit.into_any_element());
+        self
     }
 
     pub fn primary(mut self) -> Self {
@@ -312,7 +332,7 @@ impl RenderOnce for Button {
                 c.texts.insert(self.id.clone(), self.text.clone());
             });
         }
-        let icon_only = self.text.is_empty() && self.detail.is_none();
+        let icon_only = self.text.is_empty() && self.detail.is_none() && self.body.is_none();
         let tip_text = (self.about.clone()).or_else(|| icon_only.then(|| label.clone()));
         let size = if self.grow { 13. } else { 14. };
         let icons = (self.icon, self.end_icon);
@@ -370,6 +390,18 @@ impl RenderOnce for Button {
         if ring {
             b = look::ringed(b.bg(solid(bg, ground)), || self.id.clone(), ground, &p);
         }
+        if let Some(body) = self.body {
+            let lit = self.lit.map(|lit| lit_over(lit, &self.id, window, cx));
+            let b = match &lit {
+                Some((_, hover)) => {
+                    let hover = hover.clone();
+                    b.on_hover(move |on, _, cx| hover.update(cx, |h, cx| h.set(*on, cx)))
+                }
+                None => b,
+            };
+            let over = lit.and_then(|(over, _)| over);
+            return b.child(div().relative().child(body).children(over));
+        }
         let shown = (self.text, self.detail);
         let (text, detail, end) = content(&self.id, shown, icons, (fg, p.muted), size);
         b.when(detail.is_some() || end.is_some(), |b| b.justify_between())
@@ -377,4 +409,52 @@ impl RenderOnce for Button {
             .children(detail)
             .children(end)
     }
+}
+
+/// Whether the pointer is on a button, and whether it has been: its lit layer appears only once hovered, so nothing
+/// fades out when the window first draws.
+#[derive(Default)]
+struct Hover {
+    on: bool,
+    ever: bool,
+}
+
+impl Hover {
+    fn set(&mut self, on: bool, cx: &mut gpui::Context<Self>) {
+        if self.on != on {
+            (self.on, self.ever) = (on, self.ever || on);
+            cx.notify();
+        }
+    }
+}
+
+/// How long the lit layer takes to fade in or out.
+const FADE: std::time::Duration = std::time::Duration::from_millis(160);
+
+/// `lit` laid over a button's body, fading with the pointer, and the hover state that drives it.
+fn lit_over(
+    lit: AnyElement,
+    id: &SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Option<AnyElement>, gpui::Entity<Hover>) {
+    let hover = window.use_keyed_state(SharedString::from(format!("{id}-lit")), cx, |_, _| {
+        Hover::default()
+    });
+    let Hover { on, ever } = *hover.read(cx);
+    let over = ever.then(|| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .child(lit)
+            .with_animation(
+                gpui::ElementId::NamedInteger(format!("{id}-fade").into(), on as u64),
+                gpui::Animation::new(FADE),
+                move |d, t| d.opacity(if on { t } else { 1. - t }),
+            )
+            .into_any_element()
+    });
+    (over, hover)
 }

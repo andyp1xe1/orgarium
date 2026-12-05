@@ -69,6 +69,8 @@ impl History {
 enum NavKind {
     Follow(String),
     Step(Step, Visit),
+    /// A note the dashboard opened, at its caret from the recent list.
+    Open(CanonicalPath),
 }
 
 impl Shell {
@@ -114,10 +116,27 @@ impl Shell {
         self.navigate(NavKind::Follow(target.to_owned()), window, cx);
     }
 
-    /// Go back or forward a note; a missing file leaves history, an unreadable one stays.
+    /// Open `note` here, where its caret was, as following a link does.
+    pub fn open_here(&mut self, note: CanonicalPath, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(NavKind::Open(note), window, cx);
+    }
+
+    /// Go back or forward a note; a missing file leaves history, an unreadable one stays. The dashboard is behind the
+    /// first note, and while it shows, only the step back to the note goes anywhere.
     pub fn step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(to) = self.history.next(step).cloned() {
-            self.navigate(NavKind::Step(step, to), window, cx);
+        if let Some(desk) = &self.desk {
+            let view = desk.view.clone();
+            let left_page =
+                step == Step::Back && view.update(cx, |home, cx| home.close_notebook(window, cx));
+            if !left_page && desk.leave == step {
+                self.hide_desk(window, cx);
+            }
+            return;
+        }
+        match self.history.next(step).cloned() {
+            Some(to) => self.navigate(NavKind::Step(step, to), window, cx),
+            None if step == Step::Back => self.show_desk(Step::Forward, window, cx),
+            None => {}
         }
     }
 
@@ -166,6 +185,14 @@ impl Shell {
                     }
                 }
                 NavKind::Step(step, to) => (to.path, Arrival::Caret(to.caret), Some(step)),
+                NavKind::Open(note) => {
+                    let caret = cx.update(|_, cx| crate::shell::caret_of(&note, cx));
+                    (
+                        note,
+                        Arrival::Caret(caret.ok().flatten().unwrap_or(0)),
+                        None,
+                    )
+                }
             };
             if cx
                 .update(|_, cx| focus_open_note(&path, Some(self_id), arrival.clone(), cx))
@@ -184,6 +211,7 @@ impl Shell {
                 match read {
                     Ok(loaded) => {
                         if s.commit_open(loaded, arrival, window, cx).is_ok() {
+                            s.hide_desk(window, cx);
                             match step_dir {
                                 Some(step) => s.history.stepped(step, here),
                                 None if s.here(cx) != here => s.history.followed(here),

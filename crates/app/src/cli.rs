@@ -9,7 +9,8 @@ usage: orgarium [-df] [NOTE.org...]
        orgarium --quit | --licenses | --help
 
 Open the notes in the running app. If it is not running, start it in the background.
-With no notes, open the notes that were open when the app last quit, unless -d is given.
+With no notes, bring the running app forward, or show the dashboard. A note opens where
+its caret was left. With -d and no notes, open nothing.
 In the background, the app writes its log to $XDG_STATE_HOME/orgarium/log.
 
   -d, --daemon      keep the app running with no windows open
@@ -27,7 +28,7 @@ pub enum Command {
     Help,
 }
 
-/// Open these notes, or the last session when there are none.
+/// Open these notes, or with none bring the app forward.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Launch {
     pub daemon: bool,

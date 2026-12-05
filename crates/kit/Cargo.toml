@@ -15,5 +15,6 @@ gpui_base.workspace = true
 probes = []
 
 [dev-dependencies]
+futures = "0.3"
 gpui = { workspace = true, features = ["test-support"] }
 ui-kit = { path = ".", features = ["probes"] }
