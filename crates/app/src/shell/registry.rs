@@ -229,29 +229,33 @@ pub(super) fn focus_open_note(
     arrival: Arrival,
     cx: &mut App,
 ) -> bool {
-    let Some(win) = live_shells(skip, cx)
+    // A window's handle keeps the type it was opened with, and a dashboard window can become a note window since,
+    // so the note view itself is updated, through whichever window holds it.
+    let Some((handle, shell)) = live_shells(skip, cx)
         .into_iter()
         .find(|(_, s)| s.read(cx).path == *path)
-        .and_then(|(h, _)| h.downcast::<Shell>())
     else {
         return false;
     };
-    win.update(cx, |s, window, cx| {
-        let at = match arrival {
-            Arrival::Caret(at) => Some(at),
-            Arrival::Id(id) => find(&s.page, s.path.as_path(), id.as_deref(), cx)
-                .ok()
-                .flatten(),
-        };
-        if let Some(at) = at {
-            s.page.update(cx, |p, cx| {
-                p.set_caret(p.text().floor_char_boundary(at.min(p.text().len())), cx);
+    handle
+        .update(cx, |_, window, cx| {
+            shell.update(cx, |s, cx| {
+                let at = match arrival {
+                    Arrival::Caret(at) => Some(at),
+                    Arrival::Id(id) => find(&s.page, s.path.as_path(), id.as_deref(), cx)
+                        .ok()
+                        .flatten(),
+                };
+                if let Some(at) = at {
+                    s.page.update(cx, |p, cx| {
+                        p.set_caret(p.text().floor_char_boundary(at.min(p.text().len())), cx);
+                    });
+                }
             });
-        }
-        window.activate_window();
-        cx.activate(true);
-    })
-    .is_ok()
+            window.activate_window();
+            cx.activate(true);
+        })
+        .is_ok()
 }
 
 /// Keep every open note's caret, then write the list; done once the list is on disk.

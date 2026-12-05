@@ -3,6 +3,9 @@
 mod alias_tests;
 #[cfg(test)]
 mod corpus_tests;
+mod desk;
+#[cfg(test)]
+mod desk_tests;
 mod doc;
 #[cfg(test)]
 mod guard_matrix_tests;
@@ -59,6 +62,8 @@ pub struct Shell {
     pub(super) pending_nav: Option<Task<()>>,
     pub(super) pending_close: Option<Task<()>>,
     pub(super) notebook: Entity<Notebook>,
+    /// The dashboard, while it shows in place of the note.
+    pub(super) desk: Option<desk::Desk>,
     /// Notes behind and ahead, with the caret to restore.
     pub(super) history: History,
     /// Focus of each header button, in `Control::ALL` order.
@@ -96,17 +101,15 @@ impl Shell {
 
     /// The icon button for `control`, named `name`, focusable from the keyboard.
     fn control(&self, control: Control, icon: ui_kit::Icon, name: &'static str) -> ui_kit::Button {
-        let pal = ui_kit::Palette {
-            ink: style::muted(),
-            ..style::palette()
-        };
-        ui_kit::Button::new(control.id(), "", pal)
-            .icon(icon)
-            .label(name)
-            .disabled(!self.enabled(control))
+        header::button(control.id(), icon, name, self.enabled(control))
             .track_focus(self.focus_of(control))
-            .min_w(px(36.))
-            .h(px(28.))
+    }
+
+    /// The mark: the dashboard, in place of the note.
+    fn mark(&self, cx: &mut Context<Self>) -> ui_kit::Button {
+        header::mark(self.desk.is_some())
+            .track_focus(self.focus_of(Control::Home))
+            .on_click(cx.listener(|s, _, w, cx| s.show_desk(Step::Back, w, cx)))
     }
 
     /// Back and Forward, each with its key in the tooltip.
@@ -176,6 +179,7 @@ impl Shell {
             .px_3()
             .font_family(style::SANS)
             .text_size(px(13.))
+            .child(self.mark(cx))
             .child(self.steps(cx))
             .child(
                 drag_area()
@@ -185,7 +189,7 @@ impl Shell {
                     .gap_2()
                     .items_center()
                     .text_color(style::muted())
-                    .child(self.name())
+                    .children(self.desk.is_none().then(|| self.name()))
                     .children(self.error.as_ref().map(|e| {
                         div()
                             .id("error")
@@ -226,7 +230,10 @@ impl Render for Shell {
             .flex()
             .flex_col()
             .child(self.header(cx))
-            .child(div().flex_1().min_h_0().child(self.page.clone()));
+            .child(div().flex_1().min_h_0().child(match &self.desk {
+                Some(desk) => desk.view.clone().into_any_element(),
+                None => self.page.clone().into_any_element(),
+            }));
         framed(body, window)
             .key_context("App")
             .on_action(cx.listener(|shell, _: &SaveNow, _, cx| {

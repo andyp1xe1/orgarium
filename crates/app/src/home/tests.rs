@@ -49,17 +49,17 @@ fn press(app: &TestAppContext, home: WindowHandle<Home>, name: &str) {
 fn windows(app: &TestAppContext) -> (Vec<PathBuf>, bool) {
     app.run_until_parked();
     app.update(|cx| {
-        let shells = cx
-            .windows()
-            .into_iter()
-            .filter_map(|w| w.downcast::<Shell>());
-        let notes = shells
-            .filter_map(|w| w.read_with(cx, |s, _| s.path.as_path().to_path_buf()).ok())
+        // What each window shows now: a dashboard window becomes a note window in place.
+        let roots: Vec<gpui::AnyView> = (cx.windows().into_iter())
+            .filter_map(|w| w.update(cx, |root, _, _| root).ok())
             .collect();
-        let home = cx
-            .windows()
-            .into_iter()
-            .any(|w| w.downcast::<Home>().is_some());
+        let shells = roots
+            .iter()
+            .filter_map(|r| r.clone().downcast::<Shell>().ok());
+        let notes = shells
+            .map(|s| s.read(cx).path.as_path().to_path_buf())
+            .collect();
+        let home = roots.iter().any(|r| r.clone().downcast::<Home>().is_ok());
         (notes, home)
     })
 }
@@ -101,6 +101,11 @@ fn a_recent_note_opens_and_the_screen_closes_and_gone_notes_are_not_listed() {
     assert_eq!(listed, std::slice::from_ref(&a));
     press(&app, home, "recent-0");
     assert_eq!(windows(&app), (vec![a.clone()], false));
+    let count = app.update(|cx| cx.windows().len());
+    assert_eq!(
+        count, 1,
+        "the dashboard's window became the note's, in place"
+    );
     let first = app.update(|cx| crate::shell::recent_notes(cx)[0].path.clone());
     assert_eq!(first.as_path(), a, "opening puts it first");
 }

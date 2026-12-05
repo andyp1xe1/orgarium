@@ -8,6 +8,9 @@ use std::sync::Arc;
 /// The woven O of the logo, and the letters that continue it, from `assets/logo/draw.py`.
 const WIRES: &[u8] = include_bytes!("../../../assets/logo/banner-wires.svg");
 const LETTERS: &[u8] = include_bytes!("../../../assets/logo/banner-letters.svg");
+/// The woven O and r at icon weight, for the header's way to the dashboard: the ring and the r, which never overlap.
+pub const MARK_WIRES: &[u8] = include_bytes!("../../../assets/logo/mark-wires.svg");
+pub const MARK_LETTER: &[u8] = include_bytes!("../../../assets/logo/mark-letter.svg");
 
 /// What a layer is filled with: a role, which the theme gives a colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -9,8 +9,8 @@ mod licenses;
 mod shell;
 
 use gpui::{
-    App, AppContext, Bounds, Global, KeyBinding, QuitMode, Task, TitlebarOptions, WindowBounds,
-    WindowDecorations, WindowOptions, px, size,
+    App, AppContext, Bounds, Global, KeyBinding, QuitMode, Task, TitlebarOptions, Window,
+    WindowBounds, WindowDecorations, WindowOptions, px, size,
 };
 use runtime::{CanonicalPath, InstanceGuard, InstanceRole, Request, SingleInstance};
 use shell::{GoBack, GoForward, Quit, SaveNow, Shell};
@@ -240,15 +240,34 @@ fn open_window_with(
     cx.open_window(options, |window, cx| {
         let shell =
             cx.new(|cx| Shell::new(loaded.path, loaded.scope, loaded.base, caret, window, cx));
-        let weak = shell.downgrade();
-        window.on_window_should_close(cx, move |w, cx| {
-            weak.update(cx, |s, cx| s.request_close(w, cx))
-                .unwrap_or(true)
-        });
+        guard_close(&shell, window, cx);
         shell
     })
     .map(|_| ())
     .map_err(|e| format!("could not open a window: {e}"))
+}
+
+/// Show `loaded` in `window` in place of what it shows: the dashboard of a bare launch becomes a note window, with
+/// no new window and nothing moving.
+pub(crate) fn turn_into_note(
+    loaded: shell::LoadedNote,
+    caret: Option<usize>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let shell = window.replace_root(cx, |window, cx| {
+        Shell::new(loaded.path, loaded.scope, loaded.base, caret, window, cx)
+    });
+    guard_close(&shell, window, cx);
+}
+
+/// When the window manager closes the window, ask the note to close as its close button does: saving first.
+fn guard_close(shell: &gpui::Entity<Shell>, window: &mut Window, cx: &mut App) {
+    let weak = shell.downgrade();
+    window.on_window_should_close(cx, move |w, cx| {
+        weak.update(cx, |s, cx| s.request_close(w, cx))
+            .unwrap_or(true)
+    });
 }
 
 fn init(cx: &mut App) {

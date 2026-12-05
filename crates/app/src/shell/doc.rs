@@ -85,6 +85,7 @@ impl Shell {
             error: None,
             pending_nav: None,
             pending_close: None,
+            desk: None,
             history: Default::default(),
             controls: Control::ALL.iter().map(|_| cx.focus_handle()).collect(),
         };

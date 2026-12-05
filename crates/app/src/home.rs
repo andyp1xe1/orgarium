@@ -1,31 +1,45 @@
-//! The launch screen: the banner, the notes opened lately, the listed notebooks, and ways to open or start a note.
-//! See `docs/notebooks.org`.
-use crate::shell::{self, drag_area, framed};
+//! The dashboard: the banner, the notes opened lately, the listed notebooks, and ways to open or start a note. It
+//! fills a window of its own at a bare launch, and sits in a note window behind its first note. See
+//! `docs/notebooks.org`.
+use crate::shell;
 use gpui::{
-    App, AppContext, Context, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    PathPromptOptions, PromptLevel, Render, SharedString, Styled, Task, TitlebarOptions, Window,
-    WindowBounds, WindowDecorations, WindowOptions, div, px, size,
+    App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, PathPromptOptions,
+    PromptLevel, SharedString, Task, TitlebarOptions, Window, WindowBounds, WindowDecorations,
+    WindowOptions, px, size,
 };
-use note_page::style;
 use runtime::CanonicalPath;
 use std::io;
 use std::path::{Path, PathBuf};
-use ui_kit::{Button, Icon};
 
 #[cfg(test)]
-#[path = "home_tests.rs"]
 mod tests;
+mod view;
 
 /// How many recent notes the screen lists.
 const SHOWN: usize = 8;
 
 pub struct Home {
+    /// In a note window, which takes the notes it opens; else a window of its own.
+    embedded: bool,
+    focus: FocusHandle,
     /// What the top shows: Orgarium's own banner, until a setting names another.
     banner: crate::banner::Banner,
     recent: Vec<PathBuf>,
     notebooks: Vec<PathBuf>,
     error: Option<SharedString>,
     _task: Option<Task<()>>,
+}
+
+/// Notes the dashboard opened while it sits in a note window: the window goes to the first, and the rest open in
+/// windows of their own.
+pub struct OpenNotes(pub Vec<CanonicalPath>);
+
+impl EventEmitter<OpenNotes> for Home {}
+
+impl Focusable for Home {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
 }
 
 /// What a path prompt is for.
@@ -38,7 +52,12 @@ enum Ask {
 
 /// Bring the launch screen forward, opening it if no window shows it.
 pub fn show(cx: &mut App) {
-    let open = cx.windows().into_iter().find_map(|w| w.downcast::<Home>());
+    // What a window shows now: a dashboard window becomes a note window once a note opens in it.
+    let shows_home = |w: &gpui::AnyWindowHandle, cx: &mut App| {
+        w.update(cx, |root, _, _| root.downcast::<Home>().is_ok())
+            .unwrap_or(false)
+    };
+    let open = cx.windows().into_iter().find(|w| shows_home(w, cx));
     if let Some(home) = open
         && home
             .update(cx, |_, window, _| window.activate_window())
@@ -62,15 +81,22 @@ pub fn show(cx: &mut App) {
         app_id: Some("orgarium".into()),
         ..Default::default()
     };
-    match cx.open_window(options, |_, cx| cx.new(Home::new)) {
+    match cx.open_window(options, |_, cx| cx.new(|cx| Home::new(false, cx))) {
         Ok(_) => cx.activate(true),
         Err(e) => crate::report(format_args!("could not open a window: {e}")),
     }
 }
 
 impl Home {
-    fn new(cx: &mut Context<Self>) -> Self {
+    /// A dashboard for a note window to show; it reports the notes it opens with [`OpenNotes`].
+    pub fn embedded(cx: &mut App) -> Entity<Self> {
+        cx.new(|cx| Home::new(true, cx))
+    }
+
+    fn new(embedded: bool, cx: &mut Context<Self>) -> Self {
         let mut home = Home {
+            embedded,
+            focus: cx.focus_handle(),
             banner: crate::banner::Banner::orgarium(),
             recent: Vec::new(),
             notebooks: Vec::new(),
@@ -103,22 +129,52 @@ impl Home {
         cx.notify();
     }
 
-    /// Open `paths` each in its window, and close this screen once one opens.
+    /// Open `paths`. In a note window, the window takes them. In a window of its own, this window becomes the first
+    /// note's in place, and the rest open in windows of their own.
     fn open(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
-        let handle = window.window_handle();
-        self._task = Some(cx.spawn(async move |this, cx| {
-            let mut opened = false;
+        let embedded = self.embedded;
+        self._task = Some(cx.spawn_in(window, async move |this, cx| {
+            let resolve = |path: PathBuf| move || CanonicalPath::resolve(&path);
+            let mut notes = Vec::new();
             for path in paths {
-                let resolve =
-                    cx.update(|cx| runtime::spawn_io(cx, move || CanonicalPath::resolve(&path)));
-                if let Ok(canon) = resolve.await {
-                    opened |= cx.update(|cx| crate::open_or_focus_at(canon, cx)).await;
-                }
+                let Ok(found) = cx.update(|_, cx| runtime::spawn_io(cx, resolve(path))) else {
+                    return;
+                };
+                notes.extend(found.await);
             }
-            if opened {
-                let _ = handle.update(cx, |_, window, _| window.remove_window());
-            } else {
+            if notes.is_empty() {
                 let _ = this.update(cx, |home, cx| home.fail("The note did not open.", cx));
+                return;
+            }
+            if embedded {
+                let _ = this.update(cx, |_, cx| cx.emit(OpenNotes(notes)));
+                return;
+            }
+            let first = notes.remove(0);
+            let elsewhere = cx.update(|window, cx| {
+                notes.into_iter().for_each(|n| crate::open_or_focus(n, cx));
+                let elsewhere = shell::focus_existing(&first, cx);
+                if elsewhere {
+                    window.remove_window();
+                }
+                elsewhere
+            });
+            if elsewhere.unwrap_or(true) {
+                return;
+            }
+            let Ok(load) = cx.update(|_, cx| shell::load_note(first.clone(), false, cx)) else {
+                return;
+            };
+            match load.await {
+                Ok(loaded) => {
+                    let _ = cx.update(|window, cx| {
+                        let caret = shell::caret_of(&loaded.path, cx);
+                        crate::turn_into_note(loaded, caret, window, cx)
+                    });
+                }
+                Err(e) => {
+                    let _ = this.update(cx, |home, cx| home.fail(format!("{first}: {e}"), cx));
+                }
             }
         }));
     }
@@ -260,182 +316,4 @@ fn shown(path: &Path) -> String {
 fn name_of(path: &Path) -> String {
     let name = path.file_stem().or(path.file_name());
     name.map_or_else(|| shown(path), |n| n.to_string_lossy().into_owned())
-}
-
-impl Home {
-    fn header(&self) -> impl IntoElement {
-        let pal = ui_kit::Palette {
-            ink: style::muted(),
-            ..style::palette()
-        };
-        let control = |id: &'static str, icon, name: &'static str| {
-            Button::new(id, "", pal)
-                .icon(icon)
-                .label(name)
-                .min_w(px(36.))
-                .h(px(28.))
-        };
-        div()
-            .h(px(40.))
-            .w_full()
-            .flex()
-            .items_center()
-            .px_3()
-            .child(drag_area().flex_1().h_full())
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(
-                        control("minimize", Icon::Minus, "Minimize")
-                            .on_click(|_, window, _| window.minimize_window()),
-                    )
-                    .child(
-                        control("maximize", Icon::Square, "Maximize")
-                            .on_click(|_, window, _| window.zoom_window()),
-                    )
-                    .child(
-                        control("close", Icon::X, "Close")
-                            .on_click(|_, window, _| window.remove_window()),
-                    ),
-            )
-    }
-
-    fn actions(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let pal = style::palette();
-        let ask = |id: &'static str, text: &'static str, ask: Ask| {
-            Button::new(id, text, pal)
-                .on_click(cx.listener(move |home, _, window, cx| home.ask(ask, window, cx)))
-        };
-        div()
-            .flex()
-            .gap_2()
-            .child(ask("new-note", "New note", Ask::NewNote).primary())
-            .child(ask("open-file", "Open file…", Ask::OpenFiles))
-            .child(ask("open-folder", "Open folder…", Ask::AddNotebook))
-    }
-
-    fn section(
-        title: &'static str,
-        empty: &'static str,
-        rows: Vec<gpui::AnyElement>,
-    ) -> impl IntoElement {
-        let quiet = |text| div().px_2().text_color(style::muted()).child(text);
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                quiet(title)
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .pb_1(),
-            )
-            .children(rows.is_empty().then(|| quiet(empty).text_size(px(13.))))
-            .children(rows)
-    }
-
-    fn recent_rows(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        let pal = style::palette();
-        let rows = self.recent.iter().enumerate().map(|(i, note)| {
-            let folder = note.parent().map(shown).unwrap_or_default();
-            let path = note.clone();
-            Button::new(
-                SharedString::from(format!("recent-{i}")),
-                name_of(note),
-                pal,
-            )
-            .detail(folder)
-            .w_full()
-            .on_click(
-                cx.listener(move |home, _, window, cx| home.open(vec![path.clone()], window, cx)),
-            )
-            .into_any_element()
-        });
-        rows.collect()
-    }
-
-    fn notebook_rows(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
-        let pal = style::palette();
-        let rows = self.notebooks.iter().enumerate().map(|(i, dir)| {
-            let (name, folder, listed) = (name_of(dir), dir.clone(), dir.clone());
-            div()
-                .id(SharedString::from(format!("notebook-{i}")))
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .h(px(32.))
-                .text_size(px(13.))
-                .child(div().flex_1().text_color(style::ink()).child(name.clone()))
-                .child(div().text_color(style::muted()).child(shown(dir)))
-                .child(
-                    Button::new(SharedString::from(format!("new-in-{i}")), "", pal)
-                        .icon(Icon::Plus)
-                        .label(format!("New note in {name}"))
-                        .about(format!("New note in {name}"))
-                        .on_click(cx.listener(move |home, _, window, cx| {
-                            home.new_note(folder.clone(), window, cx)
-                        })),
-                )
-                .child(
-                    Button::new(SharedString::from(format!("remove-{i}")), "", pal)
-                        .icon(Icon::X)
-                        .label(format!("Remove {name} from notebooks"))
-                        .about("Remove from notebooks")
-                        .on_click(cx.listener(move |home, _, window, cx| {
-                            home.confirm_unlist(listed.clone(), window, cx)
-                        })),
-                )
-                .into_any_element()
-        });
-        rows.collect()
-    }
-}
-
-impl Render for Home {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let column = div()
-            .w_full()
-            .max_w(px(560.))
-            .flex()
-            .flex_col()
-            .gap(px(32.))
-            .py(px(40.))
-            .font_family(style::SANS)
-            .text_size(px(14.))
-            .child(self.banner.draw(520.))
-            .child(self.actions(cx))
-            .children(self.error.clone().map(|e| {
-                div()
-                    .id("home-error")
-                    .text_color(gpui::rgb(0xb3261e))
-                    .child(e)
-            }))
-            .child(Self::section(
-                "Recent notes",
-                "The notes you open show up here.",
-                self.recent_rows(cx),
-            ))
-            .child(Self::section(
-                "Notebooks",
-                "Open a folder of notes to list it here.",
-                self.notebook_rows(cx),
-            ));
-        let body = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(self.header())
-            .child(
-                ui_kit::scrolling("home")
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .justify_center()
-                    .px(px(32.))
-                    .child(column),
-            );
-        framed(body, window).key_context("Home")
-    }
 }
