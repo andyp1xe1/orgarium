@@ -209,6 +209,43 @@ fn tint(hue: f32) -> (Hsla, Hsla) {
     (hsla(hue, 0.55, 0.3, 1.), hsla(hue, 0.6, 0.93, 1.))
 }
 
+/// The 12 colours a notebook can take, by name, each a hue drawn as a chip is.
+pub const NOTEBOOK_COLORS: [(&str, f32); 12] = [
+    ("red", 0.0),
+    ("orange", 0.07),
+    ("amber", 0.11),
+    ("yellow", 0.15),
+    ("lime", 0.22),
+    ("green", 0.36),
+    ("teal", 0.47),
+    ("cyan", 0.53),
+    ("blue", 0.6),
+    ("indigo", 0.67),
+    ("violet", 0.76),
+    ("pink", 0.9),
+];
+
+/// A notebook's colour: the one `config.toml` names, else one picked by the folder's name with FNV-1a, a fixed hash,
+/// so a repository takes the same colour wherever it is cloned. None if `named` is not one of the 12.
+pub fn notebook(named: Option<&str>, folder: &str) -> Option<(Hsla, Hsla)> {
+    let hue = match named {
+        Some(name) => {
+            NOTEBOOK_COLORS
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case(name))?
+                .1
+        }
+        None => NOTEBOOK_COLORS[(fnv1a(folder) % 12) as usize].1,
+    };
+    Some(tint(hue))
+}
+
+/// The 32-bit FNV-1a hash of `text`.
+pub fn fnv1a(text: &str) -> u32 {
+    text.bytes()
+        .fold(0x811c_9dc5, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
+}
+
 /// A setting's key: muted text, no box.
 pub fn setting() -> (Hsla, Hsla) {
     (style::muted(), gpui::transparent_black())

@@ -26,3 +26,4 @@ How ~note-page~ lays out and draws an Org document.
 - Fonts are bundled in ~crates/page/fonts~ as static weights with no system-font fallback: ETbb (prose), Noto Sans (UI labels), and IBM Plex Mono (code).
 - Icons are bundled SVGs (Lucide); ~faint~ is reserved for decoration and disabled states, never text.
 - Interactive controls and raised surfaces come from ~ui-kit~ (~crates/kit~). Only the text surface (~crates/page/src/element.rs~) and window frame (~crates/app/src/shell/chrome.rs~) handle mouse events directly.
+- A tooltip only where a control has no words: an icon alone gets its name, and its key if it has one. Nothing a control already shows, and no paths, which run long. A screen reader still reads a control's name and description. The window follows this; the editor's date picker and link bar still explain some buttons with words, which is to be looked at.

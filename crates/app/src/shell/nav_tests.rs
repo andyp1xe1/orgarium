@@ -274,7 +274,7 @@ fn f6_reaches_the_header_whose_buttons_show_a_ring_and_work_from_the_keys() {
     cx.simulate_keystrokes("f6");
     assert_eq!(
         focused(&shell, cx),
-        Some(Control::Home),
+        Some(Control::Minimize),
         "skips disabled buttons"
     );
     cx.simulate_keystrokes("shift-tab");
@@ -294,10 +294,11 @@ fn f6_reaches_the_header_whose_buttons_show_a_ring_and_work_from_the_keys() {
     key(cx, "enter");
     assert_eq!(path(&shell, cx), a);
     cx.simulate_keystrokes("f6");
-    assert_eq!(focused(&shell, cx), Some(Control::Forward));
-    cx.simulate_keystrokes("tab");
-    assert_eq!(focused(&shell, cx), Some(Control::Home));
-    cx.simulate_keystrokes("left");
+    assert_eq!(
+        focused(&shell, cx),
+        Some(Control::Forward),
+        "past Back, which does nothing"
+    );
     key(cx, "space");
     assert_eq!(path(&shell, cx), b);
     cx.simulate_keystrokes("f6 f6");

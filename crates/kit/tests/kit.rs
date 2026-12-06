@@ -222,3 +222,31 @@ fn the_dial_reads_hours_on_two_rings_and_minutes_round_it() {
     assert_eq!(dial_value(0., 92., Mode::Minute), 30);
     assert_eq!(dial_value(-92., 0., Mode::Minute), 45);
 }
+
+#[test]
+fn turned_text_runs_down_as_long_as_its_letters_and_is_cut_short_to_its_room() {
+    use ui_kit::sideways::{Reading, turn};
+    let font: &[u8] = include_bytes!("../../page/fonts/NotoSans-Medium.ttf");
+    let turn = |text: &str, room: f32| turn(font, text, 11., room, Reading::Down);
+    let work = turn("work", 200.).unwrap();
+    let workbook = turn("workbook", 200.).unwrap();
+    let up = ui_kit::sideways::turn(font, "work", 11., 200., Reading::Up).unwrap();
+    assert_eq!(
+        (up.width, up.height),
+        (work.width, work.height),
+        "read up, the same size"
+    );
+    assert_ne!(up.svg, work.svg, "but drawn the other way");
+    assert!(work.height > work.width, "taller than wide: {work:?}");
+    assert!(
+        (workbook.width - work.width).abs() < 0.01,
+        "one line wide, whatever its length"
+    );
+    assert!(workbook.height > work.height * 1.5);
+    let cut = turn("a very long notebook name", 60.).unwrap();
+    assert!(cut.height <= 60., "{}", cut.height);
+    assert!(std::str::from_utf8(&cut.svg).unwrap().starts_with("<svg"));
+    assert_eq!(turn("", 60.), None);
+    let bad = ui_kit::sideways::turn(b"not a font", "work", 11., 60., Reading::Down);
+    assert_eq!(bad, None);
+}

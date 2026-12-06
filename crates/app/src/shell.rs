@@ -11,6 +11,10 @@ mod dashboard_commands_tests;
 #[cfg(test)]
 mod dashboard_tests;
 mod doc;
+mod drawer;
+#[cfg(test)]
+mod drawer_tests;
+mod drawer_view;
 mod files;
 #[cfg(test)]
 mod files_tests;
@@ -36,6 +40,7 @@ mod notebook_page;
 #[cfg(test)]
 mod notebook_page_tests;
 mod notebook_rows;
+mod notebook_tree;
 #[cfg(test)]
 mod notebook_tree_tests;
 mod notebooks;
@@ -51,8 +56,12 @@ mod review_tests;
 mod shown;
 #[cfg(test)]
 mod shown_tests;
+mod spine;
 #[cfg(test)]
 mod tests;
+pub mod ui_state;
+#[cfg(test)]
+mod ui_state_tests;
 
 pub(crate) use doc::load_note;
 #[cfg(test)]
@@ -70,7 +79,18 @@ use gpui::{
 use note_page::TextPage;
 use runtime::{CanonicalPath, DocumentStore, Notebook};
 
-actions!(app, [Quit, SaveNow, GoBack, GoForward, GoHome]);
+actions!(
+    app,
+    [
+        Quit,
+        SaveNow,
+        GoBack,
+        GoForward,
+        GoHome,
+        ToggleDrawer,
+        CloseDrawer
+    ]
+);
 
 /// A note's view: its page, saved through the store, with its notebook's index.
 pub struct Shell {
@@ -123,6 +143,7 @@ impl Render for Shell {
 pub fn bind_keys(cx: &mut gpui::App) {
     header::bind_keys(cx);
     cx.bind_keys([
+        gpui::KeyBinding::new("escape", CloseDrawer, Some(drawer::DRAWER)),
         gpui::KeyBinding::new("tab", dashboard::OtherList, Some(dashboard::DASHBOARD)),
         gpui::KeyBinding::new(
             "shift-tab",

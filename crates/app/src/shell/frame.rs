@@ -1,11 +1,12 @@
 //! A window: its frame and header, Back and Forward through what it showed, and the screen it shows now.
 use super::dashboard::{Dashboard, DashboardEvent};
 use super::doc::{LoadedNote, load_note};
+use super::drawer::Drawer;
 use super::header::{Control, SwitchFocus};
 use super::history::{Listing, Moved, Screen, Step, Trail};
 use super::notebook_page::{NotebookEvent, NotebookPage};
 use super::registry::{caret_of, focus_existing};
-use super::{GoBack, GoForward, GoHome, Quit, SaveNow, Shell, chrome};
+use super::{GoBack, GoForward, GoHome, Quit, SaveNow, Shell, ToggleDrawer, chrome};
 use gpui::{
     App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Render, Styled, Subscription, Task, TitlebarOptions, Window, WindowBounds,
@@ -24,7 +25,7 @@ pub(super) enum Shown {
 
 /// How a move enters the trail: one step back or forward, or as a new screen after the one shown.
 #[derive(Clone, Copy, Debug)]
-enum Move {
+pub(super) enum Move {
     Step(Step),
     New,
 }
@@ -39,6 +40,8 @@ pub struct Frame {
     pub(super) error: Option<String>,
     pending: Option<Task<()>>,
     _shown_events: Subscription,
+    /// The tree of the note's notebook, beside the note.
+    pub(super) drawer: Drawer,
 }
 
 impl Frame {
@@ -51,7 +54,9 @@ impl Frame {
     ) -> Self {
         let shell = new_shell(loaded, caret, window, cx);
         let here = Screen::Note(shell.read(cx).here(cx));
-        Self::showing(Shown::Note(shell), here, window, cx)
+        let mut frame = Self::showing(Shown::Note(shell), here, window, cx);
+        frame.sync_drawer(window, cx);
+        frame
     }
 
     /// A window showing the dashboard.
@@ -68,6 +73,7 @@ impl Frame {
             controls: Control::ALL.iter().map(|_| cx.focus_handle()).collect(),
             error: None,
             pending: None,
+            drawer: Drawer::new(cx),
         };
         if let Shown::Dashboard(d) = &frame.shown {
             Dashboard::focus(d, window, cx);
@@ -94,6 +100,7 @@ impl Frame {
     fn show(&mut self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) {
         self._shown_events = Self::listen(&shown, window, cx);
         (self.shown, self.error) = (shown, None);
+        self.sync_drawer(window, cx);
         self.focus_page(window, cx);
     }
 
@@ -117,6 +124,7 @@ impl Frame {
                 self.settle_focus(window, cx);
             }
         }
+        self.sync_drawer(window, cx);
         cx.notify();
     }
 
@@ -187,7 +195,13 @@ impl Frame {
     }
 
     /// Show `to` in place of what the window shows, saving the note there and letting it go first.
-    fn go(&mut self, to: Screen, how: Move, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn go(
+        &mut self,
+        to: Screen,
+        how: Move,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Shown::Note(shell) = &self.shown else {
             let here = self.here(cx);
             return self.arrive(to, how, here, window, cx);
@@ -302,6 +316,12 @@ impl Frame {
         cx.notify();
     }
 
+    /// Open the note at `path` in place of what the window shows, as a new screen after it.
+    pub(super) fn open_note(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let here = self.here(cx);
+        self.open_here(path, Move::New, None, here, window, cx);
+    }
+
     /// What the window shows now, as the trail keeps it.
     fn here(&self, cx: &App) -> Screen {
         match &self.shown {
@@ -328,7 +348,8 @@ impl Render for Frame {
             Shown::Dashboard(d) => d.clone().into_any_element(),
             Shown::Notebook(p) => p.clone().into_any_element(),
         };
-        let page = chrome::framed(self.header(cx), body, window);
+        let below = self.columns(body, window, cx);
+        let page = chrome::framed(below.into_any_element(), window);
         let root = div()
             .key_context("App")
             .size_full()
@@ -340,6 +361,7 @@ impl Render for Frame {
             .on_action(cx.listener(|f, _: &GoBack, w, cx| f.step(Step::Back, w, cx)))
             .on_action(cx.listener(|f, _: &GoForward, w, cx| f.step(Step::Forward, w, cx)))
             .on_action(cx.listener(|f, _: &GoHome, w, cx| f.go_home(w, cx)))
+            .on_action(cx.listener(|f, _: &ToggleDrawer, w, cx| f.toggle_drawer(w, cx)))
             .on_action(cx.listener(|f, _: &SwitchFocus, w, cx| f.switch_focus(w, cx)))
             .on_action(cx.listener(|_, _: &Quit, _, cx| cx.defer(super::registry::request_quit)))
             .child(page);

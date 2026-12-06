@@ -106,6 +106,7 @@ pub struct Row {
 pub(crate) struct Drawn {
     pub cells: Vec<Cell>,
     pub icon: Option<Icon>,
+    pub folder: bool,
 }
 
 /// What the person asks of the list.
@@ -216,6 +217,7 @@ impl ListState {
         let shown = Drawn {
             cells: row.cells.clone(),
             icon: row.icon,
+            folder: row.folder,
         };
         drawn.insert(row.id.clone(), shown);
         if let Some(parent) = parent {
@@ -264,6 +266,16 @@ impl ListState {
     pub fn hold(&mut self, held: bool, cx: &mut Context<Self>) {
         self.held = held;
         cx.notify();
+    }
+
+    /// The focus of the list's whole box, which holds the tree's and a name typed in place.
+    pub fn focus_handle(&self) -> FocusHandle {
+        self.within.clone()
+    }
+
+    /// Whether the list, or a name typed in it, has the keys.
+    pub fn contains_focus(&self, window: &Window, cx: &App) -> bool {
+        self.within.contains_focused(window, cx)
     }
 
     /// Give the list the keys.

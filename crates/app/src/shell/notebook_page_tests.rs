@@ -1,7 +1,7 @@
 //! A notebook's page: reached from the dashboard, its notes by folder and tag, the filter, the tree, and Back to it.
 use super::frame::{Frame, Shown};
 use super::history::Step;
-use super::notebook_page::{Note, matches};
+use super::notebook_tree::{Note, matches};
 use super::tests::{app, folder, frame, real, step_key};
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 use std::fs;
@@ -58,7 +58,7 @@ pub(super) fn page(cx: &mut VisualTestContext) -> Vec<(String, String, Vec<Strin
         let Shown::Notebook(p) = &frame.read(cx).shown else {
             panic!("the window shows no notebook");
         };
-        let mut notes = p.read(cx).notes.clone();
+        let mut notes = p.read(cx).tree.read(cx).notes.clone();
         notes.sort_by(|a, b| a.title.cmp(&b.title));
         notes
             .into_iter()
@@ -179,7 +179,7 @@ fn back_from_a_note_returns_to_the_page_with_its_filter_and_selection() {
         let Shown::Notebook(p) = &f.shown else {
             unreachable!()
         };
-        let p = p.read(cx);
+        let p = p.read(cx).tree.read(cx);
         (
             p.filter.read(cx).value().to_string(),
             p.list.read(cx).selected(cx),

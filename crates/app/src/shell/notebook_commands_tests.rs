@@ -1,7 +1,7 @@
 //! Notebook page file commands.
 use super::frame::{Frame, Shown};
-use super::notebook_page::NotebookPage;
 use super::notebook_page_tests::{dashboard, notebook, open_first_notebook, shows_notebook};
+use super::notebook_tree::NotebookTree;
 use super::registry::{recent, set_bin_for_test, set_recent_file_for_test};
 use super::tests::{app, real};
 use gpui::{Entity, TestAppContext, VisualTestContext};
@@ -43,13 +43,13 @@ pub(super) fn page_on_plan<'a>(
 pub(super) fn with_page<R>(
     frame: &Entity<Frame>,
     cx: &mut VisualTestContext,
-    f: impl FnOnce(&mut NotebookPage, &mut gpui::Context<NotebookPage>) -> R,
+    f: impl FnOnce(&mut NotebookTree, &mut gpui::Context<NotebookTree>) -> R,
 ) -> R {
-    let page = frame.read_with(cx, |f, _| match &f.shown {
-        Shown::Notebook(p) => p.clone(),
+    let tree = frame.read_with(cx, |f, cx| match &f.shown {
+        Shown::Notebook(p) => p.read(cx).tree.clone(),
         _ => panic!("the window shows no notebook"),
     });
-    page.update(cx, f)
+    tree.update(cx, f)
 }
 
 /// Stands in for the file watcher.

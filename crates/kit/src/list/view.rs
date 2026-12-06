@@ -24,6 +24,8 @@ pub struct List {
     removable: bool,
     by_key: bool,
     movable: bool,
+    headless: bool,
+    open_on_click: bool,
 }
 
 /// Draw `state` in `p`.
@@ -37,6 +39,8 @@ pub fn list(state: &Entity<ListState>, p: Palette) -> List {
         removable: false,
         by_key: false,
         movable: false,
+        headless: false,
+        open_on_click: false,
     }
 }
 
@@ -71,6 +75,18 @@ impl List {
         self
     }
 
+    /// No column titles, as in a sidebar.
+    pub fn headless(mut self) -> Self {
+        self.headless = true;
+        self
+    }
+
+    /// One click opens a row that is not a folder, as in a sidebar. A folder opens or closes on one click anyway.
+    pub fn open_on_click(mut self) -> Self {
+        self.open_on_click = true;
+        self
+    }
+
     /// What the list says when it has no rows.
     pub fn empty(mut self, text: impl Into<SharedString>) -> Self {
         self.empty = text.into();
@@ -87,6 +103,7 @@ struct Look {
     menu: bool,
     removable: bool,
     movable: bool,
+    open_on_click: bool,
     /// Whether any row has an icon, so the first title leaves room for it.
     icons: bool,
     editing: Rc<RefCell<Option<Editing>>>,
@@ -113,6 +130,7 @@ impl RenderOnce for List {
             menu: self.menu,
             removable: self.removable,
             movable: self.movable,
+            open_on_click: self.open_on_click,
             icons,
             editing: s.editing.clone(),
             anchor: s.anchor.clone(),
@@ -182,7 +200,7 @@ impl RenderOnce for List {
                     s.stop_editing(w, cx)
                 }),
             )
-            .child(header)
+            .when(!self.headless, |d| d.child(header))
             .child(body)
     }
 }
@@ -203,7 +221,6 @@ fn header(
         let weak = state.downgrade();
         let title = Button::new(named(name, format!("column-{i}")), c.title.clone(), p)
             .when_some(arrow, Button::end_icon)
-            .about(format!("Sort by {}", c.title))
             .tab_stop(false)
             .px(px(TITLE_PAD))
             .on_click(move |_, _, cx| _ = weak.update(cx, |_, cx| cx.emit(ListEvent::Sort(i))));
@@ -317,6 +334,7 @@ fn row(
     let ask = asker(state, &id);
     let (opened, menu) = (ask.clone(), ask.clone());
     let wanted = look.menu;
+    let one_click = look.open_on_click && !entry.is_folder() && !drawn.folder;
     look::item(el, name, state_mark, fills, p.paper, true, p)
         .children(cells)
         .children(buttons(&id, selected, look, ask))
@@ -325,7 +343,7 @@ fn row(
             drag::row(el, state, &id, label, drawn.icon, *p)
         })
         .on_click(move |e, _, cx| {
-            if e.click_count() == 2 {
+            if e.click_count() == if one_click { 1 } else { 2 } {
                 opened(Ask::Open, cx);
             }
         })

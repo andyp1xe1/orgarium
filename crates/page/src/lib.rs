@@ -133,6 +133,9 @@ pub fn init_for(cx: &mut App, mac: bool) {
     bind_keys_for(cx, mac);
 }
 
+/// The sans face at medium weight, for text the app draws itself, such as a notebook's name turned on its tab.
+pub const SANS_MEDIUM: &[u8] = include_bytes!("../fonts/NotoSans-Medium.ttf");
+
 /// Every face the page names, as shipped in `fonts/`.
 pub const FONTS: [&[u8]; 12] = [
     include_bytes!("../fonts/ETbb-Regular.otf"),

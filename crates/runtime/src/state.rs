@@ -6,6 +6,11 @@ pub fn default_recent_path() -> Option<PathBuf> {
     state_dir().map(|d| d.join("recent"))
 }
 
+/// What the window's frame keeps between launches, in the same folder.
+pub fn default_ui_path() -> Option<PathBuf> {
+    state_dir().map(|d| d.join("ui"))
+}
+
 /// The log of an app started in the background, in the same folder.
 pub fn default_log_path() -> Option<PathBuf> {
     state_dir().map(|d| d.join("log"))

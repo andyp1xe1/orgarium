@@ -36,6 +36,7 @@ This page lists the features planned for a complete product that are not built y
 - Quick switchers and search: ~Ctrl+P~ (notes), ~Ctrl+Shift+O~ (outline), ~Ctrl+F~ (find in note), ~Ctrl+N~ (new note).
 - Fuzzy command palette (~Ctrl+Shift+P~) for running commands and changing settings.
 - Optional Emacs and Vim keybinding modes.
+- One model for commands and keys, designed later as a whole: every command has a name in the palette, and a key is a way to run a named command. Leader keys, as in Emacs and Vim, sit on top of that. Until then, the window's keys are placeholders, chosen along the way and not a design: F6 between the note and the header, F2 to rename a row, Shift+F10 for a row's menu, Ctrl+\ for the drawer, Alt+Home for the dashboard, Alt+Left and Alt+Right for Back and Forward, and their macOS counterparts. New window features get only the obvious keys, such as Enter, Escape, and the arrows.
 - Move blocks and subtrees with ~Alt+Up~ and ~Alt+Down~, filter menus as you type, and view a shortcut sheet.
 - Follow system font scale (with ~Ctrl+=~/~Ctrl+-~), reduced motion, and light/dark theme.
 

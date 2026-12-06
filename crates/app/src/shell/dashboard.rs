@@ -247,7 +247,6 @@ impl Render for Dashboard {
         let open_file = ui_kit::Button::new("open-file", "Open file…", p)
             .on_click(cx.listener(|d, _, _, cx| d.open_files(cx)));
         let open_folder = ui_kit::Button::new("open-folder", "Open folder…", p)
-            .about("List a folder of notes as a notebook")
             .on_click(cx.listener(|d, _, _, cx| d.open_folder(cx)));
         let notes = list(&self.recent, p)
             .named("recent")

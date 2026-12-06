@@ -9,6 +9,7 @@ description = "Controls: pickers, buttons, segmented controls, dropdowns, menus,
 chrono.workspace = true
 gpui.workspace = true
 gpui_base.workspace = true
+ttf-parser.workspace = true
 
 [features]
 # Record what is painted, for tests; off in the app.

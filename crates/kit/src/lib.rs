@@ -2,6 +2,7 @@
 //! Apache-2.0, see NOTICE), a clock-face time picker, and buttons,
 //! segmented controls, dropdowns, menus, tooltips, a text field and a
 //! list on GPUI Kit's headless parts. Page code builds its controls from these.
+pub mod binder;
 pub mod button;
 pub mod calendar;
 pub mod chip;
@@ -12,16 +13,24 @@ pub mod icon;
 pub mod list;
 pub mod look;
 pub mod menu;
+pub mod motion;
 pub mod probe;
 pub mod segmented;
+pub mod shape;
+pub mod sideways;
+pub mod split;
 pub mod tooltip;
 
+pub use binder::{Binder, Card, Place, Sheet, Tab, binder, sheet};
 pub use button::Button;
 pub use dropdown::{Dropdown, Item};
 pub use field::{InputEvent, InputState, field};
 pub use icon::Icon;
 pub use list::{Cell, Column, ListEvent, ListState, Row, list};
+pub use motion::{HoverZone, hover_zone, slide_in};
 pub use segmented::Segmented;
+pub use sideways::sideways;
+pub use split::{Split, SplitState, split};
 
 pub use probe::{Controls, Probed};
 

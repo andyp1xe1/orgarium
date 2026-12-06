@@ -1,78 +1,22 @@
-//! A notebook's page: its notes as a list or as a tree of folders, filtered by title or tag, sorted by any column.
+//! A notebook's page: its name, a filter, the list or the tree, and New note and New folder, above its notes.
 use super::history::Listing;
-pub(super) use super::notebook_rows::matches;
-use super::notebook_rows::{columns, compare, folders, inside, keys, modified, note_row, relative};
-use super::registry::{acquire_notebook, names};
+pub(super) use super::notebook_tree::NotebookEvent;
+use super::notebook_tree::NotebookTree;
+use super::registry::names;
 use super::shown;
 use gpui::{
-    AnyWindowHandle, App, AppContext, Context, Entity, EventEmitter, IntoElement, ParentElement,
-    Render, SharedString, Styled, Subscription, Task, Window, div, px,
+    App, AppContext, Context, Entity, EventEmitter, IntoElement, ParentElement, Render, Styled,
+    Subscription, Window, div, px,
 };
 use note_page::style;
-use notebook::{Index, Scope};
-use runtime::Notebook;
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::time::{Duration, SystemTime};
-use ui_kit::{Button, Icon, InputEvent, InputState, ListEvent, ListState, Segmented, field, list};
-
-/// How long the page waits after the notebook changes before it reads when its notes changed.
-const SETTLE: Duration = Duration::from_millis(250);
-
-/// What the person asks of the page.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NotebookEvent {
-    Open(PathBuf),
-}
-
-/// What a column shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Key {
-    Title,
-    Folder,
-    Tags,
-    Modified,
-}
-
-/// A note in the notebook, as the page lists it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Note {
-    pub path: PathBuf,
-    pub title: String,
-    /// Its folder inside the notebook, with `/` between names, and empty at the top.
-    pub folder: String,
-    pub tags: Vec<String>,
-    pub id: Option<String>,
-}
+use ui_kit::{Button, Icon, Segmented, field};
 
 pub struct NotebookPage {
     pub(super) root: PathBuf,
-    pub(super) name: String,
-    pub(super) filter: Entity<InputState>,
-    pub(super) tree: bool,
-    pub(super) list: Entity<ListState>,
-    pub(super) notes: Vec<Note>,
-    /// Every folder in the notebook, inside its root, with notes or without.
-    folders: Vec<String>,
-    modified: HashMap<PathBuf, SystemTime>,
-    sort: (Key, bool),
-    ready: bool,
-    reading: bool,
-    /// The row to select once the notes first have their times and so their order: the one left selected, or the
-    /// first.
-    pick: Option<Option<SharedString>>,
-    pub(super) menu: Option<super::notebook_commands::Open>,
-    pub(super) error: Option<String>,
-    /// Row to select once it appears, e.g. after a rename.
-    pub(super) reveal: Option<SharedString>,
-    /// Edit the revealed row's name once it is selected, as for a new folder.
-    pub(super) edit_revealed: bool,
-    window: AnyWindowHandle,
-    pub(super) _work: Option<Task<()>>,
-    _notebook: Entity<Notebook>,
-    _events: [Subscription; 3],
-    _read: Option<Task<()>>,
+    name: String,
+    pub(super) tree: Entity<NotebookTree>,
+    _events: Subscription,
 }
 
 impl EventEmitter<NotebookEvent> for NotebookPage {}
@@ -80,308 +24,28 @@ impl EventEmitter<NotebookEvent> for NotebookPage {}
 impl NotebookPage {
     /// The page as `listing` left it: its filter, the tree or the list, and the row selected.
     pub fn new(listing: Listing, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let notebook = acquire_notebook(Scope::Folder(listing.root.clone()), cx);
-        let filter =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Filter by title or #tag"));
-        filter.update(cx, |f, cx| f.set_value(listing.filter.clone(), window, cx));
-        let list = cx.new(|cx| ListState::new(columns(listing.tree), cx));
-        let events = [
-            cx.subscribe_in(
-                &filter,
-                window,
-                |p, _, e: &InputEvent, window, cx| match e {
-                    InputEvent::Change => p.show(cx),
-                    InputEvent::PressEnter { .. } => {
-                        p.list.clone().update(cx, |l, cx| l.focus(window, cx))
-                    }
-                    _ => {}
-                },
-            ),
-            cx.subscribe_in(&list, window, |p, _, e: &ListEvent, w, cx| {
-                p.on_list(e, w, cx)
-            }),
-            cx.subscribe(&notebook, |p, _, index: &Arc<Index>, cx| p.load(index, cx)),
-        ];
-        let name = shown::notebook(&listing.root, &names(cx), shown::home().as_deref());
-        let mut page = NotebookPage {
-            root: listing.root,
+        let root = listing.root.clone();
+        let name = shown::notebook(&root, &names(cx), shown::home().as_deref());
+        let tree = cx.new(|cx| NotebookTree::new(listing, window, cx));
+        let _events = cx.subscribe(&tree, |_, _, e: &NotebookEvent, cx| cx.emit(e.clone()));
+        NotebookPage {
+            root,
             name,
-            filter,
-            tree: listing.tree,
-            list,
-            notes: Vec::new(),
-            folders: Vec::new(),
-            modified: HashMap::new(),
-            sort: (Key::Modified, true),
-            ready: false,
-            reading: false,
-            pick: Some(listing.selected),
-            menu: None,
-            error: None,
-            reveal: None,
-            edit_revealed: false,
-            window: window.window_handle(),
-            _work: None,
-            _notebook: notebook.clone(),
-            _events: events,
-            _read: None,
-        };
-        page.load(&notebook.read(cx).snapshot(), cx);
-        page
-    }
-
-    #[cfg(test)]
-    pub(super) fn notebook(&self) -> &Entity<Notebook> {
-        &self._notebook
+            tree,
+            _events,
+        }
     }
 
     /// The page as it is now, for the trail to put back.
     pub fn listing(&self, cx: &App) -> Listing {
-        Listing {
-            root: self.root.clone(),
-            filter: self.filter.read(cx).value().to_string(),
-            tree: self.tree,
-            selected: self.list.read(cx).selected(cx),
-        }
+        self.tree.read(cx).listing(cx)
     }
 
     /// Give the keys to the list, or to the filter while the list is empty.
     pub fn focus(page: &Entity<Self>, window: &mut Window, cx: &mut App) {
-        let (list, filter) = (page.read(cx).list.clone(), page.read(cx).filter.clone());
-        if list.read(cx).selected(cx).is_some() {
-            list.update(cx, |l, cx| l.focus(window, cx));
-        } else {
-            filter.update(cx, |f, cx| f.focus(window, cx));
-        }
+        NotebookTree::focus(&page.read(cx).tree.clone(), window, cx);
     }
 
-    fn on_list(&mut self, event: &ListEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.error = None;
-        match event {
-            ListEvent::Open(id) => {
-                if let Some(path) = runtime::decode_path(id) {
-                    cx.emit(NotebookEvent::Open(path));
-                }
-            }
-            ListEvent::Sort(at) => {
-                let key = keys(self.tree)[*at];
-                self.sort = match self.sort {
-                    (k, last_first) if k == key => (key, !last_first),
-                    _ => (key, key == Key::Modified),
-                };
-                self.show(cx);
-            }
-            ListEvent::Menu { id, at } => self.show_menu(id, *at, window, cx),
-            ListEvent::Remove(id) => self.trash(id, cx),
-            ListEvent::Rename(id) => self.start_rename(id, window, cx),
-            ListEvent::Renamed { id, to } => self.rename(id, to, cx),
-            ListEvent::Moved { id, into } => self.move_row(id, into.as_deref(), cx),
-        }
-    }
-
-    /// Show the notes as a tree of folders, or as one list.
-    pub(super) fn set_tree(&mut self, tree: bool, cx: &mut Context<Self>) {
-        if self.tree != tree {
-            self.tree = tree;
-            self.list
-                .update(cx, |l, cx| l.set_columns(columns(tree), cx));
-            self.show(cx);
-        }
-    }
-
-    /// Take the notebook's notes from `index`, and read when they changed once the notebook settles.
-    fn load(&mut self, index: &Index, cx: &mut Context<Self>) {
-        let root = self.root.clone();
-        let note = |n: &notebook::Note| Note {
-            path: n.path.clone(),
-            title: n.title.clone(),
-            folder: inside(&root, &n.path),
-            tags: n.tags.clone(),
-            id: n.id.clone(),
-        };
-        self.notes = index
-            .notes()
-            .iter()
-            .filter(|n| !n.heading)
-            .map(note)
-            .collect();
-        self.folders = index.folders().iter().map(|f| relative(&root, f)).collect();
-        self.ready = index.is_ready();
-        self.show(cx);
-        if !self.reading {
-            self.reading = true;
-            self._read = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(SETTLE).await;
-                let Ok(paths) = this.read_with(cx, |p, _| {
-                    p.notes.iter().map(|n| n.path.clone()).collect::<Vec<_>>()
-                }) else {
-                    return;
-                };
-                let read = cx
-                    .update(|cx| runtime::spawn_io(cx, move || modified(&paths)))
-                    .await;
-                let _ = this.update(cx, |p, cx| {
-                    (p.modified, p.reading) = (read, false);
-                    p.show(cx);
-                    if let Some(pick) = p.pick.take() {
-                        p.select(pick.or_else(|| p.first(cx)), cx);
-                    }
-                });
-            }));
-        }
-    }
-
-    /// List the notes the filter keeps, sorted, as rows.
-    pub(super) fn show(&mut self, cx: &mut Context<Self>) {
-        let filter = self.filter.read(cx).value().to_string();
-        let mut kept: Vec<&Note> = self.notes.iter().filter(|n| matches(n, &filter)).collect();
-        let (key, last_first) = self.sort;
-        kept.sort_by(|a, b| {
-            let order = compare(key, a, b, &self.modified);
-            if last_first { order.reverse() } else { order }
-        });
-        let now = chrono::Local::now();
-        let row = |n: &Note| note_row(n, self.tree, self.modified.get(&n.path), now);
-        let dirs = match filter.trim().is_empty() {
-            true => &self.folders[..],
-            false => &[],
-        };
-        let rows = match self.tree {
-            true => folders(&kept, dirs, &row),
-            false => kept.iter().map(|n| row(n)).collect(),
-        };
-        let at = keys(self.tree).iter().position(|k| *k == key);
-        let shows = (self.reveal.as_ref()).is_some_and(|id| self.shows(id, &kept, dirs));
-        let reveal = if shows { self.reveal.take() } else { None };
-        self.list.update(cx, |l, cx| {
-            l.set_rows(&rows, cx);
-            if let Some(at) = at {
-                l.sorted(at, last_first, cx);
-            }
-            if let Some(id) = &reveal {
-                l.select(id, cx);
-            }
-        });
-        if let Some(id) = reveal.filter(|_| std::mem::take(&mut self.edit_revealed)) {
-            self.edit_later(id, cx);
-        }
-        cx.notify();
-    }
-
-    /// Edits the row's name once the window can take the keys, as `show` runs where it has none.
-    fn edit_later(&mut self, id: SharedString, cx: &mut Context<Self>) {
-        let window = self.window;
-        cx.spawn(async move |this, cx| {
-            let _ = window.update(cx, |_, window, cx| {
-                this.update(cx, |p, cx| p.start_rename(&id, window, cx))
-            });
-        })
-        .detach();
-    }
-
-    pub(super) fn clear_filter(&mut self, cx: &mut Context<Self>) {
-        let (window, filter, page) = (self.window, self.filter.clone(), cx.weak_entity());
-        cx.defer(move |cx| {
-            let _ = window.update(cx, |_, window, cx| {
-                filter.update(cx, |f, cx| f.set_value(String::new(), window, cx))
-            });
-            let _ = page.update(cx, |p, cx| p.show(cx));
-        });
-    }
-
-    fn select(&mut self, id: Option<SharedString>, cx: &mut Context<Self>) {
-        if let Some(id) = id {
-            self.list.update(cx, |l, cx| l.select(&id, cx));
-        }
-    }
-
-    /// The id of the first note listed.
-    fn first(&self, cx: &App) -> Option<SharedString> {
-        let filter = self.filter.read(cx).value().to_string();
-        let (key, last_first) = self.sort;
-        let kept = self.notes.iter().filter(|n| matches(n, &filter));
-        let first = kept.min_by(|a, b| {
-            let order = compare(key, a, b, &self.modified);
-            if last_first { order.reverse() } else { order }
-        });
-        first
-            .filter(|_| !self.tree)
-            .map(|n| runtime::encode_path(&n.path).into())
-    }
-
-    /// Whether `id` is among the rows built from `kept` and `dirs`.
-    fn shows(&self, id: &str, kept: &[&Note], dirs: &[String]) -> bool {
-        match id.strip_prefix(super::notebook_commands::FOLDER_ID) {
-            Some(rel) => {
-                let under = |f: &str| f == rel || f.starts_with(&format!("{rel}/"));
-                self.tree
-                    && (dirs.iter().any(|d| d == rel) || kept.iter().any(|n| under(&n.folder)))
-            }
-            None => kept.iter().any(|n| runtime::encode_path(&n.path) == id),
-        }
-    }
-
-    /// What the list says when it shows no note.
-    fn empty(&self, cx: &App) -> &'static str {
-        match (
-            self.ready,
-            self.notes.is_empty(),
-            self.filter.read(cx).value().is_empty(),
-        ) {
-            (false, true, _) => "Reading the notebook…",
-            (true, true, _) => "No notes yet.",
-            (_, false, false) => "No note matches the filter.",
-            _ => "",
-        }
-    }
-}
-
-impl Render for NotebookPage {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = style::palette();
-        let root = self.root.clone();
-        let name = Button::new("notebook-name", self.name.clone(), p)
-            .about(shown::folder(&self.root, shown::home().as_deref()))
-            .on_click(move |_, _, cx| cx.reveal_path(&root));
-        let view = Segmented::new("view", "View", p)
-            .tabs()
-            .item(self.view_button("view-list", Icon::List, "List", false, cx))
-            .item(self.view_button("view-tree", Icon::ListTree, "Tree, by folder", true, cx));
-        let bar = div()
-            .flex_none()
-            .h(px(36.))
-            .px(px(4.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(div().flex_none().child(name))
-            .child(self.failure())
-            .child(div().w(px(240.)).child(field(&self.filter, &p, window, cx)))
-            .child(div().flex_none().w(px(80.)).child(view))
-            .child(self.new_note_button(cx))
-            .child(self.new_folder_button(cx));
-        let mut notes = list(&self.list, p)
-            .with_menu()
-            .removable_by_key()
-            .empty(self.empty(cx));
-        if self.tree {
-            notes = notes.movable();
-        }
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .px(px(8.))
-            .pb(px(8.))
-            .font_family(style::SANS)
-            .text_size(px(13.))
-            .child(bar)
-            .child(div().flex_1().min_h_0().child(notes))
-            .children(self.menu.as_ref().map(|m| m.menu.clone()))
-    }
-}
-
-impl NotebookPage {
     fn view_button(
         &self,
         id: &'static str,
@@ -393,7 +57,69 @@ impl NotebookPage {
         Button::new(id, "", style::palette())
             .icon(icon)
             .label(name)
-            .on(self.tree == tree)
-            .on_click(cx.listener(move |p, _, _, cx| p.set_tree(tree, cx)))
+            .on(self.tree.read(cx).tree() == tree)
+            .on_click(
+                cx.listener(move |p, _, _, cx| p.tree.update(cx, |t, cx| t.set_tree(tree, cx))),
+            )
+    }
+
+    fn new_button(
+        &self,
+        id: &'static str,
+        text: &'static str,
+        icon: Icon,
+        folder: bool,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        let root = self.root.clone();
+        Button::new(id, text, style::palette())
+            .icon(icon)
+            .on_click(cx.listener(move |p, _, _, cx| {
+                let root = root.clone();
+                p.tree.update(cx, |t, cx| match folder {
+                    true => t.new_folder(root, cx),
+                    false => t.new_note(root, cx),
+                })
+            }))
+    }
+}
+
+impl Render for NotebookPage {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = style::palette();
+        let root = self.root.clone();
+        let name = Button::new("notebook-name", self.name.clone(), p)
+            .on_click(move |_, _, cx| cx.reveal_path(&root));
+        let view = Segmented::new("view", "View", p)
+            .tabs()
+            .item(self.view_button("view-list", Icon::List, "List", false, cx))
+            .item(self.view_button("view-tree", Icon::ListTree, "Tree, by folder", true, cx));
+        let (filter, failure) = {
+            let t = self.tree.read(cx);
+            (t.filter.clone(), t.failure())
+        };
+        let bar = div()
+            .flex_none()
+            .h(px(36.))
+            .px(px(4.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(div().flex_none().child(name))
+            .child(failure)
+            .child(div().w(px(240.)).child(field(&filter, &p, window, cx)))
+            .child(div().flex_none().w(px(80.)).child(view))
+            .child(self.new_button("new-note", "New note", Icon::Plus, false, cx))
+            .child(self.new_button("new-folder", "New folder", Icon::FolderPlus, true, cx));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .px(px(8.))
+            .pb(px(8.))
+            .font_family(style::SANS)
+            .text_size(px(13.))
+            .child(bar)
+            .child(div().flex_1().min_h_0().child(self.tree.clone()))
     }
 }

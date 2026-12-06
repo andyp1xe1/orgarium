@@ -6,11 +6,14 @@ use super::history::Step;
 use super::notebook_page::NotebookPage;
 use gpui::{
     App, Context, FocusHandle, Focusable, FontWeight, InteractiveElement, IntoElement, KeyBinding,
-    ParentElement, SharedString, Styled, Window, actions, div, px,
+    ParentElement, SharedString, Styled, Window, actions, div, prelude::FluentBuilder, px,
 };
 use note_page::style;
 
 actions!(app, [SwitchFocus, FocusPage, NextControl, PrevControl]);
+
+/// The width Back and Forward take together.
+pub(super) const STEPS: f32 = 76.;
 
 /// Key context of the header.
 pub const HEADER: &str = "Header";
@@ -20,17 +23,15 @@ pub const HEADER: &str = "Header";
 pub enum Control {
     Back,
     Forward,
-    Home,
     Minimize,
     Maximize,
     Close,
 }
 
 impl Control {
-    pub const ALL: [Control; 6] = [
+    pub const ALL: [Control; 5] = [
         Control::Back,
         Control::Forward,
-        Control::Home,
         Control::Minimize,
         Control::Maximize,
         Control::Close,
@@ -41,7 +42,6 @@ impl Control {
         match self {
             Control::Back => "back",
             Control::Forward => "forward",
-            Control::Home => "home",
             Control::Minimize => "minimize",
             Control::Maximize => "maximize",
             Control::Close => "close",
@@ -54,14 +54,9 @@ pub fn home_key(mac: bool) -> &'static str {
     if mac { "cmd-shift-h" } else { "alt-home" }
 }
 
-/// The Home button's tooltip, with its key.
-pub fn home_about() -> SharedString {
-    let key = if cfg!(target_os = "macos") {
-        "Cmd+Shift+H"
-    } else {
-        "Alt+Home"
-    };
-    format!("The dashboard ({key})").into()
+/// The key that opens or closes the drawer: Ctrl+B is bold in the note.
+pub fn drawer_key(mac: bool) -> &'static str {
+    if mac { "cmd-\\" } else { "ctrl-\\" }
 }
 
 /// The keys of Back and Forward on macOS or on Linux; the page uses Alt with the arrows for words on macOS.
@@ -110,7 +105,6 @@ impl Frame {
         match control {
             Control::Back => self.history.can(Step::Back),
             Control::Forward => self.history.can(Step::Forward),
-            Control::Home => !matches!(self.shown, Shown::Dashboard(_)),
             _ => true,
         }
     }
@@ -128,7 +122,8 @@ impl Frame {
             .find(|c| self.focus_of(*c).is_focused(window))
     }
 
-    /// F6: from the page to the header's first button that works, and from the header back to the page; nothing while the page has a menu, the picker, or the link field open, which keep the keys.
+    /// F6: from the page to the first button that works, and back to the page; nothing while the page has a menu,
+    /// the picker, or the link field open, which keep the keys.
     pub fn switch_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Shown::Note(shell) = &self.shown
             && shell.read(cx).is_leased(cx)
@@ -180,10 +175,15 @@ impl Frame {
     }
 }
 
-/// How the header draws: Back, Forward, and Home, the note's name and the last failure, and the window's buttons.
+/// How the header draws: Back and Forward, the note's name and the last failure, and the window's buttons.
 impl Frame {
     /// The icon button for `control`, named `name`, focusable from the keyboard.
-    fn control(&self, control: Control, icon: ui_kit::Icon, name: &'static str) -> ui_kit::Button {
+    pub(super) fn control(
+        &self,
+        control: Control,
+        icon: ui_kit::Icon,
+        name: &'static str,
+    ) -> ui_kit::Button {
         let pal = ui_kit::Palette {
             ink: style::muted(),
             ..style::palette()
@@ -197,8 +197,8 @@ impl Frame {
             .h(px(28.))
     }
 
-    /// Back, Forward, and Home, each with its key in the tooltip.
-    fn steps(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Back and Forward, each with its key in the tooltip.
+    pub(super) fn steps(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let step = |f: &Self, s: Step, control, icon, name| {
             f.control(control, icon, name)
                 .about(about(s))
@@ -218,15 +218,17 @@ impl Frame {
             ui_kit::Icon::ChevronRight,
             "Forward",
         );
-        let home = self
-            .control(Control::Home, ui_kit::Icon::House, "Home")
-            .about(home_about())
-            .on_click(cx.listener(|f, _, window, cx| f.go_home(window, cx)));
-        div().flex().gap_1().child(back).child(forward).child(home)
+        div()
+            .flex_none()
+            .w(px(STEPS))
+            .flex()
+            .gap_1()
+            .child(back)
+            .child(forward)
     }
 
     /// The note's file name and the last thing that went wrong, on the part of the header that drags the window.
-    fn title(&self, cx: &App) -> impl IntoElement {
+    pub(super) fn title(&self, named: bool, cx: &App) -> impl IntoElement + use<> {
         let (name, error) = match &self.shown {
             Shown::Note(shell) => {
                 let s = shell.read(cx);
@@ -234,6 +236,7 @@ impl Frame {
             }
             _ => (None, self.error.clone()),
         };
+        let name = name.filter(|_| named);
         chrome::drag_area()
             .flex()
             .gap_2()
@@ -249,19 +252,32 @@ impl Frame {
             }))
     }
 
-    pub(super) fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// `el` taking the header's keys: Tab and the arrows between the window's buttons, and Escape to the page.
+    pub(super) fn header_keys<E: InteractiveElement>(&self, el: E, cx: &mut Context<Self>) -> E {
+        el.key_context(HEADER)
+            .on_action(cx.listener(|f, _: &NextControl, w, cx| f.next_control(1, w, cx)))
+            .on_action(cx.listener(|f, _: &PrevControl, w, cx| f.next_control(-1, w, cx)))
+            .on_action(cx.listener(|f, _: &FocusPage, w, cx| f.focus_page(w, cx)))
+    }
+
+    /// The page's header: Back and Forward unless the drawer, open over or beside it, has them in its own header at
+    /// the same place, or their place where it is over them; the note's name; and the window's buttons.
+    pub(super) fn header(
+        &self,
+        steps: bool,
+        spaced: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        // Docked, the drawer's header names the note, at the place the page's would.
+        let named = steps || spaced;
         let conflict = match &self.shown {
             Shown::Note(shell) if shell.read(cx).is_conflict(cx) => {
                 Some(chrome::conflict(shell, cx))
             }
             _ => None,
         };
-        div()
-            .id("header")
-            .key_context(HEADER)
-            .on_action(cx.listener(|f, _: &NextControl, w, cx| f.next_control(1, w, cx)))
-            .on_action(cx.listener(|f, _: &PrevControl, w, cx| f.next_control(-1, w, cx)))
-            .on_action(cx.listener(|f, _: &FocusPage, w, cx| f.focus_page(w, cx)))
+        let header = div().id("header");
+        self.header_keys(header, cx)
             .h(chrome::HEADER_HEIGHT)
             .w_full()
             .flex()
@@ -270,8 +286,10 @@ impl Frame {
             .px_3()
             .font_family(style::SANS)
             .text_size(px(13.))
-            .child(self.steps(cx))
-            .child(self.title(cx))
+            .when(steps, |d| d.child(self.steps(cx)))
+            // Under the floating drawer, their place is kept, so the note's name does not move.
+            .when(spaced, |d| d.child(div().flex_none().w(px(STEPS))))
+            .child(self.title(named, cx))
             .children(conflict)
             .child(self.window_controls(cx))
     }

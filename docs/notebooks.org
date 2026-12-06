@@ -41,7 +41,7 @@ Settings that should travel with the notes are Org's own: ~#+TODO~, ~#+FILETAGS~
 
 * A notebook is named by the user or by its folder
 
-A notebook shows its ~name~ from ~config.toml~. Without one, it shows its folder's name, such as =work= for =~/work=, and =~= shows as Home. Its full path shows in a tooltip over the name.
+A notebook shows its ~name~ from ~config.toml~. Without one, it shows its folder's name, such as =work= for =~/work=, and =~= shows as Home. Its full path shows in the dashboard's list of notebooks.
 
 A folder deep in a repository, such as =~/src/orgarium/docs=, shows as =docs=, and two folders with the same name look alike. A ~name~ in the config tells them apart. The app makes up no longer names, so one rule covers every notebook.
 
@@ -71,6 +71,28 @@ The bar has New note and New folder, for the notebook's top. F2 renames in place
 - A note open in a window is not renamed, moved, or sent to the trash. The page says to close its window first.
 - Copy link copies =[[id:…][Title]]= when the note has an ID, else =[[file:~/…][Title]]=.
 - Nothing rewrites links yet. An ~id:~ link survives a rename or a move, as the index finds the ID wherever it is. A ~file:~ link to a renamed or moved note breaks.
+
+* The spine and the drawer
+
+The window is made of columns, each its full height with a header of its own: the spine, the drawer when it shows, and the page.
+
+- The spine shows on every screen. Down it run the binder's tabs, stacked as the tabs of pages one over the other: Home first, a neutral tab with the house as the binder's cover, then a tab for each listed notebook in its pastel, with the notebook's name turned up it in the colour's deeper shade. GPUI lays text out only across, so ~ui_kit::sideways~ draws the name from the bundled Noto Sans outlines as an SVG path, cut short at 110 px.
+- A tab is a trapezoid fixed to the page's side, narrowing toward the window's edge at one slope, its corners rounded along curves that ease in, as a squircle's do (~ui_kit::shape~). Each tab runs a little under the next, with a hairline outline.
+- The tab of what the page shows runs into the page, in the page's colour, on soft feet: the note's notebook, or Home on the dashboard. The tab of the notebook the drawer shows runs into the drawer instead, as one shape with it and one outline. The tab under the pointer comes out a little further, in its pastel, over the others with a soft shadow. Each tab's width moves as a transition.
+- The drawer is a notebook's tree, by title. Its header carries Back and Forward and the note's name, at the very place the page's header has them, so they do not move when the drawer comes or goes; then New note, New folder, the notebook's page, and the pin.
+- The page's header has Back, Forward, the note's name, and the window's buttons. Under a floating drawer it keeps their place; beside a docked one it leaves them to the drawer's header.
+- Each notebook's own colour for the whole window, its page and its controls, is the next step; until then the drawer is neutral.
+
+The drawer floats by default, a card over the page: flush with the spine, where its tab runs into it, and on its other sides inset from the window's edges, rounded, outlined, and shadowed, fading in and out.
+
+- A click on a notebook's tab, or Ctrl+\ for the notebook of what the window shows, opens it with the keys. Ctrl+B is bold in a note.
+- Resting the pointer on a tab for 300 ms opens it without the keys. With the drawer open, the pointer on another tab shows that notebook after 100 ms, its tree coming in from below or above as the tab is below or above; it goes back once the pointer is away from the tabs and the drawer. A click keeps the notebook shown.
+- It closes on Escape, a click on the tab of the notebook it shows, a note opened from it, the keys going back to the page, or the pointer leaving a drawer it opened by itself.
+- A note opened from it opens in the window, as a link does, so Back returns.
+
+Pinned, the drawer docks beside a note instead, flat, level with the page, past a divider that drags between 180 and 480 px. It stays while the window moves between notes, and the pointer on the tabs shows each notebook in it as above. A window narrower than 640 px docks none: a pinned drawer waits there to be called, and floats. The pin and the width are kept between launches in the state folder, in ~ui~.
+
+The drawer shows the commands of the notebook's page: the menus, F2, Delete, dragging, New note, and New folder. Its selection is the note the window shows, and goes back to it when the keys leave.
 
 * Writing stays inside a notebook, reading spans them
 

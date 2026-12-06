@@ -13,7 +13,7 @@ mod shell;
 
 use gpui::{App, Global, KeyBinding, QuitMode, Task};
 use runtime::{CanonicalPath, InstanceGuard, InstanceRole, Request, SingleInstance};
-use shell::{GoBack, GoForward, GoHome, Quit, SaveNow};
+use shell::{GoBack, GoForward, GoHome, Quit, SaveNow, ToggleDrawer};
 use std::path::PathBuf;
 
 struct PrimaryLock(InstanceGuard);
@@ -101,6 +101,7 @@ fn main() {
         init(cx);
         shell::set_listed(listed, cx);
         shell::set_recent(recent, cx);
+        shell::ui_state::load(cx);
         shell::watch_exit_status(watched, cx);
         if daemon {
             cx.set_quit_mode(QuitMode::Explicit);
@@ -239,6 +240,11 @@ fn init(cx: &mut App) {
         KeyBinding::new(
             shell::header::home_key(cfg!(target_os = "macos")),
             GoHome,
+            None,
+        ),
+        KeyBinding::new(
+            shell::header::drawer_key(cfg!(target_os = "macos")),
+            ToggleDrawer,
             None,
         ),
     ]);

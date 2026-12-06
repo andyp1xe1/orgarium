@@ -77,12 +77,11 @@ fn the_dashboard_lists_the_recent_notes_by_title_and_enter_opens_one_where_it_wa
     let (_, cx) = dashboard(&mut app, &real(&dir), &[(&b, 0), (&a, 18)]);
     assert_eq!(shown(cx), None);
     assert_eq!(rows(cx).0, ["Beta", "Alpha"]);
-    assert!(!enabled(cx, Control::Home), "Home is where the window is");
     cx.simulate_keystrokes("down enter");
     cx.run_until_parked();
     assert_eq!(shown(cx).as_deref(), Some(a.as_path()));
     assert_eq!(caret(cx), 18);
-    assert!(enabled(cx, Control::Back) && enabled(cx, Control::Home));
+    assert!(enabled(cx, Control::Back));
 }
 
 #[test]

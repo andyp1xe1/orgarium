@@ -1,6 +1,6 @@
 //! The rows of a notebook's page: its notes as a list, or under their folders, filtered and sorted.
 use super::notebook_commands::FOLDER_ID;
-use super::notebook_page::{Key, Note};
+use super::notebook_tree::{Key, Note};
 use super::shown;
 use gpui::SharedString;
 use std::collections::{BTreeMap, HashMap};
@@ -8,27 +8,36 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use ui_kit::{Cell, Column, Icon, Row};
 
+/// How the notes are shown: as one list, as a tree of folders, or as the tree in a note's sidebar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum View {
+    List,
+    Tree,
+    Side,
+}
+
 /// The columns the list shows, and what each shows.
-pub(super) fn keys(tree: bool) -> &'static [Key] {
-    match tree {
-        true => &[Key::Title, Key::Tags, Key::Modified],
-        false => &[Key::Title, Key::Folder, Key::Tags, Key::Modified],
+pub(super) fn keys(view: View) -> &'static [Key] {
+    match view {
+        View::Side => &[Key::Title],
+        View::Tree => &[Key::Title, Key::Tags, Key::Modified],
+        View::List => &[Key::Title, Key::Folder, Key::Tags, Key::Modified],
     }
 }
 
-pub(super) fn columns(tree: bool) -> Vec<Column> {
+pub(super) fn columns(view: View) -> Vec<Column> {
     let column = |k: &Key| match k {
         Key::Title => Column::fill("Title"),
         Key::Folder => Column::fixed("Folder", 160.),
         Key::Tags => Column::fixed("Tags", 200.),
         Key::Modified => Column::fixed("Modified", 100.).end(),
     };
-    keys(tree).iter().map(column).collect()
+    keys(view).iter().map(column).collect()
 }
 
 pub(super) fn note_row(
     n: &Note,
-    tree: bool,
+    view: View,
     modified: Option<&SystemTime>,
     now: chrono::DateTime<chrono::Local>,
 ) -> Row {
@@ -36,9 +45,10 @@ pub(super) fn note_row(
         .map(|t| shown::modified(*t, now))
         .unwrap_or_default();
     let tags = Cell::Tags(n.tags.iter().map(|t| t.clone().into()).collect());
-    let cells = match tree {
-        true => vec![n.title.clone().into(), tags, when.into()],
-        false => vec![
+    let cells = match view {
+        View::Side => vec![n.title.clone().into()],
+        View::Tree => vec![n.title.clone().into(), tags, when.into()],
+        View::List => vec![
             n.title.clone().into(),
             n.folder.clone().into(),
             tags,
@@ -48,7 +58,7 @@ pub(super) fn note_row(
     Row {
         id: runtime::encode_path(&n.path).into(),
         cells,
-        icon: tree.then_some(Icon::FileText),
+        icon: (view != View::List).then_some(Icon::FileText),
         ..Row::default()
     }
 }

@@ -1,6 +1,6 @@
 //! Row commands on the notebook page.
 use super::files;
-use super::notebook_page::{NotebookEvent, NotebookPage};
+use super::notebook_tree::{NotebookEvent, NotebookTree};
 use super::registry::{bin, forget_under, moved, open_under};
 use gpui::{
     AppContext, ClipboardItem, Context, Entity, IntoElement, ParentElement, Pixels, Point,
@@ -9,7 +9,6 @@ use gpui::{
 use note_page::style;
 use std::path::PathBuf;
 use ui_kit::menu::{Commands, MenuEvent};
-use ui_kit::{Button, Icon};
 
 pub(super) struct Open {
     pub menu: Entity<Commands>,
@@ -58,7 +57,7 @@ const FOLDER: [&str; 5] = [
 /// Folder row ids are this prefix plus the folder's path in the notebook.
 pub(super) const FOLDER_ID: &str = "folder:";
 
-impl NotebookPage {
+impl NotebookTree {
     fn row(&self, id: &str) -> Option<Row> {
         match id.strip_prefix(FOLDER_ID) {
             Some(rel) => Some(Row::Folder(self.root.join(rel))),
@@ -307,19 +306,5 @@ impl NotebookPage {
             .whitespace_nowrap()
             .text_color(style::warn())
             .children(self.error.clone())
-    }
-
-    pub(super) fn new_note_button(&self, cx: &mut Context<Self>) -> Button {
-        let root = self.root.clone();
-        Button::new("new-note", "New note", style::palette())
-            .icon(Icon::Plus)
-            .on_click(cx.listener(move |p, _, _, cx| p.new_note(root.clone(), cx)))
-    }
-
-    pub(super) fn new_folder_button(&self, cx: &mut Context<Self>) -> Button {
-        let root = self.root.clone();
-        Button::new("new-folder", "New folder", style::palette())
-            .icon(Icon::FolderPlus)
-            .on_click(cx.listener(move |p, _, _, cx| p.new_folder(root.clone(), cx)))
     }
 }

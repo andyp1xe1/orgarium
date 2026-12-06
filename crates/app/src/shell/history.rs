@@ -119,6 +119,7 @@ impl Trail {
 
 enum NavKind {
     Follow(String),
+    Open(PathBuf),
     Step(Step, Visit),
 }
 
@@ -167,6 +168,11 @@ impl Shell {
         self.navigate(NavKind::Follow(target.to_owned()), window, cx);
     }
 
+    /// Open the note at `path` here, as a link to it would.
+    pub fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.navigate(NavKind::Open(path), window, cx);
+    }
+
     /// Go back or forward to the note `to`, for the window, which hears how it went as [`Moved::Stepped`].
     pub fn step_to(&mut self, step: Step, to: Visit, window: &mut Window, cx: &mut Context<Self>) {
         self.navigate(NavKind::Step(step, to), window, cx);
@@ -192,12 +198,16 @@ impl Shell {
                 }
             };
             let (path, arrival, step_dir) = match kind {
-                NavKind::Follow(target) => {
-                    let Some((raw, id)) = this
-                        .update(cx, |s, cx| s.resolve_target(&target, cx))
-                        .ok()
-                        .flatten()
-                    else {
+                NavKind::Follow(_) | NavKind::Open(_) => {
+                    let resolved = match kind {
+                        NavKind::Follow(target) => this
+                            .update(cx, |s, cx| s.resolve_target(&target, cx))
+                            .ok()
+                            .flatten(),
+                        NavKind::Open(path) => Some((path, None)),
+                        NavKind::Step(..) => None,
+                    };
+                    let Some((raw, id)) = resolved else {
                         return;
                     };
                     let raw_c = raw.clone();

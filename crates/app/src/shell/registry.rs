@@ -29,6 +29,8 @@ pub(super) struct Notebooks {
     listed: Arc<Vec<PathBuf>>,
     /// The names `config.toml` gives some of them.
     names: Arc<HashMap<PathBuf, String>>,
+    /// The colours `config.toml` names for some of them.
+    colors: Arc<HashMap<PathBuf, String>>,
     /// The config the app edits: the user's, unless a test gives another.
     config: Option<ConfigFile>,
     /// Trash folder that tests use in place of the OS trash.
@@ -133,6 +135,16 @@ pub(super) fn read_listed_in(file: Option<ConfigFile>) -> Vec<ListedNotebook> {
             .notebooks
             .into_iter()
             .filter_map(|n| {
+                if let Some(color) = &n.color
+                    && note_page::chips::notebook(Some(color), "").is_none()
+                {
+                    let names: Vec<_> = note_page::chips::NOTEBOOK_COLORS.map(|(n, _)| n).into();
+                    crate::report(format!(
+                        "config.toml: {}: color {color:?} is not one of {}",
+                        n.path.display(),
+                        names.join(", ")
+                    ));
+                }
                 Some(ListedNotebook {
                     path: n.path.canonicalize().ok()?,
                     ..n
@@ -153,6 +165,10 @@ pub fn set_listed(listed: Vec<ListedNotebook>, cx: &mut App) {
             .iter()
             .filter_map(|l| Some((l.path.clone(), l.name.clone()?)));
         n.names = Arc::new(named.collect());
+        let colored = listed
+            .iter()
+            .filter_map(|l| Some((l.path.clone(), l.color.clone()?)));
+        n.colors = Arc::new(colored.collect());
         n.listed = Arc::new(listed.into_iter().map(|l| l.path).collect());
     }
 }
@@ -174,6 +190,18 @@ pub(super) fn set_config_file_for_test(file: ConfigFile, cx: &mut App) {
 pub(super) fn names(cx: &App) -> Arc<HashMap<PathBuf, String>> {
     cx.try_global::<Notebooks>()
         .map(|n| Arc::clone(&n.names))
+        .unwrap_or_default()
+}
+
+/// The colour of the notebook at `root`: the one the config names, else one from its folder's name.
+pub(super) fn notebook_color(root: &std::path::Path, cx: &App) -> (gpui::Hsla, gpui::Hsla) {
+    let named = cx
+        .try_global::<Notebooks>()
+        .and_then(|n| n.colors.get(root).cloned());
+    let folder = root.file_name().map(|n| n.to_string_lossy().into_owned());
+    let folder = folder.unwrap_or_default();
+    note_page::chips::notebook(named.as_deref(), &folder)
+        .or_else(|| note_page::chips::notebook(None, &folder))
         .unwrap_or_default()
 }
 

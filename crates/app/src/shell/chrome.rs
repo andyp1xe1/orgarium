@@ -11,8 +11,8 @@ use note_page::style;
 const FRAME: Pixels = px(8.);
 pub(super) const HEADER_HEIGHT: Pixels = px(40.);
 
-/// `header` above `body`, inside the frame a floating window draws for itself.
-pub(super) fn framed(header: impl IntoElement, body: AnyElement, window: &mut Window) -> Div {
+/// `body` inside the frame a floating window draws for itself.
+pub(super) fn framed(body: AnyElement, window: &mut Window) -> Div {
     let floating = matches!(
         window.window_decorations(),
         Decorations::Client { tiling } if !tiling.is_tiled()
@@ -23,15 +23,12 @@ pub(super) fn framed(header: impl IntoElement, body: AnyElement, window: &mut Wi
     }
     let inner = div()
         .size_full()
-        .flex()
-        .flex_col()
         .bg(style::paper())
         .when(floating, |d| {
             d.border_1().border_color(style::faint()).rounded(px(10.))
         })
         .overflow_hidden()
-        .child(header)
-        .child(div().flex_1().min_h_0().child(body));
+        .child(body);
     div()
         .size_full()
         .when(floating, |d| apply_floating_frame(d, window))
