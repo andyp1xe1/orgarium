@@ -46,6 +46,7 @@ impl Scope {
                 return Scan {
                     notes,
                     folders: Vec::new(),
+                    others: Vec::new(),
                     filter,
                 };
             }
@@ -98,6 +99,7 @@ impl Scope {
         Scan {
             notes,
             folders,
+            others: Vec::new(),
             filter,
         }
     }
@@ -107,6 +109,7 @@ impl Scope {
 pub struct Scan {
     pub notes: Vec<PathBuf>,
     pub folders: Vec<PathBuf>,
+    pub others: Vec<PathBuf>,
     pub filter: Filter,
 }
 

@@ -66,6 +66,7 @@ pub struct Index {
     root: PathBuf,
     notes: Vec<Note>,
     folders: Vec<PathBuf>,
+    others: Vec<PathBuf>,
     by_id: HashMap<String, usize>,
     into_path: BTreeMap<PathBuf, Vec<usize>>,
     to_id: HashMap<String, Vec<usize>>,
@@ -246,6 +247,7 @@ impl Index {
             root,
             notes,
             folders: Vec::new(),
+            others: Vec::new(),
             by_id,
             into_path,
             to_id,
@@ -258,6 +260,11 @@ impl Index {
         self
     }
 
+    pub fn with_others(mut self, others: Vec<PathBuf>) -> Self {
+        self.others = others;
+        self
+    }
+
     pub fn scan(root: &Path) -> Self {
         let mut notes = Vec::new();
         let scan = Scope::Folder(root.to_path_buf()).scan(|| false);
@@ -266,7 +273,8 @@ impl Index {
                 notes.extend(notes_read(&org_syntax::parse(&src), &path, modified));
             }
         }
-        Self::from_notes(root.to_path_buf(), notes, true).with_folders(scan.folders)
+        let index = Self::from_notes(root.to_path_buf(), notes, true);
+        index.with_folders(scan.folders).with_others(scan.others)
     }
 
     pub fn root(&self) -> &Path {
@@ -279,6 +287,10 @@ impl Index {
 
     pub fn folders(&self) -> &[PathBuf] {
         &self.folders
+    }
+
+    pub fn others(&self) -> &[PathBuf] {
+        &self.others
     }
 
     pub fn is_ready(&self) -> bool {
