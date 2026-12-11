@@ -16,11 +16,10 @@ pub fn move_free(from: &Path, dir: &Path) -> io::Result<PathBuf> {
 }
 
 pub fn check_free(from: &Path, to: &Path) -> io::Result<()> {
-    let same = from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase();
-    if to.exists() && !same {
+    if to.exists() && !notebook::same_name(from, to) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            format!("{} is there already", name(to)),
+            notebook::taken(to),
         ));
     }
     Ok(())
@@ -36,7 +35,7 @@ pub fn create_named_note(dir: &Path, raw: &str) -> Result<(PathBuf, String), Str
         .create_new(true)
         .open(&path)
         .map_err(|e| match e.kind() {
-            io::ErrorKind::AlreadyExists => format!("{} is there already", name(&path)),
+            io::ErrorKind::AlreadyExists => notebook::taken(&path),
             _ => e.to_string(),
         })?;
     file.write_all(content.as_bytes())

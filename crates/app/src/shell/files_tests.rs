@@ -1,7 +1,8 @@
-use notebook::{check_name, renamed_path};
+use notebook::{check_name, check_title, free_path, renamed_path, same_name};
 use runtime::{create_folder, create_named_note, create_untitled_note, rename_no_overwrite};
 use std::fs;
 use std::path::Path;
+use std::path::PathBuf;
 
 #[test]
 fn a_name_must_do_on_every_os() {
@@ -40,6 +41,44 @@ fn a_note_keeps_its_org_and_a_folder_takes_the_name_as_it_is() {
         Path::new("/n/work/calls")
     );
     assert!(renamed_path(note, "a/b", true).is_err());
+}
+
+#[test]
+fn a_name_held_there_is_taken_but_not_by_the_one_renamed_and_a_title_is_one_line() {
+    let note = Path::new("/n/work/plan.org");
+    let held = [PathBuf::from("/n/work/Standup.org"), note.to_path_buf()];
+    let held = |to: &Path| held.iter().any(|h| same_name(h, to));
+    let free = |name: &str, path: &Path, note: bool| free_path(path, name, note, held);
+    let taken = Err("standup.org is there already".to_owned());
+    assert_eq!(free("standup", note, true), taken, "whatever the case");
+    assert_eq!(free("PLAN", note, true), Ok("/n/work/PLAN.org".into()));
+    let new = Path::new("/n/work/_");
+    assert_eq!(
+        free("plan", new, true).unwrap_err(),
+        "plan.org is there already"
+    );
+    assert_eq!(
+        free("Standup.org", new, false).unwrap_err(),
+        "Standup.org is there already"
+    );
+    assert_eq!(free("standup", new, false), Ok("/n/work/standup".into()));
+    let same = |a: &str, b: &str| same_name(Path::new(a), Path::new(b));
+    assert!(
+        same("/n/work/a.org", "/n/work/A.ORG"),
+        "names whatever the case"
+    );
+    assert!(
+        !same("/n/work/a.org", "/n/Work/a.org"),
+        "folders as they are"
+    );
+    assert_eq!(
+        same("/n/work/a.org", r"/n\work\A.org"),
+        cfg!(windows),
+        "mixed separators, where they are separators"
+    );
+    assert_eq!(check_title("  Q1  "), Ok("Q1"));
+    assert_eq!(check_title("  "), Err("A title cannot be empty.".into()));
+    assert_eq!(check_title("a\nb"), Err("A title must be one line.".into()));
 }
 
 #[test]

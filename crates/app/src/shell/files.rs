@@ -89,13 +89,10 @@ pub(super) fn rename_title(
     new_title: String,
     cx: &mut App,
 ) -> Task<Result<PathBuf, String>> {
-    let new_title = new_title.trim().to_owned();
-    if new_title.is_empty() {
-        return Task::ready(Err("A title cannot be empty.".into()));
-    }
-    if new_title.contains(['\n', '\r']) {
-        return Task::ready(Err("A title must be one line.".into()));
-    }
+    let new_title = match notebook::check_title(&new_title) {
+        Ok(title) => title.to_owned(),
+        Err(e) => return Task::ready(Err(e)),
+    };
     cx.spawn(async move |cx| rename_title_async(root, path, new_title, cx).await)
 }
 

@@ -64,6 +64,40 @@ pub fn check_name(name: &str) -> Result<&str, String> {
     }
 }
 
+pub fn check_title(title: &str) -> Result<&str, String> {
+    let title = title.trim();
+    if title.is_empty() {
+        Err("A title cannot be empty.".into())
+    } else if title.contains(['\n', '\r']) {
+        Err("A title must be one line.".into())
+    } else {
+        Ok(title)
+    }
+}
+
+pub fn same_name(a: &Path, b: &Path) -> bool {
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
+    a.parent() == b.parent() && name(a) == name(b)
+}
+
+pub fn taken(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    format!("{name} is there already")
+}
+
+pub fn free_path(
+    path: &Path,
+    name: &str,
+    note: bool,
+    held: impl Fn(&Path) -> bool,
+) -> Result<PathBuf, String> {
+    let to = renamed_path(path, name, note)?;
+    match !same_name(path, &to) && held(&to) {
+        true => Err(taken(&to)),
+        false => Ok(to),
+    }
+}
+
 pub fn sanitize_filename(title: &str) -> Option<String> {
     let mut clean = String::with_capacity(title.len());
     let mut space = false;

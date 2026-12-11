@@ -8,8 +8,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 pub use title::{
-    apply_edits, check_name, explicit_title, explicit_title_in, new_note_content, renamed_path,
-    sanitize_filename, set_title_edits, stem, stem_matches_title, title,
+    apply_edits, check_name, check_title, explicit_title, explicit_title_in, free_path,
+    new_note_content, renamed_path, same_name, sanitize_filename, set_title_edits, stem,
+    stem_matches_title, taken, title,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
