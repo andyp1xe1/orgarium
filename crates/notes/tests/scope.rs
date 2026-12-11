@@ -192,19 +192,31 @@ fn the_scan_and_the_filter_ignore_what_git_ignores() {
             "--exclude-standard",
             "-z",
         ]);
-        let mut want: Vec<String> = String::from_utf8(out.stdout)
-            .unwrap()
-            .split('\0')
-            .filter(|f| f.ends_with(".org"))
+        let listed = String::from_utf8(out.stdout).unwrap();
+        let listed = listed.split('\0').filter(|f| !f.is_empty());
+        let shown = |f: &&str| !f.split('/').any(|c| c.starts_with('.'));
+        let (mut want, mut others): (Vec<String>, Vec<String>) = listed
+            .filter(shown)
             .map(str::to_owned)
-            .collect();
+            .partition(|f| f.ends_with(".org"));
         want.sort();
+        others.sort();
         let scope = Scope::Folder(root.clone());
         let mut got = found(&scope);
         got.sort();
         let ignores = describe(&root);
         assert_eq!(got, want, "case {case}\n{ignores}");
-        let filter = scope.scan(|| false).filter;
+        let scan = scope.scan(|| false);
+        let rel = |f: &PathBuf| {
+            f.strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/")
+        };
+        let mut got: Vec<String> = scan.others.iter().map(rel).collect();
+        got.sort();
+        assert_eq!(got, others, "case {case}: other files\n{ignores}");
+        let filter = scan.filter;
         notes.sort();
         notes.dedup();
         for rel in notes.iter().filter(|n| n.ends_with(".org")) {
@@ -232,24 +244,30 @@ fn describe(root: &Path) -> String {
 }
 
 #[test]
-fn the_scan_lists_every_folder_it_covers_with_notes_or_without() {
+fn the_scan_lists_every_folder_it_covers_with_notes_or_without_and_its_other_files() {
     let (_dir, root) = tree();
     fs::create_dir_all(root.join(".git")).unwrap();
     write(&root, ".gitignore", "build/\n");
     write(&root, "a/b/n.org", "");
-    for empty in ["empty/inner", ".hidden", "build/out"] {
-        fs::create_dir_all(root.join(empty)).unwrap();
+    for other in [
+        "a/img.png",
+        "a/b/README",
+        ".hidden/y.png",
+        "build/out/x.png",
+    ] {
+        write(&root, other, "");
     }
+    fs::create_dir_all(root.join("empty/inner")).unwrap();
     let scan = Scope::Folder(root.clone()).scan(|| false);
-    let rel: Vec<_> = scan
-        .folders
-        .iter()
-        .map(|f| {
+    let rel = |found: &[PathBuf]| -> Vec<String> {
+        let rel = |f: &PathBuf| {
             f.strip_prefix(&root)
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/")
-        })
-        .collect();
-    assert_eq!(rel, ["a", "a/b", "empty", "empty/inner"]);
+        };
+        found.iter().map(rel).collect()
+    };
+    assert_eq!(rel(&scan.folders), ["a", "a/b", "empty", "empty/inner"]);
+    assert_eq!(rel(&scan.others), ["a/b/README", "a/img.png"]);
 }

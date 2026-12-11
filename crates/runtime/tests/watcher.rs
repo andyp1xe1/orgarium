@@ -307,7 +307,9 @@ async fn a_loose_note_follows_only_itself(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn an_empty_folder_made_or_removed_reaches_the_index(cx: &mut TestAppContext) {
+async fn an_empty_folder_or_a_file_that_is_no_note_made_or_removed_reaches_the_index(
+    cx: &mut TestAppContext,
+) {
     let dir = tempfile::tempdir().unwrap();
     let root = runtime::canonicalize(dir.path()).unwrap();
     let (tx, rx) = async_channel::unbounded();
@@ -343,4 +345,41 @@ async fn an_empty_folder_made_or_removed_reaches_the_index(cx: &mut TestAppConte
     cx.executor().advance_clock(WATCH_DEBOUNCE);
     cx.run_until_parked();
     assert!(folders(cx).is_empty());
+
+    let others = |cx: &mut TestAppContext| nb.read_with(cx, |n, _| n.snapshot().others().to_vec());
+    let (img, hidden) = (root.join("img.png"), root.join(".img.png"));
+    for (made, file) in [(true, &img), (true, &hidden), (false, &img)] {
+        match made {
+            true => fs::write(file, "").unwrap(),
+            false => fs::remove_file(file).unwrap(),
+        }
+        let kind = match made {
+            true => EventKind::Create(CreateKind::File),
+            false => EventKind::Remove(RemoveKind::File),
+        };
+        tx.try_send(Ok(Event::new(kind).add_path(file.clone())))
+            .unwrap();
+        cx.executor().advance_clock(WATCH_DEBOUNCE);
+        cx.run_until_parked();
+        let want = if made { vec![img.clone()] } else { Vec::new() };
+        assert_eq!(others(cx), want, "{}", file.display());
+    }
+
+    let dotted = root.join("v1.2");
+    fs::create_dir(&dotted).unwrap();
+    fs::write(dotted.join("a.png"), "").unwrap();
+    let send = |kind: EventKind, cx: &mut TestAppContext| {
+        tx.try_send(Ok(Event::new(kind).add_path(dotted.clone())))
+            .unwrap();
+        cx.executor().advance_clock(WATCH_DEBOUNCE);
+        cx.run_until_parked();
+    };
+    send(EventKind::Create(CreateKind::Folder), cx);
+    assert_eq!(others(cx), [dotted.join("a.png")]);
+    fs::remove_dir_all(&dotted).unwrap();
+    send(EventKind::Remove(RemoveKind::Any), cx);
+    assert!(
+        others(cx).is_empty() && folders(cx).is_empty(),
+        "a folder gone, whatever its name"
+    );
 }
