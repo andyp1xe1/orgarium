@@ -1,5 +1,6 @@
-use super::notebook_commands_tests::{error, page_on_plan, rescan, with_page, with_page_in};
+use super::notebook_commands_tests::{page_on_plan, rescan, with_page, with_page_in};
 use super::notebook_tree_tests::{drag, tree};
+use super::report_tests::alerted;
 use super::tests::{app, real};
 use gpui::VisualTestContext;
 use std::fs;
@@ -307,7 +308,7 @@ fn later_steps(frame: &Frame, work: &Path, cx: &mut VisualTestContext) {
     fs::remove_file(work.join("gone.org")).unwrap();
     put(frame, None, Some("folder:meetings"), None, cx);
     assert!(!work.join("meetings/gone.org").exists());
-    let gone = error(frame, cx).unwrap_or_default();
+    let gone = alerted(cx).unwrap_or_default();
     assert!(gone.contains("gone.org"), "a source gone says so: {gone}");
     assert!(!held(frame, cx), "and lets it go");
 
@@ -316,7 +317,7 @@ fn later_steps(frame: &Frame, work: &Path, cx: &mut VisualTestContext) {
     fs::remove_dir(work.join("lost")).unwrap();
     let held_note = Some((release.as_str(), CUT));
     put(frame, held_note, Some("folder:lost"), None, cx);
-    let why = error(frame, cx).unwrap_or_default();
+    let why = alerted(cx).unwrap_or_default();
     assert!(
         !why.contains("no longer there"),
         "a folder gone is not the note gone: {why}"
