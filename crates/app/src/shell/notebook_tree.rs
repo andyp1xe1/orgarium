@@ -69,6 +69,7 @@ pub struct NotebookTree {
     pub(super) pending_new_folder: Option<PathBuf>,
     window: AnyWindowHandle,
     pub(super) _work: Option<Task<()>>,
+    pub(super) _naming: Option<Task<()>>,
     notebook: Entity<Notebook>,
     _events: [Subscription; 4],
 }
@@ -151,6 +152,7 @@ impl NotebookTree {
             pending_new_folder: None,
             window: window.window_handle(),
             _work: None,
+            _naming: None,
             notebook: notebook.clone(),
             _events: events,
         };
@@ -281,10 +283,7 @@ impl NotebookTree {
             ListEvent::Menu { id, at } => self.show_menu(id, *at, window, cx),
             ListEvent::Remove(id) => self.trash(id, cx),
             ListEvent::Rename(id) => self.start_rename(id, window, cx),
-            ListEvent::Renamed { id, to } => {
-                self.rename(id, to, window, cx);
-                cx.emit(NotebookEvent::Lock(false));
-            }
+            ListEvent::Renamed { id, to } => self.rename(id, to, window, cx),
             ListEvent::EditCancelled => {
                 let naming = self.pending_new_note.is_some();
                 self.cancel_pending_new_note(cx);

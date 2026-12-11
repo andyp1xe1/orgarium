@@ -1,6 +1,6 @@
 use super::notebook_tree::{NotebookEvent, NotebookTree};
 use super::registry::{acquire_notebook, roots};
-use gpui::{Context, Entity, Subscription, Window};
+use gpui::{App, Context, Entity, SharedString, Subscription, Task, Window};
 use notebook::{Index, Scope};
 use runtime::Notebook;
 use std::cell::RefCell;
@@ -69,6 +69,47 @@ impl NotebookTree {
             let free = notebook::free_path(&path, name, note, taken);
             free.map(|_| ()).map_err(Into::into)
         })
+    }
+
+    pub(super) fn waiting(&self, cx: &App) -> bool {
+        self.list.read(cx).waiting(cx)
+    }
+
+    pub(super) fn settle(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let list = self.list.clone();
+        if list.update(cx, |l, cx| l.answer(id, Ok(()), window, cx)) {
+            cx.emit(NotebookEvent::Lock(false));
+        }
+    }
+
+    pub(super) fn answered<E: std::fmt::Display + 'static>(
+        &mut self,
+        id: &str,
+        task: Task<Result<PathBuf, E>>,
+        then: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = id.to_owned();
+        self._naming = Some(cx.spawn_in(window, async move |this, cx| {
+            let done = task.await.map_err(|e| e.to_string());
+            _ = this.update_in(cx, |p, window, cx| {
+                let answer = done.as_ref().map(|_| ()).map_err(SharedString::from);
+                let list = p.list.clone();
+                let open = list.update(cx, |l, cx| l.answer(&id, answer, window, cx));
+                match done {
+                    Ok(path) => {
+                        if open {
+                            cx.emit(NotebookEvent::Lock(false));
+                        }
+                        then(p, path, cx);
+                        cx.notify();
+                    }
+                    Err(why) if !open => p.fail(why, cx),
+                    Err(_) => {}
+                }
+            });
+        }));
     }
 }
 
