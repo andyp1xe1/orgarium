@@ -23,6 +23,7 @@ pub enum NotebookEvent {
     Open(PathBuf),
     Lock(bool),
     Unnamed,
+    Failed(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,7 +62,6 @@ pub struct NotebookTree {
     ready: bool,
     pick: Option<Option<SharedString>>,
     pub(super) menu: Option<super::notebook_commands::Open>,
-    pub(super) error: Option<String>,
     pub(super) reveal: Option<SharedString>,
     pub(super) edit_revealed: bool,
     pub(super) rename_file_only: bool,
@@ -144,7 +144,6 @@ impl NotebookTree {
             ready: false,
             pick: (!side).then_some(listing.selected),
             menu: None,
-            error: None,
             reveal: None,
             edit_revealed: false,
             rename_file_only: false,
@@ -231,11 +230,15 @@ impl NotebookTree {
 
     pub(super) fn gone(&mut self, path: &Path, cx: &mut Context<Self>) {
         let e = std::io::Error::from(std::io::ErrorKind::NotFound);
-        self.error = Some(super::shown::open_error(path, &e));
+        self.fail(super::shown::open_error(path, &e), cx);
         self.notebook.update(cx, |nb, cx| {
             nb.dispatch_watch_event(&runtime::WatchEvent::Rescan, cx)
         });
         cx.notify();
+    }
+
+    pub(super) fn fail(&mut self, why: String, cx: &mut Context<Self>) {
+        cx.emit(NotebookEvent::Failed(why));
     }
 
     pub fn listing(&self, cx: &App) -> Listing {
@@ -263,7 +266,6 @@ impl NotebookTree {
     }
 
     fn on_list(&mut self, event: &ListEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.error = None;
         match event {
             ListEvent::Open(id) => {
                 if let Some(path) = runtime::decode_path(id) {

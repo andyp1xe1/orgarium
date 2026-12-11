@@ -3,8 +3,8 @@ use super::notebook_tree::{NotebookEvent, NotebookTree};
 use super::paste::Hold;
 use super::spine_tabs;
 use gpui::{
-    App, AppContext, ClipboardItem, Context, Entity, IntoElement, ParentElement, Pixels, Point,
-    SharedString, Styled, Subscription, Task, Window, div,
+    App, AppContext, ClipboardItem, Context, Entity, Pixels, Point, SharedString, Subscription,
+    Task, Window,
 };
 use note_page::style;
 use std::path::{Path, PathBuf};
@@ -439,21 +439,5 @@ impl NotebookTree {
                 Err(e) => p.fail(e.to_string(), cx),
             });
         }));
-    }
-
-    pub(super) fn fail(&mut self, why: String, cx: &mut Context<Self>) {
-        self.error = Some(why);
-        cx.notify();
-    }
-
-    pub(super) fn failure(&self) -> impl IntoElement + use<> {
-        div()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .text_ellipsis()
-            .whitespace_nowrap()
-            .text_color(style::warn())
-            .children(self.error.clone())
     }
 }

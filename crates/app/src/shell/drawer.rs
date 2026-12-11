@@ -268,6 +268,7 @@ impl Frame {
             NotebookEvent::Lock(true) => return self.lock_drawer(),
             NotebookEvent::Lock(false) => return self.unlock_drawer(window, cx),
             NotebookEvent::Unnamed => return,
+            NotebookEvent::Failed(why) => return super::chrome::alert(why, window, cx),
         };
         let tab = tree.read(cx).tab.clone();
         let (path, tree) = (path.clone(), tree.downgrade());
