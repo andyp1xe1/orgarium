@@ -42,6 +42,7 @@ mod labels_tests;
 #[cfg(test)]
 mod leave_tests;
 mod move_links;
+mod naming;
 #[cfg(test)]
 mod nav_tests;
 mod new_note;

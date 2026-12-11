@@ -10,17 +10,7 @@ use runtime::spine::Key;
 use runtime::{CanonicalPath, Links};
 use std::path::{Path, PathBuf};
 
-pub(super) fn name_new_note(
-    root: PathBuf,
-    dir: PathBuf,
-    raw: &str,
-    cx: &mut App,
-) -> Option<Task<Result<PathBuf, String>>> {
-    let name = raw.trim();
-    (!name.is_empty()).then(|| create_named_note(root, dir, name.to_owned(), cx))
-}
-
-fn create_named_note(
+pub(super) fn create_named_note(
     root: PathBuf,
     dir: PathBuf,
     name: String,
