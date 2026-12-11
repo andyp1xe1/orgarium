@@ -330,13 +330,10 @@ impl ListState {
             &field,
             window,
             move |l, _, e: &PromptEvent, w, cx| match e {
-                PromptEvent::Commit(to) => {
-                    l.stop_editing(w, cx);
-                    cx.emit(ListEvent::Renamed {
-                        id: named.clone(),
-                        to: to.clone(),
-                    });
-                }
+                PromptEvent::Commit(to) => cx.emit(ListEvent::Renamed {
+                    id: named.clone(),
+                    to: to.clone(),
+                }),
                 PromptEvent::Cancel => l.cancel_editing(w, cx),
             },
         );
@@ -346,19 +343,39 @@ impl ListState {
 
     pub fn answer(
         &mut self,
-        _id: &str,
-        _answer: Result<(), SharedString>,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
+        id: &str,
+        answer: Result<(), SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> bool {
-        false
+        let field = self
+            .editing
+            .borrow()
+            .as_ref()
+            .filter(|e| e.id == id)
+            .map(|e| e.field.clone());
+        let Some(field) = field else {
+            return false;
+        };
+        match answer {
+            Ok(()) if field.focus_handle(cx).contains_focused(window, cx) => {
+                self.stop_editing(window, cx)
+            }
+            Ok(()) => {
+                self.editing.borrow_mut().take();
+                cx.notify();
+            }
+            Err(why) => field.update(cx, |f, cx| f.refuse(why, window, cx)),
+        }
+        true
     }
 
-    pub fn waiting(&self, _cx: &App) -> bool {
-        false
+    pub fn waiting(&self, cx: &App) -> bool {
+        let editing = self.editing.borrow();
+        editing.as_ref().is_some_and(|e| e.field.read(cx).waiting())
     }
 
-    pub fn stop_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn stop_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editing.borrow_mut().take().is_some() {
             self.focus(window, cx);
             cx.notify();

@@ -270,7 +270,9 @@ impl NotebookTree {
         cx.emit(NotebookEvent::Lock(true));
     }
 
-    pub(super) fn rename(&mut self, id: &str, to: &str, cx: &mut Context<Self>) {
+    pub(super) fn rename(&mut self, id: &str, to: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let list = self.list.clone();
+        list.update(cx, |l, cx| l.answer(id, Ok(()), w, cx));
         if id == NEW_NOTE_ID {
             return self.commit_new_note(to, cx);
         }

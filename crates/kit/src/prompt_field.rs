@@ -56,6 +56,7 @@ pub struct PromptField {
     error: Option<SharedString>,
     check: Check,
     done: bool,
+    waiting: bool,
     _events: Subscription,
 }
 
@@ -108,6 +109,7 @@ impl PromptField {
             error: None,
             check,
             done: false,
+            waiting: false,
             _events,
         }
     }
@@ -122,14 +124,32 @@ impl PromptField {
     }
 
     fn commit(&mut self, value: String, give_up: bool, cx: &mut Context<Self>) {
+        if self.done {
+            return;
+        }
         match (self.check)(&value) {
-            Ok(()) => self.end(PromptEvent::Commit(value), cx),
+            Ok(()) => {
+                self.waiting = true;
+                self.input.update(cx, |i, cx| i.set_readonly(true, cx));
+                self.end(PromptEvent::Commit(value), cx)
+            }
             Err(_) if give_up => self.cancel(cx),
             Err(e) => self.show(Some(e), cx),
         }
     }
 
-    pub fn refuse(&mut self, _error: SharedString, _window: &mut Window, _cx: &mut Context<Self>) {}
+    pub fn waiting(&self) -> bool {
+        self.waiting
+    }
+
+    pub fn refuse(&mut self, error: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        (self.done, self.waiting) = (false, false);
+        self.input.update(cx, |i, cx| {
+            i.set_readonly(false, cx);
+            i.focus(window, cx);
+        });
+        self.show(Some(error), cx);
+    }
 
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
         self.end(PromptEvent::Cancel, cx);

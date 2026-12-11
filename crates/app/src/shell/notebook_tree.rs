@@ -279,7 +279,7 @@ impl NotebookTree {
             ListEvent::Remove(id) => self.trash(id, cx),
             ListEvent::Rename(id) => self.start_rename(id, window, cx),
             ListEvent::Renamed { id, to } => {
-                self.rename(id, to, cx);
+                self.rename(id, to, window, cx);
                 cx.emit(NotebookEvent::Lock(false));
             }
             ListEvent::EditCancelled => {

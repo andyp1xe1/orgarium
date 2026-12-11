@@ -129,9 +129,9 @@ fn f2_renames_file_in_tree_view_and_title_in_list_view_independently() {
     assert_eq!(error(&frame, cx), None);
 
     let standup_id = runtime::encode_path(&under(&work, "meetings/standup.org"));
-    with_page(&frame, cx, |p, cx| {
+    with_page_in(&frame, cx, |p, w, cx| {
         p.rename_file_only = false;
-        p.rename(&standup_id, "Daily standup", cx);
+        p.rename(&standup_id, "Daily standup", w, cx);
     });
     cx.run_until_parked();
     assert!(
@@ -151,16 +151,18 @@ fn a_name_that_will_not_do_says_why_and_a_folder_renamed_takes_its_notes_and_the
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
     let plan_id = runtime::encode_path(&under(&work, "meetings/plan.org"));
     for (name, why) in [("a/b", "cannot hold"), ("standup", "there already")] {
-        with_page(&frame, cx, |p, cx| {
+        with_page_in(&frame, cx, |p, w, cx| {
             p.rename_file_only = true;
-            p.rename(&plan_id, name, cx);
+            p.rename(&plan_id, name, w, cx);
         });
         cx.run_until_parked();
         let said = error(&frame, cx);
         assert!(said.is_some_and(|e| e.contains(why)), "{name}: {why}");
         assert!(under(&work, "meetings/plan.org").exists(), "{name}");
     }
-    with_page(&frame, cx, |p, cx| p.rename("folder:meetings", "calls", cx));
+    with_page_in(&frame, cx, |p, w, cx| {
+        p.rename("folder:meetings", "calls", w, cx)
+    });
     cx.run_until_parked();
     let moved = under(&work, "calls/plan.org");
     assert!(moved.exists() && !work.join("meetings").exists());
@@ -197,9 +199,9 @@ fn an_open_note_can_be_renamed_moved_and_trashed_with_links_rewritten() {
     cx.update(|_, cx| crate::open_or_focus(open, cx));
     cx.run_until_parked();
     let standup_id = runtime::encode_path(&standup);
-    with_page(&frame, cx, |p, cx| {
+    with_page_in(&frame, cx, |p, w, cx| {
         p.rename_file_only = true;
-        p.rename(&standup_id, "Daily sync", cx);
+        p.rename(&standup_id, "Daily sync", w, cx);
     });
     cx.run_until_parked();
     let daily = under(&work, "meetings/Daily sync.org");
