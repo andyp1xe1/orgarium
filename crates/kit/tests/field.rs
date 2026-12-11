@@ -218,3 +218,58 @@ fn a_prompt_shows_its_keys_and_an_error_until_typing_and_commits_again(cx: &mut 
         ]
     );
 }
+
+#[gpui::test]
+fn a_check_says_what_is_wrong_as_you_type_and_enter_commits_only_what_passes(
+    cx: &mut TestAppContext,
+) {
+    let new = |what: &str| PromptEvent::Commit(what.into());
+    let check: Check = Rc::new(|t| match t {
+        "" => Err("A name cannot be empty.".into()),
+        "Oat" => Err("Oat is there already".into()),
+        _ => Ok(()),
+    });
+    let taken = Some("Oat is there already");
+    let empty = Some("A name cannot be empty.");
+    let cases: [(&str, &str, Option<&str>, &[PromptEvent]); 5] = [
+        ("nothing wrong yet", "", None, &[]),
+        ("failing as typed", "O a t", taken, &[]),
+        ("Enter blocked", "O a t enter", taken, &[]),
+        ("Enter on a field never typed in", "enter", empty, &[]),
+        (
+            "fixed and Enter",
+            "O a t enter s enter",
+            None,
+            &[new("Oats")],
+        ),
+    ];
+    for (what, keys, error, want) in cases {
+        let hint = Hint::new("Name", "rename", "keep");
+        let (h, cx) = ask(cx, "", hint, check.clone());
+        if !keys.is_empty() {
+            cx.simulate_keystrokes(keys);
+        }
+        cx.run_until_parked();
+        assert_eq!(text(cx, "prompt-field-error").as_deref(), error, "{what}");
+        assert_eq!(h.read_with(cx, |h, _| h.events.clone()), want, "{what}");
+    }
+    type Act = fn(&Entity<Asking>, &mut VisualTestContext);
+    let away: Act = |_, cx| cx.deactivate_window();
+    let leaves: [(&str, Act, Option<&str>, &[PromptEvent]); 2] = [
+        (
+            "a blur keeps the old name",
+            blur,
+            None,
+            &[PromptEvent::Cancel],
+        ),
+        ("leaving the window keeps the field", away, taken, &[]),
+    ];
+    for (what, leave, error, want) in leaves {
+        let hint = Hint::new("Name", "rename", "keep");
+        let (h, cx) = ask(cx, "Oat", hint, check.clone());
+        leave(&h, cx);
+        cx.run_until_parked();
+        assert_eq!(text(cx, "prompt-field-error").as_deref(), error, "{what}");
+        assert_eq!(h.read_with(cx, |h, _| h.events.clone()), want, "{what}");
+    }
+}
