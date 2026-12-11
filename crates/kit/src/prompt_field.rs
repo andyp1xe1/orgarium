@@ -54,6 +54,7 @@ pub struct PromptField {
     input: Entity<InputState>,
     hint: Hint,
     error: Option<SharedString>,
+    check: Check,
     done: bool,
     _events: Subscription,
 }
@@ -70,7 +71,7 @@ impl PromptField {
     pub fn new(
         text: &str,
         hint: Hint,
-        _check: Check,
+        check: Check,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -91,12 +92,12 @@ impl PromptField {
                     }
                 }
                 InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                    let value = input.read(cx).value().trim().to_owned();
-                    f.end(PromptEvent::Commit(value), cx);
+                    let give_up = matches!(e, InputEvent::Blur) && window.is_window_active();
+                    f.commit(input.read(cx).value().trim().to_owned(), give_up, cx);
                 }
-                InputEvent::Change if f.error.is_some() => {
-                    f.error = None;
-                    cx.notify();
+                InputEvent::Change => {
+                    let error = (f.check)(input.read(cx).value().trim()).err();
+                    f.show(error, cx);
                 }
                 _ => {}
             },
@@ -105,6 +106,7 @@ impl PromptField {
             input,
             hint,
             error: None,
+            check,
             done: false,
             _events,
         }
@@ -114,14 +116,17 @@ impl PromptField {
         &self.input
     }
 
-    pub fn error(&self) -> Option<&SharedString> {
-        self.error.as_ref()
+    fn show(&mut self, error: Option<SharedString>, cx: &mut Context<Self>) {
+        self.error = error;
+        cx.notify();
     }
 
-    pub fn set_error(&mut self, error: Option<SharedString>, cx: &mut Context<Self>) {
-        self.error = error;
-        self.done = false;
-        cx.notify();
+    fn commit(&mut self, value: String, give_up: bool, cx: &mut Context<Self>) {
+        match (self.check)(&value) {
+            Ok(()) => self.end(PromptEvent::Commit(value), cx),
+            Err(_) if give_up => self.cancel(cx),
+            Err(e) => self.show(Some(e), cx),
+        }
     }
 
     pub fn cancel(&mut self, cx: &mut Context<Self>) {

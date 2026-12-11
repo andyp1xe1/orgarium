@@ -191,35 +191,6 @@ fn a_prompt_commits_trimmed_on_enter_cancels_on_escape_does_as_asked_on_blur_and
 }
 
 #[gpui::test]
-fn a_prompt_shows_its_keys_and_an_error_until_typing_and_commits_again(cx: &mut TestAppContext) {
-    let hint = Hint::new("Note title", "create", "discard");
-    let (h, cx) = ask(cx, "", hint, Rc::new(|_| Ok(())));
-    assert_eq!(
-        text(cx, "prompt-field-keys").as_deref(),
-        Some("Enter create, Escape discard")
-    );
-    assert_eq!(text(cx, "prompt-field-error"), None);
-    cx.simulate_input("Oat");
-    cx.simulate_keystrokes("enter");
-    let taken = "a note with that name exists";
-    h.update(cx, |h, cx| {
-        h.field
-            .update(cx, |f, cx| f.set_error(Some(taken.into()), cx))
-    });
-    assert_eq!(text(cx, "prompt-field-error").as_deref(), Some(taken));
-    cx.simulate_keystrokes("s enter");
-    assert_eq!(text(cx, "prompt-field-error"), None, "typing clears it");
-    let events = h.read_with(cx, |h, _| h.events.clone());
-    assert_eq!(
-        events,
-        [
-            PromptEvent::Commit("Oat".into()),
-            PromptEvent::Commit("Oats".into())
-        ]
-    );
-}
-
-#[gpui::test]
 fn a_check_says_what_is_wrong_as_you_type_and_enter_commits_only_what_passes(
     cx: &mut TestAppContext,
 ) {
