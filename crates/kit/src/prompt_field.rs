@@ -3,7 +3,7 @@ use crate::{Icon, InputEvent, InputState, Palette, Probed};
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Subscription,
-    Window, div, prelude::FluentBuilder, px,
+    Window, deferred, div, prelude::FluentBuilder, px,
 };
 use gpui_base::input::{Escape, Input};
 use std::rc::Rc;
@@ -205,7 +205,7 @@ impl RenderOnce for PromptView {
             .on_action(move |_: &Escape, _, cx| _ = weak.update(cx, |f, cx| f.cancel(cx)))
             .child(div().flex_1().min_w_0().child(Input::new(&input)))
             .child(keys(&hint, empty, p))
-            .children(error.map(|e| error_line(e, p)))
+            .children(error.map(|e| deferred(error_line(e, p)).with_priority(1)))
             .probe("prompt-field")
     }
 }
@@ -250,13 +250,17 @@ fn error_line(error: SharedString, p: &Palette) -> impl IntoElement {
         .absolute()
         .top_full()
         .left(px(-1.))
+        .right(px(-1.))
         .mt(px(2.))
         .px(px(PAD))
+        .py(px(3.))
         .rounded(px(4.))
+        .border_1()
+        .border_color(p.ring)
         .bg(p.paper)
         .text_size(px(11.))
         .text_color(p.warn)
-        .whitespace_nowrap()
+        .whitespace_normal()
         .child(error.clone())
         .texted("prompt-field-error", error)
 }
