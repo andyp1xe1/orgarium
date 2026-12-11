@@ -2,7 +2,7 @@ mod cut;
 mod drag;
 mod row;
 mod view;
-use crate::{Hint, Icon, PromptEvent, PromptField};
+use crate::{Check, Hint, Icon, PromptEvent, PromptField};
 pub use drag::Moves;
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Point,
@@ -320,10 +320,11 @@ impl ListState {
         id: SharedString,
         text: &str,
         hint: Hint,
+        check: Check,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let field = cx.new(|cx| PromptField::new(text, hint, window, cx));
+        let field = cx.new(|cx| PromptField::new(text, hint, check, window, cx));
         let named = id.clone();
         let _events = cx.subscribe_in(
             &field,

@@ -8,6 +8,7 @@ use gpui::{
 };
 use note_page::style;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use ui_kit::Hint;
 use ui_kit::menu::{Commands, MenuEvent};
 
@@ -199,7 +200,14 @@ impl NotebookTree {
                     false => Hint::new("Folder name", "rename", "keep"),
                 };
                 self.list.update(cx, |l, cx| {
-                    l.edit(id.to_owned().into(), &name, hint, window, cx)
+                    l.edit(
+                        id.to_owned().into(),
+                        &name,
+                        hint,
+                        Rc::new(|_| Ok(())),
+                        window,
+                        cx,
+                    )
                 });
                 cx.emit(NotebookEvent::Lock(true));
             }
@@ -225,7 +233,14 @@ impl NotebookTree {
             .unwrap_or_else(|| notebook::stem(&p));
         let hint = Hint::new("Note title", "rename", "keep");
         self.list.update(cx, |l, cx| {
-            l.edit(id.to_owned().into(), &name, hint, window, cx)
+            l.edit(
+                id.to_owned().into(),
+                &name,
+                hint,
+                Rc::new(|_| Ok(())),
+                window,
+                cx,
+            )
         });
         cx.emit(NotebookEvent::Lock(true));
     }
@@ -243,7 +258,14 @@ impl NotebookTree {
         let name = notebook::stem(&p);
         let hint = Hint::new("File name", "rename", "keep");
         self.list.update(cx, |l, cx| {
-            l.edit(id.to_owned().into(), &name, hint, window, cx)
+            l.edit(
+                id.to_owned().into(),
+                &name,
+                hint,
+                Rc::new(|_| Ok(())),
+                window,
+                cx,
+            )
         });
         cx.emit(NotebookEvent::Lock(true));
     }
@@ -326,6 +348,7 @@ impl NotebookTree {
                 id,
                 "",
                 Hint::new("Note title", "create", "discard").cancel_on_blur(),
+                Rc::new(|_| Ok(())),
                 window,
                 cx,
             );

@@ -4,9 +4,10 @@ use gpui::{
     AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
     Render, Styled, TestAppContext, VisualTestContext, Window, div, px, size,
 };
+use std::rc::Rc;
 use support::{drawn, palette};
 use ui_kit::{
-    Controls, Hint, InputEvent, InputState, PromptEvent, PromptField, field, prompt_field,
+    Check, Controls, Hint, InputEvent, InputState, PromptEvent, PromptField, field, prompt_field,
 };
 
 struct Harness {
@@ -72,10 +73,11 @@ fn ask<'a>(
     cx: &'a mut TestAppContext,
     text: &str,
     hint: Hint,
+    check: Check,
 ) -> (Entity<Asking>, &'a mut VisualTestContext) {
     init(cx);
     let (h, cx) = cx.add_window_view(|window, cx| {
-        let field = cx.new(|cx| PromptField::new(text, hint, window, cx));
+        let field = cx.new(|cx| PromptField::new(text, hint, check, window, cx));
         cx.subscribe(&field, |h: &mut Asking, _, e: &PromptEvent, _| {
             h.events.push(e.clone())
         })
@@ -172,7 +174,7 @@ fn a_prompt_commits_trimmed_on_enter_cancels_on_escape_does_as_asked_on_blur_and
     for (what, start, cancels, act, want) in cases {
         let hint = Hint::new("Name", "rename", "keep");
         let hint = if cancels { hint.cancel_on_blur() } else { hint };
-        let (h, cx) = ask(cx, start, hint);
+        let (h, cx) = ask(cx, start, hint, Rc::new(|_| Ok(())));
         let keys = |h: &Entity<Asking>, cx: &mut VisualTestContext| {
             h.update_in(cx, |h, window, cx| {
                 h.field.focus_handle(cx).is_focused(window)
@@ -190,7 +192,8 @@ fn a_prompt_commits_trimmed_on_enter_cancels_on_escape_does_as_asked_on_blur_and
 
 #[gpui::test]
 fn a_prompt_shows_its_keys_and_an_error_until_typing_and_commits_again(cx: &mut TestAppContext) {
-    let (h, cx) = ask(cx, "", Hint::new("Note title", "create", "discard"));
+    let hint = Hint::new("Note title", "create", "discard");
+    let (h, cx) = ask(cx, "", hint, Rc::new(|_| Ok(())));
     assert_eq!(
         text(cx, "prompt-field-keys").as_deref(),
         Some("Enter create, Escape discard")

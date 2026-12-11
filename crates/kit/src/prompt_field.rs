@@ -6,6 +6,9 @@ use gpui::{
     Window, div, prelude::FluentBuilder, px,
 };
 use gpui_base::input::{Escape, Input};
+use std::rc::Rc;
+
+pub type Check = Rc<dyn Fn(&str) -> Result<(), SharedString>>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PromptEvent {
@@ -64,7 +67,13 @@ impl Focusable for PromptField {
 }
 
 impl PromptField {
-    pub fn new(text: &str, hint: Hint, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        text: &str,
+        hint: Hint,
+        _check: Check,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let what = hint.what.clone();
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(what));
         input.update(cx, |f, cx| {
