@@ -1,3 +1,4 @@
+use crate::marks::Marks;
 use notebook::{Index, Note};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -7,13 +8,15 @@ use std::sync::Arc;
 pub struct Arrivals {
     pub files: Vec<PathBuf>,
     pub folders: Vec<PathBuf>,
+    pub others: Vec<PathBuf>,
 }
 
 #[derive(Clone, Debug)]
 pub struct LiveIndex {
     root: PathBuf,
     files: BTreeMap<PathBuf, (u64, Option<Vec<Note>>)>,
-    folders: BTreeMap<PathBuf, (u64, bool)>,
+    folders: Marks,
+    others: Marks,
     gen_seq: u64,
     scan_floor: u64,
     ready: bool,
@@ -24,7 +27,8 @@ impl LiveIndex {
         Self {
             root,
             files: BTreeMap::new(),
-            folders: BTreeMap::new(),
+            folders: Marks::default(),
+            others: Marks::default(),
             gen_seq: 0,
             scan_floor: 0,
             ready: false,
@@ -86,21 +90,42 @@ impl LiveIndex {
         let mut changed = false;
         let mut cur = dir.as_path();
         while cur != self.root && cur.starts_with(&self.root) {
-            let p = cur.to_path_buf();
-            changed |= !self.folders.get(&p).is_some_and(|(_, on)| *on);
-            self.folders.insert(p, (g, true));
+            changed |= self.folders.mark(cur.to_path_buf(), g, true);
             let Some(parent) = cur.parent() else { break };
             cur = parent;
         }
         changed
     }
 
+    pub fn mark_other(&mut self, path: PathBuf, on: bool) -> bool {
+        if !path.starts_with(&self.root) {
+            return false;
+        }
+        let g = self.next_gen();
+        self.others.mark(path, g, on)
+    }
+
     pub fn moved(&mut self, from: &Path, to: &Path) -> (bool, Arrivals) {
         let g = self.next_gen();
         let mut out = Arrivals::default();
         let moved_files = self.remap_files(from, to, g, &mut out);
-        let moved_dirs = self.remap_folders(from, to, g, &mut out);
-        (moved_files || moved_dirs, out)
+        let dirs = self.folders.remap(from, to, g);
+        let others = self.others.remap(from, to, g);
+        let changed = moved_files || !dirs.is_empty() || !others.is_empty();
+        for next in dirs {
+            match next.starts_with(&self.root) {
+                true if next != self.root => _ = self.folders.mark(next, g, true),
+                true => {}
+                false => out.folders.push(next),
+            }
+        }
+        for next in others {
+            match next.starts_with(&self.root) {
+                true => _ = self.others.mark(next, g, true),
+                false => out.others.push(next),
+            }
+        }
+        (changed, out)
     }
 
     fn remap_files(&mut self, from: &Path, to: &Path, g: u64, out: &mut Arrivals) -> bool {
@@ -131,28 +156,6 @@ impl LiveIndex {
         changed
     }
 
-    fn remap_folders(&mut self, from: &Path, to: &Path, g: u64, out: &mut Arrivals) -> bool {
-        let moved: Vec<(PathBuf, PathBuf)> = self
-            .folders
-            .iter()
-            .filter_map(|(d, (_, on))| {
-                (*on)
-                    .then(|| Some((d.clone(), notebook::remap_path(d, from, to)?)))
-                    .flatten()
-            })
-            .collect();
-        let changed = !moved.is_empty();
-        for (old, next) in moved {
-            self.folders.insert(old, (g, false));
-            match next.starts_with(&self.root) {
-                true if next != self.root => _ = self.folders.insert(next, (g, true)),
-                true => {}
-                false => out.folders.push(next),
-            }
-        }
-        changed
-    }
-
     pub fn remove_under(&mut self, path: &Path) -> bool {
         let g = self.next_gen();
         let files: Vec<PathBuf> = self
@@ -161,47 +164,20 @@ impl LiveIndex {
             .filter(|(p, (_, v))| v.is_some() && p.starts_with(path))
             .map(|(p, _)| p.clone())
             .collect();
-        let dirs: Vec<PathBuf> = self
-            .folders
-            .iter()
-            .filter(|(d, (_, on))| *on && d.starts_with(path))
-            .map(|(d, _)| d.clone())
-            .collect();
-        let changed = !files.is_empty() || !dirs.is_empty();
+        let mut changed = !files.is_empty();
         for p in files {
             self.files.insert(p, (g, None));
         }
-        for d in dirs {
-            self.folders.insert(d, (g, false));
-        }
-        changed
+        changed |= self.folders.remove_under(path, g);
+        changed | self.others.remove_under(path, g)
     }
 
     pub fn set_folders(&mut self, op_gen: u64, folders: Vec<PathBuf>) -> bool {
-        let seen: HashSet<PathBuf> = folders.into_iter().collect();
-        let mut changed = false;
-        for dir in &seen {
-            let floor = self
-                .folders
-                .get(dir)
-                .map_or(self.scan_floor, |(g, _)| (*g).max(self.scan_floor));
-            if floor > op_gen {
-                continue;
-            }
-            changed |= !self.folders.get(dir).is_some_and(|(_, on)| *on);
-            self.folders.insert(dir.clone(), (op_gen, true));
-        }
-        self.folders.retain(|d, (g, on)| {
-            if *g > op_gen {
-                return true;
-            }
-            if !seen.contains(d) {
-                changed |= *on;
-                return false;
-            }
-            *on
-        });
-        changed
+        self.folders.set_seen(op_gen, self.scan_floor, folders)
+    }
+
+    pub fn set_others(&mut self, op_gen: u64, others: Vec<PathBuf>) -> bool {
+        self.others.set_seen(op_gen, self.scan_floor, others)
     }
 
     pub fn finish_scan(&mut self, scan_gen: u64, seen: &HashSet<PathBuf>) -> bool {
@@ -232,13 +208,9 @@ impl LiveIndex {
             .flatten()
             .cloned()
             .collect();
-        let folders = self
-            .folders
-            .iter()
-            .filter(|(_, (_, on))| *on)
-            .map(|(d, _)| d.clone())
-            .collect();
+        let folders = self.folders.on().cloned().collect();
+        let others = self.others.on().cloned().collect();
         let index = Index::from_notes(self.root.clone(), notes, self.ready);
-        Arc::new(index.with_folders(folders))
+        Arc::new(index.with_folders(folders).with_others(others))
     }
 }

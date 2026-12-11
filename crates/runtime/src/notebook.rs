@@ -170,6 +170,9 @@ impl Notebook {
         for dir in &arrivals.folders {
             changed |= self.index.add_folder(dir.clone());
         }
+        for file in &arrivals.others {
+            changed |= self.index.mark_other(file.clone(), true);
+        }
         if changed {
             self.publish(cx);
         }
@@ -235,10 +238,30 @@ impl Notebook {
     pub fn dispatch_watch_event(&mut self, event: &WatchEvent, cx: &mut Context<Self>) {
         match event {
             WatchEvent::Rescan => self.start_scan(cx),
-            WatchEvent::Changed(paths) => self.refresh_paths(paths.iter().cloned(), cx),
+            WatchEvent::Changed(paths) => {
+                self.mark_others(paths, cx);
+                self.refresh_paths(paths.iter().cloned(), cx)
+            }
         }
         self.store
             .update(cx, |s, cx| s.notify_watch_event(event, cx));
+    }
+
+    fn mark_others(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let others = paths
+            .iter()
+            .filter(|p| !self.filter.covers(p, false) && self.filter.holds(p, false));
+        let marks: Vec<(PathBuf, bool)> = others.map(|p| (p.clone(), p.exists())).collect();
+        let mut changed = false;
+        for (path, there) in marks {
+            changed |= match there {
+                true => path.is_file() && self.index.mark_other(path, true),
+                false => self.index.remove_under(&path),
+            };
+        }
+        if changed {
+            self.publish(cx);
+        }
     }
 
     fn start_scan(&mut self, cx: &mut Context<Self>) {
@@ -256,12 +279,14 @@ impl Notebook {
                 Arc::clone(&cancel),
             );
             let scan = unblock(&bg, move || scope.scan(|| wc.load(Ordering::Acquire))).await;
-            let (files, folders, filter) = (scan.notes, scan.folders, scan.filter);
+            let (files, folders, others) = (scan.notes, scan.folders, scan.others);
+            let filter = scan.filter;
             if cancel.load(Ordering::Acquire)
                 || this
                     .update(cx, |nb, cx| {
                         nb.filter = Arc::new(filter);
-                        if nb.index.set_folders(scan_gen, folders) {
+                        let dirs = nb.index.set_folders(scan_gen, folders);
+                        if nb.index.set_others(scan_gen, others) | dirs {
                             nb.publish(cx);
                         }
                     })

@@ -67,7 +67,7 @@ impl Scope {
                 filter.read_rules(dir, &dir.join(".gitignore"));
             }
         }
-        let (mut notes, mut folders) = (Vec::new(), Vec::new());
+        let (mut notes, mut folders, mut others) = (Vec::new(), Vec::new(), Vec::new());
         let mut stack = vec![root.clone()];
         while let Some(dir) = stack.pop() {
             if cancelled() {
@@ -83,23 +83,26 @@ impl Scope {
                 let (path, Ok(kind)) = (entry.path(), entry.file_type()) else {
                     continue;
                 };
-                if !filter.covers(&path, kind.is_dir()) {
+                if !filter.holds(&path, kind.is_dir()) {
                     continue;
                 }
                 if kind.is_dir() {
                     folders.push(path.clone());
                     stack.push(path);
-                } else {
+                } else if filter.covers(&path, false) {
                     notes.push(path);
+                } else {
+                    others.push(path);
                 }
             }
         }
         notes.sort();
         folders.sort();
+        others.sort();
         Scan {
             notes,
             folders,
-            others: Vec::new(),
+            others,
             filter,
         }
     }
@@ -123,6 +126,11 @@ pub struct Filter {
 
 impl Filter {
     pub fn covers(&self, path: &Path, is_dir: bool) -> bool {
+        let note = is_dir || path.extension().is_some_and(|e| e == "org");
+        note && self.holds(path, is_dir)
+    }
+
+    pub fn holds(&self, path: &Path, is_dir: bool) -> bool {
         let root = match &self.scope {
             Scope::Loose(file) => return path == file,
             Scope::Folder(root) => root,
@@ -131,8 +139,7 @@ impl Filter {
             return false;
         };
         let hidden = rel.iter().any(|c| c.to_string_lossy().starts_with('.'));
-        let note = is_dir || path.extension().is_some_and(|e| e == "org");
-        !hidden && note && !self.ignored(path, is_dir)
+        !hidden && !self.ignored(path, is_dir)
     }
 
     pub fn is_rule(&self, path: &Path) -> bool {
