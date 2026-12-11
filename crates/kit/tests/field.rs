@@ -191,6 +191,56 @@ fn a_prompt_commits_trimmed_on_enter_cancels_on_escape_does_as_asked_on_blur_and
 }
 
 #[gpui::test]
+fn a_committed_prompt_waits_unedited_and_a_refusal_shows_why_and_lets_it_go_on(
+    cx: &mut TestAppContext,
+) {
+    let (h, cx) = ask(
+        cx,
+        "",
+        Hint::new("Name", "rename", "keep"),
+        Rc::new(|_| Ok(())),
+    );
+    let value = |h: &Entity<Asking>, cx: &mut VisualTestContext| {
+        h.read_with(cx, |h, cx| {
+            h.field.read(cx).input().read(cx).value().to_string()
+        })
+    };
+    let new = |what: &str| PromptEvent::Commit(what.into());
+    cx.simulate_keystrokes("O a t s enter x escape");
+    cx.run_until_parked();
+    assert_eq!(value(&h, cx), "Oats", "waiting, it keeps its text");
+    assert_eq!(h.read_with(cx, |h, _| h.events.clone()), [new("Oats")]);
+    let taken = "Oats is there already";
+    h.update_in(cx, |h, window, cx| {
+        h.field
+            .update(cx, |f, cx| f.refuse(taken.into(), window, cx))
+    });
+    assert_eq!(text(cx, "prompt-field-error").as_deref(), Some(taken));
+    assert_eq!(value(&h, cx), "Oats", "and after a refusal");
+    cx.simulate_keystrokes("backspace enter escape");
+    cx.run_until_parked();
+    let events = h.read_with(cx, |h, _| h.events.clone());
+    assert_eq!(
+        events,
+        [new("Oats"), new("Oat")],
+        "editable again, then waiting"
+    );
+    blur(&h, cx);
+    h.update_in(cx, |h, window, cx| {
+        h.field
+            .update(cx, |f, cx| f.refuse(taken.into(), window, cx))
+    });
+    let back = h.update_in(cx, |h, window, cx| {
+        h.field.focus_handle(cx).is_focused(window)
+    });
+    assert!(back, "a refusal takes the keys back");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    let last = h.read_with(cx, |h, _| h.events.last().cloned());
+    assert_eq!(last, Some(PromptEvent::Cancel), "Escape after a refusal");
+}
+
+#[gpui::test]
 fn a_check_says_what_is_wrong_as_you_type_and_enter_commits_only_what_passes(
     cx: &mut TestAppContext,
 ) {
