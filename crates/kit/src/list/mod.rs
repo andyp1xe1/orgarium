@@ -344,6 +344,20 @@ impl ListState {
         cx.notify();
     }
 
+    pub fn answer(
+        &mut self,
+        _id: &str,
+        _answer: Result<(), SharedString>,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
+    ) -> bool {
+        false
+    }
+
+    pub fn waiting(&self, _cx: &App) -> bool {
+        false
+    }
+
     pub fn stop_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editing.borrow_mut().take().is_some() {
             self.focus(window, cx);

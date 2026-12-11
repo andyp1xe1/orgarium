@@ -129,6 +129,8 @@ impl PromptField {
         }
     }
 
+    pub fn refuse(&mut self, _error: SharedString, _window: &mut Window, _cx: &mut Context<Self>) {}
+
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
         self.end(PromptEvent::Cancel, cx);
     }
