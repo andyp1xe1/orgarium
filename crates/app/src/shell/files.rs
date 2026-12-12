@@ -10,17 +10,7 @@ use runtime::spine::Key;
 use runtime::{CanonicalPath, Links};
 use std::path::{Path, PathBuf};
 
-pub(super) fn name_new_note(
-    root: PathBuf,
-    dir: PathBuf,
-    raw: &str,
-    cx: &mut App,
-) -> Option<Task<Result<PathBuf, String>>> {
-    let name = raw.trim();
-    (!name.is_empty()).then(|| create_named_note(root, dir, name.to_owned(), cx))
-}
-
-fn create_named_note(
+pub(super) fn create_named_note(
     root: PathBuf,
     dir: PathBuf,
     name: String,
@@ -89,13 +79,10 @@ pub(super) fn rename_title(
     new_title: String,
     cx: &mut App,
 ) -> Task<Result<PathBuf, String>> {
-    let new_title = new_title.trim().to_owned();
-    if new_title.is_empty() {
-        return Task::ready(Err("A title cannot be empty.".into()));
-    }
-    if new_title.contains(['\n', '\r']) {
-        return Task::ready(Err("A title must be one line.".into()));
-    }
+    let new_title = match notebook::check_title(&new_title) {
+        Ok(title) => title.to_owned(),
+        Err(e) => return Task::ready(Err(e)),
+    };
     cx.spawn(async move |cx| rename_title_async(root, path, new_title, cx).await)
 }
 

@@ -102,7 +102,7 @@ fn collect(
             return;
         }
         let is_dir = dir_kind || path.is_dir() || (maybe_dir_gone && path.extension().is_none());
-        if !filter.covers(&path, is_dir) {
+        if !filter.holds(&path, is_dir) {
             continue;
         }
         if is_dir {

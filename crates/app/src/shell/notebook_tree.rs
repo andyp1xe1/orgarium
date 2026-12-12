@@ -23,6 +23,7 @@ pub enum NotebookEvent {
     Open(PathBuf),
     Lock(bool),
     Unnamed,
+    Failed(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,11 +57,11 @@ pub struct NotebookTree {
     pub(super) list: Entity<ListState>,
     pub(super) notes: Vec<Note>,
     folders: Vec<String>,
+    pub(super) held: Vec<super::naming::Held>,
     sort: (Key, bool),
     ready: bool,
     pick: Option<Option<SharedString>>,
     pub(super) menu: Option<super::notebook_commands::Open>,
-    pub(super) error: Option<String>,
     pub(super) reveal: Option<SharedString>,
     pub(super) edit_revealed: bool,
     pub(super) rename_file_only: bool,
@@ -68,6 +69,7 @@ pub struct NotebookTree {
     pub(super) pending_new_folder: Option<PathBuf>,
     window: AnyWindowHandle,
     pub(super) _work: Option<Task<()>>,
+    pub(super) _naming: Option<Task<()>>,
     notebook: Entity<Notebook>,
     _events: [Subscription; 4],
 }
@@ -124,6 +126,7 @@ impl NotebookTree {
             cx.subscribe(&notebook, |p, _, index: &Arc<Index>, cx| p.load(index, cx)),
             cx.observe_global::<super::paste::Held>(|p, cx| p.mark_cut(cx)),
         ];
+        let held = Self::holding(&notebook, &reach.inbox, cx);
         let mut page = NotebookTree {
             root: reach.root,
             folder: reach.folder,
@@ -136,11 +139,11 @@ impl NotebookTree {
             list,
             notes: Vec::new(),
             folders: Vec::new(),
+            held,
             sort: kept.sort,
             ready: false,
             pick: (!side).then_some(listing.selected),
             menu: None,
-            error: None,
             reveal: None,
             edit_revealed: false,
             rename_file_only: false,
@@ -148,6 +151,7 @@ impl NotebookTree {
             pending_new_folder: None,
             window: window.window_handle(),
             _work: None,
+            _naming: None,
             notebook: notebook.clone(),
             _events: events,
         };
@@ -226,11 +230,15 @@ impl NotebookTree {
 
     pub(super) fn gone(&mut self, path: &Path, cx: &mut Context<Self>) {
         let e = std::io::Error::from(std::io::ErrorKind::NotFound);
-        self.error = Some(super::shown::open_error(path, &e));
+        self.fail(super::shown::open_error(path, &e), cx);
         self.notebook.update(cx, |nb, cx| {
             nb.dispatch_watch_event(&runtime::WatchEvent::Rescan, cx)
         });
         cx.notify();
+    }
+
+    pub(super) fn fail(&mut self, why: String, cx: &mut Context<Self>) {
+        cx.emit(NotebookEvent::Failed(why));
     }
 
     pub fn listing(&self, cx: &App) -> Listing {
@@ -258,7 +266,6 @@ impl NotebookTree {
     }
 
     fn on_list(&mut self, event: &ListEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.error = None;
         match event {
             ListEvent::Open(id) => {
                 if let Some(path) = runtime::decode_path(id) {
@@ -278,10 +285,7 @@ impl NotebookTree {
             ListEvent::Menu { id, at } => self.show_menu(id, *at, window, cx),
             ListEvent::Remove(id) => self.trash(id, cx),
             ListEvent::Rename(id) => self.start_rename(id, window, cx),
-            ListEvent::Renamed { id, to } => {
-                self.rename(id, to, cx);
-                cx.emit(NotebookEvent::Lock(false));
-            }
+            ListEvent::Renamed { id, to } => self.rename(id, to, window, cx),
             ListEvent::EditCancelled => {
                 let naming = self.pending_new_note.is_some();
                 self.cancel_pending_new_note(cx);

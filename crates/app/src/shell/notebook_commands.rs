@@ -3,8 +3,8 @@ use super::notebook_tree::{NotebookEvent, NotebookTree};
 use super::paste::Hold;
 use super::spine_tabs;
 use gpui::{
-    App, AppContext, ClipboardItem, Context, Entity, IntoElement, ParentElement, Pixels, Point,
-    SharedString, Styled, Subscription, Task, Window, div,
+    App, AppContext, ClipboardItem, Context, Entity, Pixels, Point, SharedString, Subscription,
+    Task, Window,
 };
 use note_page::style;
 use std::path::{Path, PathBuf};
@@ -185,6 +185,9 @@ impl NotebookTree {
     }
 
     pub(super) fn start_rename(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.waiting(cx) {
+            return;
+        }
         match self.row(id) {
             Some(Row::Note(_)) if self.tree() => self.start_rename_file(id, window, cx),
             Some(Row::Note(_)) => self.start_rename_title(id, window, cx),
@@ -198,10 +201,8 @@ impl NotebookTree {
                     true => Hint::new("Folder name", "create", "discard").cancel_on_blur(),
                     false => Hint::new("Folder name", "rename", "keep"),
                 };
-                self.list.update(cx, |l, cx| {
-                    l.edit(id.to_owned().into(), &name, hint, window, cx)
-                });
-                cx.emit(NotebookEvent::Lock(true));
+                let check = self.name_check(p, false);
+                self.ask_name(id, &name, hint, check, window, cx);
             }
             None => {}
         }
@@ -213,7 +214,7 @@ impl NotebookTree {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(Row::Note(p)) = self.row(id) else {
+        let Some(Row::Note(p)) = self.row(id).filter(|_| !self.waiting(cx)) else {
             return;
         };
         self.rename_file_only = false;
@@ -224,10 +225,7 @@ impl NotebookTree {
             .map(|n| n.title.clone())
             .unwrap_or_else(|| notebook::stem(&p));
         let hint = Hint::new("Note title", "rename", "keep");
-        self.list.update(cx, |l, cx| {
-            l.edit(id.to_owned().into(), &name, hint, window, cx)
-        });
-        cx.emit(NotebookEvent::Lock(true));
+        self.ask_name(id, &name, hint, super::naming::title_check(), window, cx);
     }
 
     pub(super) fn start_rename_file(
@@ -236,31 +234,30 @@ impl NotebookTree {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(Row::Note(p)) = self.row(id) else {
+        let Some(Row::Note(p)) = self.row(id).filter(|_| !self.waiting(cx)) else {
             return;
         };
         self.rename_file_only = true;
         let name = notebook::stem(&p);
         let hint = Hint::new("File name", "rename", "keep");
-        self.list.update(cx, |l, cx| {
-            l.edit(id.to_owned().into(), &name, hint, window, cx)
-        });
-        cx.emit(NotebookEvent::Lock(true));
+        let check = self.name_check(p, true);
+        self.ask_name(id, &name, hint, check, window, cx);
     }
 
-    pub(super) fn rename(&mut self, id: &str, to: &str, cx: &mut Context<Self>) {
+    pub(super) fn rename(
+        &mut self,
+        id: &str,
+        to: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if id == NEW_NOTE_ID {
-            return self.commit_new_note(to, cx);
+            return self.commit_new_note(to, window, cx);
         }
-        let file_only = std::mem::take(&mut self.rename_file_only);
         let Some(row) = self.row(id) else {
-            return;
+            return self.settle(id, window, cx);
         };
-        let new_folder = self.pending_new_folder.take();
-        if to.is_empty() && new_folder.as_ref() == Some(row.path()) {
-            self.pending_new_folder = new_folder;
-            return self.discard_pending_new_folder(cx);
-        }
+        let file_only = self.rename_file_only;
         let from = row.path().clone();
         let root = self.root.clone();
         let task = match &row {
@@ -268,14 +265,12 @@ impl NotebookTree {
             Row::Note(_) => files::rename_file(root, from, to.to_owned(), true, cx),
             Row::Folder(_) => files::rename_file(root, from, to.to_owned(), false, cx),
         };
-        self.after_path(
-            task,
-            move |p, new_path, cx| {
-                p.reveal = Some(p.id(&row.at(new_path)));
-                p.show(cx);
-            },
-            cx,
-        );
+        let then = move |p: &mut Self, new_path, cx: &mut Context<Self>| {
+            p.pending_new_folder = None;
+            p.reveal = Some(p.id(&row.at(new_path)));
+            p.show(cx);
+        };
+        self.answered(id, task, then, window, cx);
     }
 
     pub(super) fn trash(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -312,25 +307,20 @@ impl NotebookTree {
     }
 
     pub(super) fn new_note(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.error = None;
+        if self.waiting(cx) {
+            return;
+        }
         if !self.filter.read(cx).value().is_empty() {
             self.filter
                 .update(cx, |f, cx| f.set_value(String::new(), window, cx));
         }
+        let check = self.name_check(dir.join("_"), true);
         self.pending_new_note = Some(dir);
         self.show(cx);
-        let id: SharedString = NEW_NOTE_ID.into();
-        self.list.update(cx, |l, cx| {
-            l.select(&id, cx);
-            l.edit(
-                id,
-                "",
-                Hint::new("Note title", "create", "discard").cancel_on_blur(),
-                window,
-                cx,
-            );
-        });
-        cx.emit(NotebookEvent::Lock(true));
+        self.list
+            .update(cx, |l, cx| l.select(&NEW_NOTE_ID.into(), cx));
+        let hint = Hint::new("Note title", "create", "discard").cancel_on_blur();
+        self.ask_name(NEW_NOTE_ID, "", hint, check, window, cx);
     }
 
     pub(super) fn naming_new_note_in(&self, dir: &Path, cx: &App) -> bool {
@@ -366,26 +356,24 @@ impl NotebookTree {
         Some((folder, row))
     }
 
-    fn commit_new_note(&mut self, raw: &str, cx: &mut Context<Self>) {
-        let Some(dir) = self.pending_new_note.take() else {
-            return;
+    fn commit_new_note(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(dir) = self.pending_new_note.clone() else {
+            return self.settle(NEW_NOTE_ID, window, cx);
         };
-        let Some(task) = files::name_new_note(self.root.clone(), dir, raw, cx) else {
-            return self.show(cx);
+        let task = files::create_named_note(self.root.clone(), dir, name.to_owned(), cx);
+        let then = |p: &mut Self, path: PathBuf, cx: &mut Context<Self>| {
+            p.pending_new_note = None;
+            p.reveal = Some(p.id(&Row::Note(path.clone())));
+            p.show(cx);
+            cx.emit(NotebookEvent::Open(path));
         };
-        self.show(cx);
-        self.after_path(
-            task,
-            |p, path, cx| {
-                p.reveal = Some(p.id(&Row::Note(path.clone())));
-                p.show(cx);
-                cx.emit(NotebookEvent::Open(path));
-            },
-            cx,
-        );
+        self.answered(NEW_NOTE_ID, task, then, window, cx);
     }
 
     pub(super) fn new_folder(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        if self.waiting(cx) {
+            return;
+        }
         let task = files::create_folder(self.root.clone(), dir, cx);
         self.after_path(
             task,
@@ -451,21 +439,5 @@ impl NotebookTree {
                 Err(e) => p.fail(e.to_string(), cx),
             });
         }));
-    }
-
-    pub(super) fn fail(&mut self, why: String, cx: &mut Context<Self>) {
-        self.error = Some(why);
-        cx.notify();
-    }
-
-    pub(super) fn failure(&self) -> impl IntoElement + use<> {
-        div()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .text_ellipsis()
-            .whitespace_nowrap()
-            .text_color(style::warn())
-            .children(self.error.clone())
     }
 }

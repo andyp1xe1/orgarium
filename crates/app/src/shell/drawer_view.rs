@@ -166,26 +166,16 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let (id, tools, error, view) = match (self.drawer.tree(), self.drawer.home()) {
+        let (id, tools, view) = match (self.drawer.tree(), self.drawer.home()) {
             (Some(tree), _) => {
                 let t = tree.read(cx);
                 let id = format!("drawer-tree-{}", runtime::encode_path(&t.root));
-                let error = t.error.clone().map(|e| {
-                    div()
-                        .flex_none()
-                        .px(px(8.))
-                        .pb(px(4.))
-                        .text_size(px(12.))
-                        .text_color(style::warn())
-                        .child(e)
-                });
                 let tools = self.drawer_tools(&tree, window, cx).into_any_element();
-                (id, Some(tools), error, tree.into_any_element())
+                (id, Some(tools), tree.into_any_element())
             }
             (None, Some(home)) => (
                 "drawer-home".to_owned(),
                 Some(self.home_tools(cx).into_any_element()),
-                None,
                 home.into_any_element(),
             ),
             (None, None) => return None,
@@ -204,7 +194,6 @@ impl Frame {
             .text_size(px(13.))
             .child(self.drawer_header(floating, cx))
             .children(tools)
-            .children(error)
             .child(div().flex_1().min_h_0().overflow_hidden().child(body));
         let area = self.drawer.area.clone();
         let mark = canvas(move |b, _, _| area.set(Some(b)), |_, _, _, _| {});

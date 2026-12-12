@@ -178,6 +178,9 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let NotebookEvent::Failed(why) = event {
+            return chrome::alert(why, window, cx);
+        }
         if *event == NotebookEvent::Unnamed {
             if self.history.passing() {
                 self.step(Step::Back, window, cx);

@@ -132,12 +132,9 @@ impl Render for NotebookPage {
             .tabs()
             .item(self.view_button(false, cx))
             .item(self.view_button(true, cx));
-        let (filter, failure) = {
-            let t = self.tree.read(cx);
-            (t.filter.clone(), t.failure())
-        };
+        let filter = self.tree.read(cx).filter.clone();
         let bar = bar(name)
-            .child(failure)
+            .child(div().flex_1())
             .child(div().w(px(240.)).child(field(&filter, &p, window, cx)))
             .child(div().flex_none().w(px(80.)).child(view))
             .child(self.new_button(false))

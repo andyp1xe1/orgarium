@@ -302,10 +302,8 @@ fn a_note_gone_from_its_folder_is_not_opened_and_the_drawer_says_so() {
     std::fs::remove_file(&release).unwrap();
     click(cx, &name);
     assert_eq!(shown(&shell, cx), under(&work, "meetings/plan.org"));
-    let tree = frame(cx).read_with(cx, |f: &Frame, _| f.drawer.tree().unwrap());
-    let error = tree.read_with(cx, |t, _| t.error.clone());
     assert_eq!(
-        error.as_deref(),
+        super::report_tests::alerted(cx).as_deref(),
         Some("\u{201c}release\u{201d} was moved or deleted.")
     );
     assert!(!drawn(cx, &name), "and its row is gone");
@@ -383,6 +381,18 @@ fn a_row_s_menu_or_its_rename_locks_the_drawer_without_polling_until_it_closes()
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
     assert_eq!(drawer(cx), (false, false), "escape unlocks and closes it");
+
+    std::fs::write(work.join("later.org"), "").unwrap();
+    row_menu(cx, &work);
+    click(cx, "menu-Rename file");
+    cx.simulate_input("later");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    away(cx);
+    assert_eq!(drawer(cx), (true, false), "a refusal keeps it locked");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(drawer(cx), (false, false), "and escape lets it go");
 }
 
 #[test]

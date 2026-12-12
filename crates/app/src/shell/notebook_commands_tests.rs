@@ -2,11 +2,13 @@ use super::frame::{Frame, Shown};
 use super::notebook_page_tests::{dashboard, notebook, open_first_notebook, shows_notebook};
 use super::notebook_tree::NotebookTree;
 use super::registry::{recent, set_bin_for_test, set_recent_file_for_test};
+use super::report_tests::alerted;
 use super::tests::{app, real, under};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use runtime::{CanonicalPath, WatchEvent};
 use std::fs;
 use std::path::{Path, PathBuf};
+use ui_kit::Controls;
 
 pub(super) fn page_on_plan<'a>(
     app: &'a mut TestAppContext,
@@ -78,10 +80,6 @@ pub(super) fn blur(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-pub(super) fn error(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> Option<String> {
-    with_page(frame, cx, |p, _| p.error.clone())
-}
-
 pub(super) fn selected(frame: &Entity<Frame>, cx: &mut VisualTestContext) -> Option<String> {
     with_page(frame, cx, |p, cx| {
         p.list.read(cx).selected(cx).map(|s| s.to_string())
@@ -105,7 +103,7 @@ fn f2_renames_file_in_tree_view_and_title_in_list_view_independently() {
             .starts_with("#+title: Quarterly planning\n"),
         "renaming the file leaves #+title: intact"
     );
-    assert_eq!(error(&frame, cx), None);
+    assert_eq!(alerted(cx), None);
     let kept = cx.update(|_, cx| recent(cx).caret_of(&renamed));
     assert_eq!(kept, Some(7), "the recent notes follow, with the caret");
     assert_eq!(selected(&frame, cx), Some(runtime::encode_path(&renamed)));
@@ -126,12 +124,12 @@ fn f2_renames_file_in_tree_view_and_title_in_list_view_independently() {
             .unwrap()
             .starts_with("#+title: Q2 roadmap\n")
     );
-    assert_eq!(error(&frame, cx), None);
+    assert_eq!(alerted(cx), None);
 
     let standup_id = runtime::encode_path(&under(&work, "meetings/standup.org"));
-    with_page(&frame, cx, |p, cx| {
+    with_page_in(&frame, cx, |p, w, cx| {
         p.rename_file_only = false;
-        p.rename(&standup_id, "Daily standup", cx);
+        p.rename(&standup_id, "Daily standup", w, cx);
     });
     cx.run_until_parked();
     assert!(
@@ -144,27 +142,118 @@ fn f2_renames_file_in_tree_view_and_title_in_list_view_independently() {
     );
 }
 
+type Start = fn(&mut NotebookTree, &mut gpui::Window, &mut gpui::Context<NotebookTree>);
+type Naming = (
+    Start,
+    &'static str,
+    Option<&'static str>,
+    Result<&'static str, String>,
+);
+
+fn field_error(cx: &mut VisualTestContext) -> Option<String> {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let c = cx.global::<Controls>();
+        let error = c.texts.get("prompt-field-error");
+        let error = error.filter(|_| c.drawn.contains_key("prompt-field-error"));
+        error.map(|e| e.to_string())
+    })
+}
+
 #[test]
-fn a_name_that_will_not_do_says_why_and_a_folder_renamed_takes_its_notes_and_the_recent_notes() {
+fn the_app_refuses_names_that_will_not_do_or_are_taken_and_the_disk_s_refusal_reaches_the_field() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
-    let plan_id = runtime::encode_path(&under(&work, "meetings/plan.org"));
-    for (name, why) in [("a/b", "cannot hold"), ("standup", "there already")] {
-        with_page(&frame, cx, |p, cx| {
-            p.rename_file_only = true;
-            p.rename(&plan_id, name, cx);
-        });
+    let file: Start = |p, w, cx| {
+        let id = runtime::encode_path(&p.folder.join("meetings").join("plan.org"));
+        p.start_rename_file(&id, w, cx)
+    };
+    let upper: Start = |p, w, cx| {
+        let id = runtime::encode_path(&p.folder.join("meetings").join("PLAN.org"));
+        p.start_rename_file(&id, w, cx)
+    };
+    let title: Start = |p, w, cx| {
+        let id = runtime::encode_path(&p.folder.join("meetings").join("plan.org"));
+        p.start_rename_title(&id, w, cx)
+    };
+    let folder: Start = |p, w, cx| p.start_rename("folder:meetings", w, cx);
+    let note: Start = |p, w, cx| p.new_note(p.folder.join("meetings"), w, cx);
+    fs::write(work.join("notes.txt"), "").unwrap();
+    rescan(&frame, cx);
+    let taken = |name: &str| Err(format!("{name} is there already"));
+    let cases: [Naming; 11] = [
+        (file, "a:b", None, Err("A name cannot hold ':'.".into())),
+        (
+            file,
+            "nul",
+            None,
+            Err("Windows keeps the name \"nul\" for itself.".into()),
+        ),
+        (file, "Standup", None, taken("Standup.org")),
+        (folder, "notes.txt", None, taken("notes.txt")),
+        (note, "plan", None, taken("plan.org")),
+        (title, "  ", None, Err("A title cannot be empty.".into())),
+        (
+            file,
+            "later",
+            Some("meetings/later.org"),
+            taken("later.org"),
+        ),
+        (
+            note,
+            "fresh",
+            Some("meetings/fresh.org"),
+            taken("fresh.org"),
+        ),
+        (file, "PLAN", None, Ok("meetings/PLAN.org")),
+        (upper, "PLAN", None, Ok("meetings/PLAN.org")),
+        (folder, "Meetings", None, Ok("Meetings/PLAN.org")),
+    ];
+    for (how, typed, on_disk, want) in cases {
+        with_page_in(&frame, cx, how);
         cx.run_until_parked();
-        let said = error(&frame, cx);
-        assert!(said.is_some_and(|e| e.contains(why)), "{name}: {why}");
-        assert!(under(&work, "meetings/plan.org").exists(), "{name}");
+        cx.simulate_input(typed);
+        if let Some(there) = on_disk {
+            fs::write(under(&work, there), "").unwrap();
+        }
+        cx.simulate_keystrokes("enter");
+        let editing = with_page(&frame, cx, |p, cx| p.list.read(cx).editing().is_some());
+        assert_eq!(alerted(cx), None, "{typed}");
+        match want {
+            Err(why) => {
+                assert_eq!(field_error(cx), Some(why), "{typed}");
+                assert!(editing, "{typed}: the field stays");
+                cx.simulate_keystrokes("escape");
+                cx.run_until_parked();
+            }
+            Ok(landed) => {
+                assert!(!editing, "{typed}");
+                rescan(&frame, cx);
+                let there = under(&work, landed);
+                let names = fs::read_dir(there.parent().unwrap()).unwrap();
+                assert!(names.flatten().any(|e| e.path() == there), "{landed}");
+            }
+        }
     }
-    with_page(&frame, cx, |p, cx| p.rename("folder:meetings", "calls", cx));
+    let plan = runtime::encode_path(&under(&work, "Meetings/PLAN.org"));
+    with_page_in(&frame, cx, |p, w, cx| p.rename(&plan, "standup", w, cx));
+    let said = alerted(cx);
+    assert_eq!(
+        said.as_deref(),
+        Some("standup.org is there already"),
+        "no field"
+    );
+    with_page_in(&frame, cx, |p, w, cx| {
+        p.rename("folder:Meetings", "calls", w, cx)
+    });
     cx.run_until_parked();
-    let moved = under(&work, "calls/plan.org");
-    assert!(moved.exists() && !work.join("meetings").exists());
+    let moved = under(&work, "calls/PLAN.org");
+    assert!(moved.exists() && !work.join("Meetings").exists());
     assert_eq!(cx.update(|_, cx| recent(cx).caret_of(&moved)), Some(7));
+    let left = fs::read_dir(work.join("calls")).unwrap().count();
+    assert_eq!(left, 4, "nothing made by what was refused");
 }
 
 #[test]
@@ -197,14 +286,14 @@ fn an_open_note_can_be_renamed_moved_and_trashed_with_links_rewritten() {
     cx.update(|_, cx| crate::open_or_focus(open, cx));
     cx.run_until_parked();
     let standup_id = runtime::encode_path(&standup);
-    with_page(&frame, cx, |p, cx| {
+    with_page_in(&frame, cx, |p, w, cx| {
         p.rename_file_only = true;
-        p.rename(&standup_id, "Daily sync", cx);
+        p.rename(&standup_id, "Daily sync", w, cx);
     });
     cx.run_until_parked();
     let daily = under(&work, "meetings/Daily sync.org");
     assert!(daily.exists() && !under(&work, "meetings/standup.org").exists());
-    assert_eq!(error(&frame, cx), None);
+    assert_eq!(alerted(cx), None);
     assert!(
         fs::read_to_string(work.join("release.org"))
             .unwrap()

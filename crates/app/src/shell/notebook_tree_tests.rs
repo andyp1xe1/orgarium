@@ -44,13 +44,19 @@ fn new_folder_goes_in_the_selected_folder_types_its_name_in_place_and_goes_on_bl
     cx.run_until_parked();
     assert!(meetings.join("Q2").is_dir() && !meetings.join("Untitled folder").exists());
 
-    for leave in ["escape", "blur", "enter"] {
+    for leave in ["escape", "blur", "refused"] {
         with_page(&frame, cx, |p, cx| p.new_folder(meetings.clone(), cx));
         cx.run_until_parked();
         rescan(&frame, cx);
         match leave {
             "blur" => blur(cx),
-            "enter" => cx.simulate_keystrokes("backspace enter"),
+            "refused" => {
+                fs::create_dir(meetings.join("Q3")).unwrap();
+                cx.simulate_input("Q3");
+                cx.simulate_keystrokes("enter");
+                cx.run_until_parked();
+                cx.simulate_keystrokes("escape");
+            }
             key => cx.simulate_keystrokes(key),
         }
         cx.run_until_parked();

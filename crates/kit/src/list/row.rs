@@ -155,6 +155,9 @@ fn asker(state: &Entity<ListState>, id: &SharedString) -> Asker {
     Rc::new(move |ask, cx| {
         let id = id.clone();
         _ = weak.update(cx, |s, cx| {
+            if s.waiting(cx) && matches!(ask, Ask::Menu(_) | Ask::Remove) {
+                return;
+            }
             s.select(&id, cx);
             match ask {
                 Ask::ToggleFolder => s.toggle_empty_folder(&id, cx),

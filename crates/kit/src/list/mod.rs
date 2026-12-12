@@ -2,7 +2,7 @@ mod cut;
 mod drag;
 mod row;
 mod view;
-use crate::{Hint, Icon, PromptEvent, PromptField};
+use crate::{Check, Hint, Icon, PromptEvent, PromptField};
 pub use drag::Moves;
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Point,
@@ -320,22 +320,20 @@ impl ListState {
         id: SharedString,
         text: &str,
         hint: Hint,
+        check: Check,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let field = cx.new(|cx| PromptField::new(text, hint, window, cx));
+        let field = cx.new(|cx| PromptField::new(text, hint, check, window, cx));
         let named = id.clone();
         let _events = cx.subscribe_in(
             &field,
             window,
             move |l, _, e: &PromptEvent, w, cx| match e {
-                PromptEvent::Commit(to) => {
-                    l.stop_editing(w, cx);
-                    cx.emit(ListEvent::Renamed {
-                        id: named.clone(),
-                        to: to.clone(),
-                    });
-                }
+                PromptEvent::Commit(to) => cx.emit(ListEvent::Renamed {
+                    id: named.clone(),
+                    to: to.clone(),
+                }),
                 PromptEvent::Cancel => l.cancel_editing(w, cx),
             },
         );
@@ -343,7 +341,41 @@ impl ListState {
         cx.notify();
     }
 
-    pub fn stop_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn answer(
+        &mut self,
+        id: &str,
+        answer: Result<(), SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let field = self
+            .editing
+            .borrow()
+            .as_ref()
+            .filter(|e| e.id == id)
+            .map(|e| e.field.clone());
+        let Some(field) = field else {
+            return false;
+        };
+        match answer {
+            Ok(()) if field.focus_handle(cx).contains_focused(window, cx) => {
+                self.stop_editing(window, cx)
+            }
+            Ok(()) => {
+                self.editing.borrow_mut().take();
+                cx.notify();
+            }
+            Err(why) => field.update(cx, |f, cx| f.refuse(why, window, cx)),
+        }
+        true
+    }
+
+    pub fn waiting(&self, cx: &App) -> bool {
+        let editing = self.editing.borrow();
+        editing.as_ref().is_some_and(|e| e.field.read(cx).waiting())
+    }
+
+    fn stop_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.editing.borrow_mut().take().is_some() {
             self.focus(window, cx);
             cx.notify();

@@ -3,9 +3,12 @@ use crate::{Icon, InputEvent, InputState, Palette, Probed};
 use gpui::{
     AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Subscription,
-    Window, div, prelude::FluentBuilder, px,
+    Window, deferred, div, prelude::FluentBuilder, px,
 };
 use gpui_base::input::{Escape, Input};
+use std::rc::Rc;
+
+pub type Check = Rc<dyn Fn(&str) -> Result<(), SharedString>>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PromptEvent {
@@ -51,7 +54,9 @@ pub struct PromptField {
     input: Entity<InputState>,
     hint: Hint,
     error: Option<SharedString>,
+    check: Check,
     done: bool,
+    waiting: bool,
     _events: Subscription,
 }
 
@@ -64,7 +69,13 @@ impl Focusable for PromptField {
 }
 
 impl PromptField {
-    pub fn new(text: &str, hint: Hint, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        text: &str,
+        hint: Hint,
+        check: Check,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let what = hint.what.clone();
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(what));
         input.update(cx, |f, cx| {
@@ -82,12 +93,12 @@ impl PromptField {
                     }
                 }
                 InputEvent::PressEnter { .. } | InputEvent::Blur => {
-                    let value = input.read(cx).value().trim().to_owned();
-                    f.end(PromptEvent::Commit(value), cx);
+                    let give_up = matches!(e, InputEvent::Blur) && window.is_window_active();
+                    f.commit(input.read(cx).value().trim().to_owned(), give_up, cx);
                 }
-                InputEvent::Change if f.error.is_some() => {
-                    f.error = None;
-                    cx.notify();
+                InputEvent::Change => {
+                    let error = (f.check)(input.read(cx).value().trim()).err();
+                    f.show(error, cx);
                 }
                 _ => {}
             },
@@ -96,7 +107,9 @@ impl PromptField {
             input,
             hint,
             error: None,
+            check,
             done: false,
+            waiting: false,
             _events,
         }
     }
@@ -105,14 +118,37 @@ impl PromptField {
         &self.input
     }
 
-    pub fn error(&self) -> Option<&SharedString> {
-        self.error.as_ref()
+    fn show(&mut self, error: Option<SharedString>, cx: &mut Context<Self>) {
+        self.error = error;
+        cx.notify();
     }
 
-    pub fn set_error(&mut self, error: Option<SharedString>, cx: &mut Context<Self>) {
-        self.error = error;
-        self.done = false;
-        cx.notify();
+    fn commit(&mut self, value: String, give_up: bool, cx: &mut Context<Self>) {
+        if self.done {
+            return;
+        }
+        match (self.check)(&value) {
+            Ok(()) => {
+                self.waiting = true;
+                self.input.update(cx, |i, cx| i.set_readonly(true, cx));
+                self.end(PromptEvent::Commit(value), cx)
+            }
+            Err(_) if give_up => self.cancel(cx),
+            Err(e) => self.show(Some(e), cx),
+        }
+    }
+
+    pub fn waiting(&self) -> bool {
+        self.waiting
+    }
+
+    pub fn refuse(&mut self, error: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        (self.done, self.waiting) = (false, false);
+        self.input.update(cx, |i, cx| {
+            i.set_readonly(false, cx);
+            i.focus(window, cx);
+        });
+        self.show(Some(error), cx);
     }
 
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
@@ -169,7 +205,7 @@ impl RenderOnce for PromptView {
             .on_action(move |_: &Escape, _, cx| _ = weak.update(cx, |f, cx| f.cancel(cx)))
             .child(div().flex_1().min_w_0().child(Input::new(&input)))
             .child(keys(&hint, empty, p))
-            .children(error.map(|e| error_line(e, p)))
+            .children(error.map(|e| deferred(error_line(e, p)).with_priority(1)))
             .probe("prompt-field")
     }
 }
@@ -214,13 +250,17 @@ fn error_line(error: SharedString, p: &Palette) -> impl IntoElement {
         .absolute()
         .top_full()
         .left(px(-1.))
+        .right(px(-1.))
         .mt(px(2.))
         .px(px(PAD))
+        .py(px(3.))
         .rounded(px(4.))
+        .border_1()
+        .border_color(p.ring)
         .bg(p.paper)
         .text_size(px(11.))
         .text_color(p.warn)
-        .whitespace_nowrap()
+        .whitespace_normal()
         .child(error.clone())
         .texted("prompt-field-error", error)
 }

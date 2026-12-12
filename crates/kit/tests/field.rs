@@ -4,9 +4,10 @@ use gpui::{
     AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
     Render, Styled, TestAppContext, VisualTestContext, Window, div, px, size,
 };
+use std::rc::Rc;
 use support::{drawn, palette};
 use ui_kit::{
-    Controls, Hint, InputEvent, InputState, PromptEvent, PromptField, field, prompt_field,
+    Check, Controls, Hint, InputEvent, InputState, PromptEvent, PromptField, field, prompt_field,
 };
 
 struct Harness {
@@ -72,10 +73,11 @@ fn ask<'a>(
     cx: &'a mut TestAppContext,
     text: &str,
     hint: Hint,
+    check: Check,
 ) -> (Entity<Asking>, &'a mut VisualTestContext) {
     init(cx);
     let (h, cx) = cx.add_window_view(|window, cx| {
-        let field = cx.new(|cx| PromptField::new(text, hint, window, cx));
+        let field = cx.new(|cx| PromptField::new(text, hint, check, window, cx));
         cx.subscribe(&field, |h: &mut Asking, _, e: &PromptEvent, _| {
             h.events.push(e.clone())
         })
@@ -172,7 +174,7 @@ fn a_prompt_commits_trimmed_on_enter_cancels_on_escape_does_as_asked_on_blur_and
     for (what, start, cancels, act, want) in cases {
         let hint = Hint::new("Name", "rename", "keep");
         let hint = if cancels { hint.cancel_on_blur() } else { hint };
-        let (h, cx) = ask(cx, start, hint);
+        let (h, cx) = ask(cx, start, hint, Rc::new(|_| Ok(())));
         let keys = |h: &Entity<Asking>, cx: &mut VisualTestContext| {
             h.update_in(cx, |h, window, cx| {
                 h.field.focus_handle(cx).is_focused(window)
@@ -189,29 +191,106 @@ fn a_prompt_commits_trimmed_on_enter_cancels_on_escape_does_as_asked_on_blur_and
 }
 
 #[gpui::test]
-fn a_prompt_shows_its_keys_and_an_error_until_typing_and_commits_again(cx: &mut TestAppContext) {
-    let (h, cx) = ask(cx, "", Hint::new("Note title", "create", "discard"));
-    assert_eq!(
-        text(cx, "prompt-field-keys").as_deref(),
-        Some("Enter create, Escape discard")
+fn a_committed_prompt_waits_unedited_and_a_refusal_shows_why_and_lets_it_go_on(
+    cx: &mut TestAppContext,
+) {
+    let (h, cx) = ask(
+        cx,
+        "",
+        Hint::new("Name", "rename", "keep"),
+        Rc::new(|_| Ok(())),
     );
-    assert_eq!(text(cx, "prompt-field-error"), None);
-    cx.simulate_input("Oat");
-    cx.simulate_keystrokes("enter");
-    let taken = "a note with that name exists";
-    h.update(cx, |h, cx| {
+    let value = |h: &Entity<Asking>, cx: &mut VisualTestContext| {
+        h.read_with(cx, |h, cx| {
+            h.field.read(cx).input().read(cx).value().to_string()
+        })
+    };
+    let new = |what: &str| PromptEvent::Commit(what.into());
+    cx.simulate_keystrokes("O a t s enter x escape");
+    cx.run_until_parked();
+    assert_eq!(value(&h, cx), "Oats", "waiting, it keeps its text");
+    assert_eq!(h.read_with(cx, |h, _| h.events.clone()), [new("Oats")]);
+    let taken = "Oats is there already";
+    h.update_in(cx, |h, window, cx| {
         h.field
-            .update(cx, |f, cx| f.set_error(Some(taken.into()), cx))
+            .update(cx, |f, cx| f.refuse(taken.into(), window, cx))
     });
     assert_eq!(text(cx, "prompt-field-error").as_deref(), Some(taken));
-    cx.simulate_keystrokes("s enter");
-    assert_eq!(text(cx, "prompt-field-error"), None, "typing clears it");
+    assert_eq!(value(&h, cx), "Oats", "and after a refusal");
+    cx.simulate_keystrokes("backspace enter escape");
+    cx.run_until_parked();
     let events = h.read_with(cx, |h, _| h.events.clone());
     assert_eq!(
         events,
-        [
-            PromptEvent::Commit("Oat".into()),
-            PromptEvent::Commit("Oats".into())
-        ]
+        [new("Oats"), new("Oat")],
+        "editable again, then waiting"
     );
+    blur(&h, cx);
+    h.update_in(cx, |h, window, cx| {
+        h.field
+            .update(cx, |f, cx| f.refuse(taken.into(), window, cx))
+    });
+    let back = h.update_in(cx, |h, window, cx| {
+        h.field.focus_handle(cx).is_focused(window)
+    });
+    assert!(back, "a refusal takes the keys back");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    let last = h.read_with(cx, |h, _| h.events.last().cloned());
+    assert_eq!(last, Some(PromptEvent::Cancel), "Escape after a refusal");
+}
+
+#[gpui::test]
+fn a_check_says_what_is_wrong_as_you_type_and_enter_commits_only_what_passes(
+    cx: &mut TestAppContext,
+) {
+    let new = |what: &str| PromptEvent::Commit(what.into());
+    let check: Check = Rc::new(|t| match t {
+        "" => Err("A name cannot be empty.".into()),
+        "Oat" => Err("Oat is there already".into()),
+        _ => Ok(()),
+    });
+    let taken = Some("Oat is there already");
+    let empty = Some("A name cannot be empty.");
+    let cases: [(&str, &str, Option<&str>, &[PromptEvent]); 5] = [
+        ("nothing wrong yet", "", None, &[]),
+        ("failing as typed", "O a t", taken, &[]),
+        ("Enter blocked", "O a t enter", taken, &[]),
+        ("Enter on a field never typed in", "enter", empty, &[]),
+        (
+            "fixed and Enter",
+            "O a t enter s enter",
+            None,
+            &[new("Oats")],
+        ),
+    ];
+    for (what, keys, error, want) in cases {
+        let hint = Hint::new("Name", "rename", "keep");
+        let (h, cx) = ask(cx, "", hint, check.clone());
+        if !keys.is_empty() {
+            cx.simulate_keystrokes(keys);
+        }
+        cx.run_until_parked();
+        assert_eq!(text(cx, "prompt-field-error").as_deref(), error, "{what}");
+        assert_eq!(h.read_with(cx, |h, _| h.events.clone()), want, "{what}");
+    }
+    type Act = fn(&Entity<Asking>, &mut VisualTestContext);
+    let away: Act = |_, cx| cx.deactivate_window();
+    let leaves: [(&str, Act, Option<&str>, &[PromptEvent]); 2] = [
+        (
+            "a blur keeps the old name",
+            blur,
+            None,
+            &[PromptEvent::Cancel],
+        ),
+        ("leaving the window keeps the field", away, taken, &[]),
+    ];
+    for (what, leave, error, want) in leaves {
+        let hint = Hint::new("Name", "rename", "keep");
+        let (h, cx) = ask(cx, "Oat", hint, check.clone());
+        leave(&h, cx);
+        cx.run_until_parked();
+        assert_eq!(text(cx, "prompt-field-error").as_deref(), error, "{what}");
+        assert_eq!(h.read_with(cx, |h, _| h.events.clone()), want, "{what}");
+    }
 }

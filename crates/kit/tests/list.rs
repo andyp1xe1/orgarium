@@ -279,7 +279,9 @@ fn a_cut_row_is_greyed_a_cut_folder_closes_and_escape_asks_to_let_it_go(cx: &mut
 }
 
 #[gpui::test]
-fn a_name_typed_in_place_is_given_on_enter_and_dropped_on_escape(cx: &mut TestAppContext) {
+fn a_name_typed_in_place_is_given_on_enter_kept_until_answered_and_dropped_on_escape(
+    cx: &mut TestAppContext,
+) {
     let (h, cx) = open(cx, vec![leaf("a"), leaf("b")]);
     let edit = |h: &Entity<Harness>, cx: &mut VisualTestContext| {
         h.update_in(cx, |h, window, cx| {
@@ -288,6 +290,7 @@ fn a_name_typed_in_place_is_given_on_enter_and_dropped_on_escape(cx: &mut TestAp
                     "a".into(),
                     "Old",
                     ui_kit::Hint::new("Name", "rename", "keep"),
+                    std::rc::Rc::new(|_| Ok(())),
                     window,
                     cx,
                 )
@@ -311,7 +314,37 @@ fn a_name_typed_in_place_is_given_on_enter_and_dropped_on_escape(cx: &mut TestAp
             to: "New".into()
         }]
     );
-    assert_eq!(h.read_with(cx, |h, cx| h.list.read(cx).editing()), None);
+    let editing = |h: &Entity<Harness>, cx: &mut VisualTestContext| {
+        h.read_with(cx, |h, cx| h.list.read(cx).editing())
+    };
+    assert_eq!(editing(&h, cx).as_deref(), Some("a"), "until answered");
+    let waiting = |h: &Entity<Harness>, cx: &mut VisualTestContext| {
+        h.read_with(cx, |h, cx| h.list.read(cx).waiting(cx))
+    };
+    assert!(waiting(&h, cx));
+    for button in ["row-b", "row-b-menu", "row-b-remove"] {
+        let at = cx.update(|_, cx| Controls::get(cx, button)).unwrap();
+        let key = match button {
+            "row-b" => gpui::MouseButton::Right,
+            _ => gpui::MouseButton::Left,
+        };
+        click_at(cx, at.center(), key);
+        assert_eq!(events(&h, cx), [], "{button}: nothing while it waits");
+    }
+    let answer = |h: &Entity<Harness>, id: &str, to, cx: &mut VisualTestContext| {
+        h.update_in(cx, |h, window, cx| {
+            h.list.update(cx, |l, cx| l.answer(id, to, window, cx))
+        })
+    };
+    assert!(!answer(&h, "b", Ok(()), cx), "only the one named");
+    assert!(answer(&h, "a", Err("New is there already".into()), cx));
+    assert_eq!(editing(&h, cx).as_deref(), Some("a"), "a refusal keeps it");
+    assert!(!waiting(&h, cx), "and it waits no more");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(events(&h, cx).len(), 1, "named again");
+    assert!(answer(&h, "a", Ok(()), cx));
+    assert_eq!(editing(&h, cx), None);
     edit(&h, cx);
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
@@ -373,6 +406,7 @@ fn a_row_selected_to_name_it_is_marked_in_the_first_frame_that_draws_its_field(
                 "b".into(),
                 "",
                 ui_kit::Hint::new("Name", "rename", "keep"),
+                std::rc::Rc::new(|_| Ok(())),
                 window,
                 cx,
             );
