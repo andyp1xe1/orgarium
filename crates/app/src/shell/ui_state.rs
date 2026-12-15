@@ -1,5 +1,6 @@
 use super::notebook_tree::Key;
-use gpui::{App, Global};
+use super::settings::{ConfigChanged, Settings};
+use gpui::{App, Entity, Global};
 use runtime::Config;
 use runtime::spine::Key as Tab;
 use std::collections::{BTreeMap, BTreeSet};
@@ -182,7 +183,14 @@ pub(super) fn load_for_test(file: PathBuf, config: Option<&Config>, cx: &mut App
     load_from(Some(file), config, cx);
 }
 
-pub(super) fn prune(config: &Config, cx: &mut App) {
+pub(super) fn subscribe(settings: &Entity<Settings>, cx: &mut App) {
+    cx.subscribe(settings, |_, change: &ConfigChanged, cx| {
+        prune(&change.now, cx);
+    })
+    .detach();
+}
+
+fn prune(config: &Config, cx: &mut App) {
     let notebooks = config.listed_notebooks.iter().cloned().map(Tab::Notebook);
     let views = config.listed_views.iter().cloned().map(Tab::View);
     let active = config.tabs.iter().map(|t| match t {

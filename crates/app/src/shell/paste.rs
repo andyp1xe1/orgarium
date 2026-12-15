@@ -2,6 +2,7 @@ use super::files::{self, Failed, Spot};
 use super::notebook_commands::Row;
 use super::notebook_tree::NotebookTree;
 use super::registry::acquire_notebook;
+use super::settings::{ConfigChanged, Settings};
 use gpui::{
     App, AsyncWindowContext, Context, Entity, Global, PromptLevel, Task, WeakEntity, Window,
 };
@@ -76,11 +77,14 @@ fn still_held(put: Put, cx: &App) -> Option<Put> {
     }
 }
 
-pub(super) fn on_config_changed(change: &super::settings::ConfigChanged, cx: &mut App) {
-    let gone = held(cx).is_some_and(|c| change.root_removed(c.notebook.read(cx).root()));
-    if gone {
-        let_go(cx);
-    }
+pub(super) fn subscribe(settings: &Entity<Settings>, cx: &mut App) {
+    cx.subscribe(settings, |_, change: &ConfigChanged, cx| {
+        let gone = held(cx).is_some_and(|c| change.root_removed(c.notebook.read(cx).root()));
+        if gone {
+            let_go(cx);
+        }
+    })
+    .detach();
 }
 
 pub(super) fn follow(change: PathChange, cx: &mut App) {

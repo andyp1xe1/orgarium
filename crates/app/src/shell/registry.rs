@@ -55,20 +55,8 @@ pub(super) fn init_runtime(cx: &mut App, use_os_watcher: bool, config: Option<ru
         cx.on_app_quit(save_on_exit).detach();
     }
     if let Some(settings) = super::settings::Settings::init(config, cx) {
-        cx.subscribe(
-            &settings,
-            |_, change: &super::settings::ConfigChanged, cx| {
-                super::ui_state::prune(&change.now, cx);
-            },
-        )
-        .detach();
-        cx.subscribe(
-            &settings,
-            |_, change: &super::settings::ConfigChanged, cx| {
-                super::paste::on_config_changed(change, cx);
-            },
-        )
-        .detach();
+        super::ui_state::subscribe(&settings, cx);
+        super::paste::subscribe(&settings, cx);
     }
 }
 
