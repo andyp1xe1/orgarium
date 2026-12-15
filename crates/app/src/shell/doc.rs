@@ -1,9 +1,10 @@
 use super::history::Visit;
 use super::registry::{
-    Ask, acquire_notebook, caret_of, config, is_open_elsewhere, left, opened, roots, save_or_ask,
+    Ask, acquire_notebook, caret_of, is_open_elsewhere, left, opened, save_or_ask,
     store as global_store,
 };
 use super::reload::remap_caret;
+use super::settings::{config, roots};
 use super::{Arrival, Miss, Shell};
 use gpui::{App, AppContext, Context, Entity, Task, Window};
 use note_page::{NoteRef, PageEvent, TextPage};

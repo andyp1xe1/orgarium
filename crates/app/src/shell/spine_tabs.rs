@@ -1,4 +1,4 @@
-use super::registry::config;
+use super::settings::config;
 use super::shown;
 use gpui::App;
 use note_page::theme::{self, Theme};

@@ -88,7 +88,7 @@ pub(super) fn drawn(cx: &mut VisualTestContext, name: &str) -> bool {
 pub(super) fn open_first_notebook(cx: &mut VisualTestContext) {
     let frame = frame(cx);
     cx.update(|window, cx| {
-        let root = super::registry::roots(cx)[0].clone();
+        let root = super::settings::roots(cx)[0].clone();
         frame.update(cx, |f, cx| f.show_notebook_page(root, window, cx))
     });
     cx.run_until_parked();
@@ -304,7 +304,7 @@ fn a_folder_added_from_the_spine_is_listed_in_the_config_and_its_page_shows() {
     let mut app = app();
     app.update(|cx| {
         crate::init(cx);
-        super::registry::set_config_file_for_test(config.clone(), cx);
+        super::settings::set_config_file_for_test(config.clone(), cx);
     });
     let (frame, cx) = app.add_window_view(Frame::dashboard);
     cx.run_until_parked();

@@ -1,5 +1,6 @@
 use super::frame::{Frame, Shown};
-use super::registry::{live_notebook, set_config_file_for_test};
+use super::registry::live_notebook;
+use super::settings::{config, roots, set_config_file_for_test};
 use super::tests::{app, close_windows, folder, real, set_config, under};
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext, WindowHandle, px, size};
 use notebook::Scope;
@@ -24,10 +25,10 @@ fn apply(roots: &[&Path], cx: &mut VisualTestContext) {
 
 fn loaded_note(path: &Path, cx: &gpui::App) -> super::doc::LoadedNote {
     let canon = runtime::CanonicalPath::resolve(path).unwrap();
-    let roots = super::registry::roots(cx);
+    let roots = roots(cx);
     super::doc::LoadedNote {
         scope: Scope::for_note(canon.as_path(), &roots),
-        config: super::registry::config(cx),
+        config: config(cx),
         base: runtime::read_note(&canon).unwrap(),
         modified: runtime::modified(canon.as_path()),
         path: canon,

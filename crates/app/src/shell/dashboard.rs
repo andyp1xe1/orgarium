@@ -1,4 +1,5 @@
-use super::registry::{indexed_note, names, recent, roots};
+use super::registry::{indexed_note, recent};
+use super::settings::{names, roots};
 use super::shown;
 use crate::banner::Banner;
 use gpui::{

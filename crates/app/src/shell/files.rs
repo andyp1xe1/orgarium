@@ -2,9 +2,9 @@ use super::frame::{Frame, Shown};
 use super::history::{Listing, Screen};
 use super::move_links::snapshot_for_rewrite;
 use super::registry::{
-    acquire_notebook, bin, changed, frames, live_notebooks, live_shell_at, notebooks_holding,
-    roots, store,
+    acquire_notebook, bin, changed, frames, live_notebooks, live_shell_at, notebooks_holding, store,
 };
+use super::settings::roots;
 use gpui::{App, AsyncApp, Context, Entity, Task, Window};
 use notebook::{Complete, PathChange, Scope};
 use runtime::spine::Key;

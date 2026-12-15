@@ -51,7 +51,7 @@ pub(super) fn open(
     app.update(crate::init);
     let canon = runtime::CanonicalPath::resolve(&path).unwrap();
     app.update(|cx| {
-        let mut listed = super::registry::roots(cx);
+        let mut listed = super::settings::roots(cx);
         if let notebook::Scope::Loose(_) = notebook::Scope::for_note(canon.as_path(), &listed) {
             listed.push(canon.as_path().parent().unwrap().to_path_buf());
             set_config(
@@ -63,10 +63,10 @@ pub(super) fn open(
             );
         }
     });
-    let listed = app.update(|cx| super::registry::roots(cx));
+    let listed = app.update(|cx| super::settings::roots(cx));
     let (frame, cx) = app.add_window_view(move |window, cx| {
         let scope = notebook::Scope::for_note(canon.as_path(), &listed);
-        let config = super::registry::config(cx);
+        let config = super::settings::config(cx);
         let base = runtime::read_note(&canon).unwrap();
         let modified = std::fs::metadata(canon.as_path())
             .and_then(|m| m.modified())
