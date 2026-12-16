@@ -8,6 +8,7 @@ use gpui::{
 use notebook::{Complete, PathChange, Scope};
 use runtime::{Kind, Lands, Links, Move, MovePath, Moving, Notebook};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 /// A note or folder held to be put somewhere, by a cut, a copy, or a drag.
 #[derive(Clone, Debug)]
@@ -15,6 +16,7 @@ pub(super) struct Clip {
     row: Row,
     notebook: Entity<Notebook>,
     how: How,
+    token: Rc<()>,
 }
 
 impl Clip {
@@ -33,7 +35,12 @@ impl Clip {
             to,
             dir,
             how: self.how,
+            token: self.token,
         }
+    }
+
+    fn is(&self, put: &Put) -> bool {
+        Rc::ptr_eq(&self.token, &put.token)
     }
 }
 
@@ -48,6 +55,25 @@ fn held(cx: &App) -> Option<Clip> {
 
 pub(super) fn let_go(cx: &mut App) {
     cx.set_global(Held(None));
+}
+
+fn let_go_of(put: &Put, cx: &mut App) {
+    if put.how == How::Cut && held(cx).is_some_and(|c| c.is(put)) {
+        let_go(cx);
+    }
+}
+
+fn still_held(put: Put, cx: &App) -> Option<Put> {
+    match put.how {
+        How::Drag => Some(put),
+        How::Cut | How::Copy => {
+            let clip = held(cx).filter(|c| c.is(&put))?;
+            Some(Put {
+                row: clip.row,
+                ..put
+            })
+        }
+    }
 }
 
 pub(super) fn on_config_changed(change: &super::settings::ConfigChanged, cx: &mut App) {
@@ -87,6 +113,7 @@ pub(super) struct Put {
     pub to: Entity<Notebook>,
     pub dir: PathBuf,
     pub how: How,
+    token: Rc<()>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -99,7 +126,13 @@ enum Choice {
 impl NotebookTree {
     pub(super) fn clip(&self, id: &str, how: How) -> Option<Clip> {
         let notebook = self.notebook().clone();
-        self.row(id).map(|row| Clip { row, notebook, how })
+        let token = Rc::new(());
+        self.row(id).map(|row| Clip {
+            row,
+            notebook,
+            how,
+            token,
+        })
     }
 
     pub(super) fn hold(&mut self, id: &str, how: How, cx: &mut Context<Self>) {
@@ -143,7 +176,11 @@ impl NotebookTree {
         self.pending_put = Some(cx.spawn_in(window, async move |this, cx| {
             let both = both.await;
             _ = this.update_in(cx, |p, window, cx| match both {
-                Some((from, to)) => p.put_into(put, &from, &to, window, cx),
+                Some((from, to)) => {
+                    if let Some(put) = still_held(put, cx) {
+                        p.put_into(put, &from, &to, window, cx)
+                    }
+                }
                 None => p.fail("The notebook could not be read.".into(), cx),
             });
         }));
@@ -182,8 +219,8 @@ impl NotebookTree {
                 breaks,
                 lands,
             } => self.cross(put, target, lands, breaks, window, cx),
-            Move::NoOp if put.how == How::Cut => let_go(cx),
-            Move::NoOp | Move::Impossible => {}
+            Move::NoOp => let_go_of(&put, cx),
+            Move::Impossible => {}
         }
     }
 
@@ -292,9 +329,7 @@ impl NotebookTree {
     ) {
         match done {
             Ok(to) => {
-                if put.how == How::Cut {
-                    let_go(cx);
-                }
+                let_go_of(&put, cx);
                 if self.shows(&put) {
                     self.reveal = Some(self.id(&put.row.at(to)));
                     self.edit_revealed = choice == Some(Choice::Rename);
@@ -303,9 +338,7 @@ impl NotebookTree {
             }
             Err(Failed::Taken { at, .. }) => self.clash(put, links, at, true, window, cx),
             Err(Failed::Gone(_)) => {
-                if put.how == How::Cut {
-                    let_go(cx);
-                }
+                let_go_of(&put, cx);
                 self.fail(
                     format!("{} is no longer there to paste.", name(put.row.path())),
                     cx,

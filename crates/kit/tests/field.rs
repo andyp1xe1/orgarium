@@ -338,7 +338,8 @@ fn a_recheck_clears_a_message_that_no_longer_holds_and_leaves_alone_a_field_unto
     reading.set(false);
     let gone = "Oat could not be made";
     h.update_in(cx, |h, window, cx| {
-        h.field.update(cx, |f, cx| f.refuse(gone.into(), window, cx))
+        h.field
+            .update(cx, |f, cx| f.refuse(gone.into(), window, cx))
     });
     recheck(&h, cx);
     let says = text(cx, "prompt-field-error");

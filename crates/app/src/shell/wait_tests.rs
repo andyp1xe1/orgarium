@@ -86,7 +86,11 @@ fn an_id_link_leaves_a_notebook_still_read_when_its_note_moves_to_another_meanwh
     let now = shell.read_with(cx, |s, _| s.notebook.clone());
     assert_ne!(before, now, "the note is in another notebook");
     assert_eq!(alerted(cx), None);
-    assert_eq!(path(&shell, cx), late, "found there, the old one still read");
+    assert_eq!(
+        path(&shell, cx),
+        late,
+        "found there, the old one still read"
+    );
     drop(pause);
 }
 

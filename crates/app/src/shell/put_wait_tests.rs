@@ -1,11 +1,13 @@
 use super::files::{Spot, move_path, rename_file, rewrite_links};
 use super::notebook_commands_tests::{page_on_plan, with_page};
 use super::notebook_tree_tests::tree;
-use super::paste_tests::{CUT, keys_on, row_id};
+use super::paste_tests::{CUT, Frame, held_on, keys_on, row_id};
 use super::report_tests::alerted;
 use super::tests::{app, real};
+use gpui::VisualTestContext;
 use runtime::test_support::IoPause;
 use std::fs;
+use std::path::Path;
 
 #[test]
 fn a_paste_waits_for_a_notebook_still_read_and_a_second_paste_takes_the_first_one_s_place() {
@@ -13,19 +15,7 @@ fn a_paste_waits_for_a_notebook_still_read_and_a_second_paste_takes_the_first_on
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
     tree(&frame, cx);
-    let late = work.join("late.org");
-    fs::write(&late, "").unwrap();
-    let pause = IoPause::before();
-    let notebook = with_page(&frame, cx, |p, _| p.notebook().clone());
-    let arrivals = runtime::Arrivals {
-        files: vec![late],
-        ..Default::default()
-    };
-    notebook.update(cx, |nb, cx| nb.record_arrived(&arrivals, cx));
-    cx.run_until_parked();
-    assert!(pause.try_take_started(), "the note found is read");
-    pause.disarm();
-
+    let pause = read_paused(&frame, &work, cx);
     keys_on(&frame, Some(&row_id(&work, "release.org")), CUT, cx);
     let into = |dir: &str| work.join(dir).join("release.org");
     let can = with_page(&frame, cx, |p, cx| p.can_paste(&work.join("hiring"), cx));
@@ -38,6 +28,52 @@ fn a_paste_waits_for_a_notebook_still_read_and_a_second_paste_takes_the_first_on
     assert_eq!(alerted(cx), None);
     assert!(into("meetings").exists(), "the second paste");
     assert!(!into("hiring").exists(), "the first is let go");
+}
+
+fn read_paused(frame: &Frame, work: &Path, cx: &mut VisualTestContext) -> IoPause {
+    let late = work.join("late.org");
+    fs::write(&late, "").unwrap();
+    let pause = IoPause::before();
+    let notebook = with_page(frame, cx, |p, _| p.notebook().clone());
+    let arrivals = runtime::Arrivals {
+        files: vec![late],
+        ..Default::default()
+    };
+    notebook.update(cx, |nb, cx| nb.record_arrived(&arrivals, cx));
+    cx.run_until_parked();
+    assert!(pause.try_take_started(), "the note found is read");
+    pause.disarm();
+    pause
+}
+
+#[test]
+fn a_paste_waiting_goes_ahead_only_while_its_cut_is_still_held() {
+    for escape in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app();
+        let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+        tree(&frame, cx);
+        let pause = read_paused(&frame, &work, cx);
+        let (release, plan) = (
+            row_id(&work, "release.org"),
+            row_id(&work, "meetings/plan.org"),
+        );
+        keys_on(&frame, Some(&release), CUT, cx);
+        keys_on(&frame, Some("folder:hiring"), "secondary-v", cx);
+        match escape {
+            true => keys_on(&frame, Some(&release), "escape", cx),
+            false => keys_on(&frame, Some(&plan), CUT, cx),
+        }
+        pause.release();
+        cx.run_until_parked();
+        assert!(work.join("release.org").exists(), "{escape}: it stays");
+        assert!(!work.join("hiring/release.org").exists(), "{escape}");
+        assert_eq!(
+            held_on(&frame, &plan, cx),
+            !escape,
+            "{escape}: the new cut stays"
+        );
+    }
 }
 
 #[test]
