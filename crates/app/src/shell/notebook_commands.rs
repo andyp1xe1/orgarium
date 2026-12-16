@@ -304,7 +304,8 @@ impl NotebookTree {
     }
 
     fn made(&self, dir: &Path, cx: &App) -> bool {
-        *dir == self.root || self.here(cx).folders().iter().any(|f| f == dir)
+        let index = self.notebook().read(cx).snapshot().complete();
+        *dir == self.root || index.is_some_and(|i| i.folders().iter().any(|f| f == dir))
     }
 
     /// Where what is put at a row goes: the folder it is or is in, where the tree shows

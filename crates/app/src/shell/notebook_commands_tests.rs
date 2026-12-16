@@ -434,8 +434,7 @@ fn copy_link_links_by_id_when_a_note_has_one_and_else_by_its_file() {
         path: release.clone(),
         modified: None,
     };
-    let unread = notebook::Index::from_notes(work.clone(), Vec::new(), false)
-        .with_unread(true, vec![walked]);
+    let unread = unread_only(&work, walked);
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
     notebook.update(cx, |_, cx| cx.emit(std::sync::Arc::new(unread)));
     assert_eq!(
@@ -449,8 +448,7 @@ fn copy_link_links_by_id_when_a_note_has_one_and_else_by_its_file() {
         path: gone.clone(),
         modified: None,
     };
-    let unread = notebook::Index::from_notes(work.clone(), Vec::new(), false)
-        .with_unread(true, vec![walked]);
+    let unread = unread_only(&work, walked);
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
     notebook.update(cx, |_, cx| cx.emit(std::sync::Arc::new(unread)));
     let copied = copy(&gone, cx).unwrap_or_default();
@@ -470,8 +468,7 @@ fn a_rename_waiting_for_its_note_to_be_read_gives_way_to_a_name_typed_meanwhile(
         path: plan.clone(),
         modified: None,
     };
-    let unread = notebook::Index::from_notes(work.clone(), Vec::new(), false)
-        .with_unread(true, vec![walked]);
+    let unread = unread_only(&work, walked);
     let notebook = with_page(&frame, cx, |p, _| p.notebook().clone());
     notebook.update(cx, |_, cx| cx.emit(std::sync::Arc::new(unread)));
     let id = runtime::encode_path(&plan);
@@ -485,4 +482,9 @@ fn a_rename_waiting_for_its_note_to_be_read_gives_way_to_a_name_typed_meanwhile(
         editing.as_ref().is_some_and(|e| e.as_ref() != id),
         "{editing:?}"
     );
+}
+
+fn unread_only(root: &Path, walked: notebook::Listed) -> notebook::Index {
+    let progress = notebook::Progress::CatchingUp;
+    notebook::Index::partial(root.into(), progress, vec![], vec![walked], vec![])
 }

@@ -2,10 +2,9 @@ use super::notebook_tree::NotebookTree;
 use super::paste::{Clip, How};
 use super::registry::acquire_notebook;
 use gpui::{App, Context, EntityId, Global, WeakEntity, Window};
-use notebook::{Index, Scope};
-use runtime::Move;
+use notebook::Scope;
+use runtime::MovePath;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use ui_kit::Moves;
 
 /// What a drag holds, and the list and tree it came from, until it lands or the next
@@ -53,10 +52,8 @@ impl NotebookTree {
         }
         dragged(cx).is_some_and(|(from, clip)| {
             let own_list = !self.view.tree && from == self.list.entity_id();
-            let answer = clip
-                .to(self.notebook().clone(), dir.to_path_buf())
-                .answer(cx);
-            !own_list && !matches!(answer, Move::NoOp | Move::Impossible)
+            let lands = runtime::check_move_path(clip.path(), dir);
+            !own_list && matches!(lands, MovePath::To(_))
         })
     }
 
@@ -77,10 +74,6 @@ impl NotebookTree {
         if let Some((_, clip)) = take_dragged(cx) {
             self.put(clip.to(self.notebook().clone(), dir), window, cx);
         }
-    }
-
-    pub(super) fn here(&self, cx: &App) -> Arc<Index> {
-        self.notebook().read(cx).snapshot()
     }
 
     pub(super) fn moves(&self, cx: &mut Context<Self>) -> Moves {

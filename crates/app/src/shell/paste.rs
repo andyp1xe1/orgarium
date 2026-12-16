@@ -5,7 +5,7 @@ use super::registry::acquire_notebook;
 use gpui::{
     App, AsyncWindowContext, Context, Entity, Global, PromptLevel, Task, WeakEntity, Window,
 };
-use notebook::{PathChange, Scope};
+use notebook::{Complete, PathChange, Scope};
 use runtime::{Kind, Lands, Links, Move, MovePath, Moving, Notebook};
 use std::path::{Path, PathBuf};
 
@@ -18,6 +18,10 @@ pub(super) struct Clip {
 }
 
 impl Clip {
+    pub(super) fn path(&self) -> &Path {
+        self.row.path()
+    }
+
     fn came_from(&self, tree: &NotebookTree, cx: &App) -> bool {
         self.notebook.read(cx).root() == tree.root
     }
@@ -85,22 +89,6 @@ pub(super) struct Put {
     pub how: How,
 }
 
-impl Put {
-    pub(super) fn answer(&self, cx: &App) -> Move {
-        let (from_index, to_index) = (
-            self.notebook.read(cx).snapshot(),
-            self.to.read(cx).snapshot(),
-        );
-        runtime::check_move(Moving {
-            from: self.row.path(),
-            dir: &self.dir,
-            kind: self.how.kind(),
-            from_index: &from_index,
-            to_index: &to_index,
-        })
-    }
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum Choice {
     KeepBoth,
@@ -151,10 +139,32 @@ impl NotebookTree {
     }
 
     pub(super) fn put(&mut self, put: Put, window: &mut Window, cx: &mut Context<Self>) {
-        if put.notebook != put.to && !put.notebook.read(cx).snapshot().is_ready() {
-            return self.put_when_read(put, window, cx);
-        }
-        match put.answer(cx) {
+        let both = Notebook::complete_both(&put.notebook, &put.to, cx);
+        self.pending_put = Some(cx.spawn_in(window, async move |this, cx| {
+            let both = both.await;
+            _ = this.update_in(cx, |p, window, cx| match both {
+                Some((from, to)) => p.put_into(put, &from, &to, window, cx),
+                None => p.fail("The notebook could not be read.".into(), cx),
+            });
+        }));
+    }
+
+    fn put_into(
+        &mut self,
+        put: Put,
+        from_index: &Complete,
+        to_index: &Complete,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let moving = Moving {
+            from: put.row.path(),
+            dir: &put.dir,
+            kind: put.how.kind(),
+            from_index,
+            to_index,
+        };
+        match runtime::check_move(moving) {
             Move::Ok(target) => self.place(
                 put,
                 files::rewrite_links(),
@@ -175,18 +185,6 @@ impl NotebookTree {
             Move::NoOp if put.how == How::Cut => let_go(cx),
             Move::NoOp | Move::Impossible => {}
         }
-    }
-
-    fn put_when_read(&mut self, put: Put, window: &mut Window, cx: &mut Context<Self>) {
-        let read = put.notebook.update(cx, |n, cx| n.when_ready(cx));
-        cx.spawn_in(window, async move |this, cx| {
-            let read = read.await;
-            _ = this.update_in(cx, |p, window, cx| match read {
-                true => p.put(put, window, cx),
-                false => p.fail("The notebook it came from could not be read.".into(), cx),
-            });
-        })
-        .detach();
     }
 
     fn cross(

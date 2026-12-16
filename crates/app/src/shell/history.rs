@@ -383,7 +383,7 @@ async fn complete_index(
             })
             .ok()??;
         refreshed.await;
-        let complete = notebook.update(cx, |nb, cx| nb.complete(cx)).ok()?.await?;
+        let complete = notebook.update(cx, |nb, cx| nb.complete(cx)).await?;
         if this.read_with(cx, |s, _| s.notebook == notebook).ok()? {
             return Some(complete);
         }

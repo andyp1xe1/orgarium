@@ -47,7 +47,7 @@ fn a_note_keeps_its_org_and_a_folder_takes_the_name_as_it_is() {
 fn a_name_held_there_is_taken_but_not_by_the_one_renamed_and_a_title_is_one_line() {
     let note = Path::new("/n/work/plan.org");
     let held = [PathBuf::from("/n/work/Standup.org"), note.to_path_buf()];
-    let held = |to: &Path| held.iter().any(|h| same_name(h, to));
+    let held = |to: &Path| Ok(held.iter().any(|h| same_name(h, to)));
     let free = |name: &str, path: &Path, note: bool| free_path(path, name, note, held);
     let taken = Err("standup.org is there already".to_owned());
     assert_eq!(free("standup", note, true), taken, "whatever the case");
@@ -127,7 +127,9 @@ fn a_loose_notebook_holds_only_its_note_through_a_folder_made_beside_it_and_a_re
     let scope = notebook::Scope::Loose(note.clone());
     let loose = app.update(|cx| super::registry::acquire_notebook(scope, cx));
     app.run_until_parked();
-    let index = |app: &mut gpui::TestAppContext| loose.read_with(app, |n, _| n.snapshot());
+    let index = |app: &mut gpui::TestAppContext| {
+        loose.read_with(app, |n, _| n.snapshot().complete().unwrap())
+    };
     let files = |app: &mut gpui::TestAppContext| -> Vec<PathBuf> {
         index(app).note_files().map(Path::to_path_buf).collect()
     };
@@ -224,7 +226,7 @@ fn a_move_into_another_notebook_brings_the_other_files_its_rules_keep() {
         app.run_until_parked();
         assert!(moved.is_ready(), "{name}");
     }
-    let index = personal_nb.read_with(&app, |n, _| n.snapshot());
+    let index = personal_nb.read_with(&app, |n, _| n.snapshot().complete().unwrap());
     let mut others = index.others().to_vec();
     others.sort();
     assert_eq!(

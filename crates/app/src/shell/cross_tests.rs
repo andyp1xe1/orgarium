@@ -266,8 +266,12 @@ fn a_row_moved_out_of_a_notebook_still_being_read_waits_for_the_read_to_count_it
     let tab = format!("tab-{}", runtime::encode_path(&personal));
     drag_onto(cx, &row_id(&work, "alone.org"), &tab);
     assert!(cx.pending_prompt().is_none() && work.join("alone.org").exists());
+    assert!(pause.try_take_started(), "the tab's notebook, opened, walks");
 
     pause.disarm();
+    pause.release();
+    cx.run_until_parked();
+    assert!(cx.pending_prompt().is_none(), "it waits for both notebooks");
     pause.release();
     cx.run_until_parked();
     let asked = cx.pending_prompt().map(|(m, _)| m);

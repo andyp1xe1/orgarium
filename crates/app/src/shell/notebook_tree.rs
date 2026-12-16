@@ -76,6 +76,7 @@ pub struct NotebookTree {
     window: AnyWindowHandle,
     pub(super) _work: Option<Task<()>>,
     pub(super) _naming: Option<Task<()>>,
+    pub(super) pending_put: Option<Task<()>>,
     notebook: Entity<Notebook>,
     _events: [Subscription; 4],
 }
@@ -158,6 +159,7 @@ impl NotebookTree {
             window: window.window_handle(),
             _work: None,
             _naming: None,
+            pending_put: None,
             notebook: notebook.clone(),
             _events: events,
         };
@@ -337,6 +339,7 @@ impl NotebookTree {
         let under = (index.folders_so_far().iter()).filter(|f| f.starts_with(&folder));
         self.folders = under.map(|f| relative(&folder, f)).collect();
         self.progress = index.progress();
+        self.list.update(cx, |l, cx| l.recheck(cx));
         self.show(cx);
     }
 

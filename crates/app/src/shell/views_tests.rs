@@ -189,8 +189,8 @@ fn a_view_whose_inbox_another_notebook_s_tab_shows_pastes_there_and_names_there(
     let theirs = Scope::Folder(personal.clone());
     let theirs = cx.update(|_, cx| super::registry::acquire_notebook(theirs, cx));
     cx.run_until_parked();
-    let index = theirs.read_with(cx, |nb, _| nb.snapshot());
-    assert!(index.is_ready() && index.has(&personal.join("release.org")));
+    let index = theirs.read_with(cx, |nb, _| nb.snapshot().complete());
+    assert!(index.is_some_and(|i| i.has(&personal.join("release.org"))));
     let away = key("away");
     show(&frame, &away, cx);
     assert_eq!(put(&frame, None, None, None, cx), None, "nothing held");
