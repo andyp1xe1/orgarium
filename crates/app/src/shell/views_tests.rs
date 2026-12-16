@@ -113,26 +113,40 @@ fn a_view_takes_a_drop_only_where_it_then_shows_it() {
 }
 
 #[test]
-fn the_menu_below_the_rows_shows_the_inbox_in_the_file_manager_once_it_is_made() {
+fn the_menu_below_the_rows_shows_the_inbox_in_the_file_manager_once_it_is_read_made() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
     show(&frame, &Key::Inbox, cx);
-    for made in [false, true] {
-        if made {
-            fs::create_dir_all(work.join("inbox")).unwrap();
-            fs::write(work.join("inbox/first.org"), "").unwrap();
-            rescan(&frame, cx);
-        }
+    let shows = |cx: &mut VisualTestContext| {
         let at = Default::default();
-        with_page_in(&frame, cx, |p, window, cx| {
-            p.show_menu(None, at, window, cx)
-        });
+        with_page_in(&frame, cx, |p, w, cx| p.show_menu(None, at, w, cx));
         assert!(drawn(cx, "menu-New note here"));
-        assert_eq!(drawn(cx, "menu-Show in file manager"), made);
+        let shows = drawn(cx, "menu-Show in file manager");
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
-    }
+        shows
+    };
+    assert!(!shows(cx), "not made");
+    let inbox = work.join("inbox");
+    fs::create_dir_all(&inbox).unwrap();
+    fs::write(inbox.join("first.org"), "").unwrap();
+    let pause = runtime::test_support::IoPause::before();
+    rescan(&frame, cx);
+    assert!(pause.try_take_started());
+    pause.release();
+    cx.run_until_parked();
+    assert!(!shows(cx), "made, while the notebook is partial");
+    drop(pause);
+    cx.run_until_parked();
+    assert!(shows(cx), "made, once read");
+    fs::remove_dir_all(&inbox).unwrap();
+    rescan(&frame, cx);
+    assert!(!shows(cx), "gone");
+    let made = cx.update(|_, cx| super::files::create_named_note(inbox.clone(), "n".into(), cx));
+    cx.run_until_parked();
+    assert!(made.is_ready() && inbox.join("n.org").exists());
+    assert!(shows(cx), "made by a new note");
 }
 
 fn shown(frame: &Frame, cx: &mut VisualTestContext) -> Key {
