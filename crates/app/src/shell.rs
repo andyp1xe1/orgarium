@@ -67,6 +67,8 @@ mod open_notes_tests;
 mod paste;
 #[cfg(test)]
 mod paste_tests;
+#[cfg(test)]
+mod put_wait_tests;
 mod quit;
 mod recent_notes;
 #[cfg(test)]
