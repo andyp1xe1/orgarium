@@ -195,15 +195,35 @@ async fn a_first_scan_replaced_mid_read_or_before_it_starts_stays_partial_and_en
     assert_eq!(progress(&nb, cx), Progress::Read);
     let done = waited.borrow_mut().take().flatten().expect("read");
     assert_eq!(paths(&done), paths(&Complete::scan(&root)));
+}
 
-    let raced = open(&root, cx);
-    raced.update(cx, |n, cx| n.dispatch_watch_event(&WatchEvent::Rescan, cx));
-    let waited = watch(raced.update(cx, |n, cx| n.complete(cx)), cx);
+#[gpui::test]
+async fn a_scan_that_lists_before_the_watcher_starts_is_replaced_by_a_newer_one(
+    cx: &mut TestAppContext,
+) {
+    let (_dir, root) = folder(&["a.org", "b.org"]);
+    let watcher = IoPause::before();
+    let store = cx.new(|_| DocumentStore::new());
+    let scope = Scope::Folder(root.clone());
+    let nb = cx.update(|cx| Notebook::open(scope, store, WatchSource::Os, cx));
     cx.run_until_parked();
-    let done = waited.borrow_mut().take().flatten().expect("read");
+    assert!(watcher.try_take_started(), "the watcher starts");
+    watcher.disarm();
+    let scan = IoPause::before();
+    nb.update(cx, |n, cx| n.dispatch_watch_event(&WatchEvent::Rescan, cx));
+    cx.run_until_parked();
+    step(&scan, cx);
     assert_eq!(
-        paths(&done),
-        paths(&Complete::scan(&root)),
-        "a scan racing open"
+        progress(&nb, cx),
+        Progress::Listed,
+        "listed at its generation"
     );
+    scan.disarm();
+    fs::remove_dir_all(&root).unwrap();
+    let waited = watch(nb.update(cx, |n, cx| n.complete(cx)), cx);
+    watcher.release();
+    cx.run_until_parked();
+    let done = waited.borrow_mut().take().flatten();
+    assert!(done.expect("read").notes().is_empty(), "read again, newer");
+    drop(scan);
 }
