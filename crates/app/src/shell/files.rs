@@ -48,8 +48,12 @@ pub(super) fn create_folder(dir: PathBuf, cx: &mut App) -> Task<Result<PathBuf, 
     cx.spawn(async move |cx| {
         let path = made.await?;
         cx.update(|cx| {
+            let arrivals = runtime::Arrivals {
+                folders: vec![path.clone()],
+                ..Default::default()
+            };
             for nb in notebooks_holding([path.as_path()], cx) {
-                nb.update(cx, |n, cx| _ = n.record_folder(path.clone(), cx));
+                nb.update(cx, |n, cx| n.record_arrived(&arrivals, cx));
             }
         });
         Ok(path)

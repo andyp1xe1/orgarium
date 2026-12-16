@@ -206,123 +206,125 @@ enum Op {
     Move(&'static str, &'static str),
 }
 
+use Op::*;
+use Progress::{CatchingUp, Listed as Found, Read as Done, Walking};
+
+const FIRST_SCANS: [(&str, &[(Op, Progress)]); 9] = [
+    (
+        "empty notebook",
+        &[
+            (Begin(1), Walking),
+            (List(1, &[]), Found),
+            (Finish(1, &[]), Done),
+        ],
+    ),
+    (
+        "two chunks",
+        &[
+            (Begin(1), Walking),
+            (List(1, &["a", "b"]), Found),
+            (Read(1, "a"), Found),
+            (Read(1, "b"), Found),
+            (Finish(1, &["a", "b"]), Done),
+        ],
+    ),
+    (
+        "replaced mid-walk",
+        &[
+            (Begin(1), Walking),
+            (Begin(2), Walking),
+            (List(1, &["a"]), Walking),
+            (Finish(1, &["a"]), Walking),
+            (List(2, &["a"]), Found),
+            (Read(2, "a"), Found),
+            (Finish(2, &["a"]), Done),
+        ],
+    ),
+    (
+        "replaced mid-read",
+        &[
+            (Begin(1), Walking),
+            (List(1, &["a", "b"]), Found),
+            (Read(1, "a"), Found),
+            (Begin(2), Found),
+            (Finish(1, &["a"]), Found),
+            (List(2, &["a", "b"]), Found),
+            (Read(2, "b"), Found),
+            (Finish(2, &["a", "b"]), Done),
+        ],
+    ),
+    (
+        "listed out of order",
+        &[
+            (Begin(3), Walking),
+            (List(3, &["a"]), Found),
+            (List(1, &["a", "b"]), Found),
+            (Finish(1, &["a"]), Found),
+            (Read(3, "a"), Found),
+            (Finish(3, &["a"]), Done),
+        ],
+    ),
+    (
+        "arrived across the end of the scan",
+        &[
+            (Begin(1), Walking),
+            (List(1, &["a"]), Found),
+            (Arrive("n"), Found),
+            (Read(1, "a"), Found),
+            (Finish(1, &["a"]), CatchingUp),
+            (Read(9, "n"), Done),
+        ],
+    ),
+    (
+        "a rescan of a read notebook",
+        &[
+            (Begin(1), Walking),
+            (List(1, &["a"]), Found),
+            (Read(1, "a"), Found),
+            (Finish(1, &["a"]), Done),
+            (Begin(5), Done),
+            (List(5, &["a"]), Done),
+            (Read(5, "a"), Done),
+            (Finish(5, &["a"]), Done),
+            (Begin(6), Done),
+            (List(6, &["a", "b"]), CatchingUp),
+            (Read(6, "b"), Done),
+            (Finish(6, &["a", "b"]), Done),
+        ],
+    ),
+    (
+        "an unread note moved",
+        &[
+            (Begin(1), Walking),
+            (List(1, &["a", "b"]), Found),
+            (Read(1, "a"), Found),
+            (Move("b", "c"), Found),
+            (Finish(1, &["a"]), CatchingUp),
+            (Read(9, "c"), Done),
+        ],
+    ),
+    (
+        "an unread note moved out of the notes",
+        &[
+            (Begin(1), Walking),
+            (List(1, &["a", "b"]), Found),
+            (Read(1, "a"), Found),
+            (Move("b", "b.txt"), Found),
+            (Finish(1, &["a"]), Done),
+        ],
+    ),
+];
+
 #[test]
 fn the_first_scan_ends_once_and_a_rescan_never_takes_back_a_read_notebook() {
-    use Op::*;
-    use Progress::{CatchingUp, Listed as Found, Read as Done, Walking};
     let root = PathBuf::from("/nb");
-    let cases: [(&str, &[(Op, Progress)]); 9] = [
-        (
-            "empty notebook",
-            &[
-                (Begin(1), Walking),
-                (List(1, &[]), Found),
-                (Finish(1, &[]), Done),
-            ],
-        ),
-        (
-            "two chunks",
-            &[
-                (Begin(1), Walking),
-                (List(1, &["a", "b"]), Found),
-                (Read(1, "a"), Found),
-                (Read(1, "b"), Found),
-                (Finish(1, &["a", "b"]), Done),
-            ],
-        ),
-        (
-            "replaced mid-walk",
-            &[
-                (Begin(1), Walking),
-                (Begin(2), Walking),
-                (List(1, &["a"]), Walking),
-                (Finish(1, &["a"]), Walking),
-                (List(2, &["a"]), Found),
-                (Read(2, "a"), Found),
-                (Finish(2, &["a"]), Done),
-            ],
-        ),
-        (
-            "replaced mid-read",
-            &[
-                (Begin(1), Walking),
-                (List(1, &["a", "b"]), Found),
-                (Read(1, "a"), Found),
-                (Begin(2), Found),
-                (Finish(1, &["a"]), Found),
-                (List(2, &["a", "b"]), Found),
-                (Read(2, "b"), Found),
-                (Finish(2, &["a", "b"]), Done),
-            ],
-        ),
-        (
-            "listed out of order",
-            &[
-                (Begin(3), Walking),
-                (List(3, &["a"]), Found),
-                (List(1, &["a", "b"]), Found),
-                (Finish(1, &["a"]), Found),
-                (Read(3, "a"), Found),
-                (Finish(3, &["a"]), Done),
-            ],
-        ),
-        (
-            "arrived across the end of the scan",
-            &[
-                (Begin(1), Walking),
-                (List(1, &["a"]), Found),
-                (Arrive("n"), Found),
-                (Read(1, "a"), Found),
-                (Finish(1, &["a"]), CatchingUp),
-                (Read(9, "n"), Done),
-            ],
-        ),
-        (
-            "a rescan of a read notebook",
-            &[
-                (Begin(1), Walking),
-                (List(1, &["a"]), Found),
-                (Read(1, "a"), Found),
-                (Finish(1, &["a"]), Done),
-                (Begin(5), Done),
-                (List(5, &["a"]), Done),
-                (Read(5, "a"), Done),
-                (Finish(5, &["a"]), Done),
-                (Begin(6), Done),
-                (List(6, &["a", "b"]), CatchingUp),
-                (Read(6, "b"), Done),
-                (Finish(6, &["a", "b"]), Done),
-            ],
-        ),
-        (
-            "an unread note moved",
-            &[
-                (Begin(1), Walking),
-                (List(1, &["a", "b"]), Found),
-                (Read(1, "a"), Found),
-                (Move("b", "c"), Found),
-                (Finish(1, &["a"]), CatchingUp),
-                (Read(9, "c"), Done),
-            ],
-        ),
-        (
-            "an unread note moved out of the notes",
-            &[
-                (Begin(1), Walking),
-                (List(1, &["a", "b"]), Found),
-                (Read(1, "a"), Found),
-                (Move("b", "b.txt"), Found),
-                (Finish(1, &["a"]), Done),
-            ],
-        ),
-    ];
     let at = |name: &str| match name.contains('.') {
         true => root.join(name),
         false => root.join(format!("{name}.org")),
     };
     let note = |name: &str| notes_in(&org_syntax::parse("#+title: T\n"), &at(name));
     let is_note = |p: &Path| p.extension().is_some_and(|e| e == "org");
-    for (case, ops) in cases {
+    for (case, ops) in FIRST_SCANS {
         let mut idx = LiveIndex::new(Scope::Folder(root.clone()));
         while idx.next_gen() < 8 {}
         for (i, (op, progress)) in ops.iter().enumerate() {

@@ -111,3 +111,57 @@ fn an_id_saved_just_before_the_link_is_followed_is_found() {
     assert_eq!(path(&shell, cx), s);
     assert_eq!(super::tests::caret(&shell, cx), text.find("* F").unwrap());
 }
+
+#[test]
+fn an_id_saved_in_another_window_just_before_the_link_is_followed_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let (a, b) = super::tests::notes(&root, "[[id:fresh][go]]\n", "B\n");
+    let canon = |p: &Path| runtime::CanonicalPath::resolve(p).unwrap();
+    let (ca, cb) = (canon(&a), canon(&b));
+    let app = app();
+    app.update(|cx| {
+        crate::init(cx);
+        let config = runtime::Config {
+            tabs: vec![folder(root)],
+            ..Default::default()
+        };
+        set_config(config, cx);
+        crate::open_or_focus(ca.clone(), cx);
+        crate::open_or_focus(cb.clone(), cx);
+    });
+    app.run_until_parked();
+    let at = |path: &runtime::CanonicalPath, cx: &gpui::App| {
+        let windows = super::tests::note_windows(cx).into_iter();
+        let mut windows = windows.filter(|w| w.read_with(cx, |s, _| s.path == *path) == Ok(true));
+        windows.next().unwrap()
+    };
+    let (wa, wb) = app.update(|cx| (at(&ca, cx), at(&cb, cx)));
+    let fresh = "* F\n:PROPERTIES:\n:ID: fresh\n:END:\n";
+    let pause = IoPause::before();
+    app.update(|cx| {
+        _ = wb.update(cx, |s, _, cx| {
+            let (page, path) = (s.page.clone(), s.path.clone());
+            page.update(cx, |p, cx| p.apply_edits(&[(2..2, fresh.into())], cx));
+            let save = s
+                .store
+                .update(cx, |st, cx| st.flush_one(&path, false, false, cx));
+            save.detach();
+        });
+    });
+    app.run_until_parked();
+    assert!(pause.try_take_started(), "the save");
+    pause.release();
+    app.run_until_parked();
+    assert!(pause.try_take_started(), "the saved note's read");
+    pause.disarm();
+    app.update(|cx| _ = wa.update(cx, |s, w, cx| s.follow("id:fresh", w, cx)));
+    app.run_until_parked();
+    pause.release();
+    app.run_until_parked();
+    app.update(|cx| {
+        assert_eq!(wa.read_with(cx, |s, _| s.path.clone()), Ok(ca));
+        let caret = wb.read_with(cx, |s, cx| s.caret(cx));
+        assert_eq!(caret, Ok(2), "the other window shows the id just saved");
+    });
+}

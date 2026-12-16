@@ -350,7 +350,11 @@ async fn live_update_before_initial_scan_finishes_is_not_dropped(cx: &mut TestAp
     let sub = root.join("sub");
     nb.update(cx, |n, cx| {
         n.update_from_text(&unsaved, "#+title: Fresh\n", cx);
-        n.record_folder(sub.clone(), cx);
+        let arrivals = runtime::Arrivals {
+            folders: vec![sub.clone()],
+            ..Default::default()
+        };
+        n.record_arrived(&arrivals, cx);
     });
     cx.run_until_parked();
     let snap = nb.read_with(cx, |n, _| n.snapshot()).complete().unwrap();

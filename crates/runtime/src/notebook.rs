@@ -164,14 +164,6 @@ impl Notebook {
         self.update_from_doc(path, &org_syntax::parse(text), cx)
     }
 
-    pub fn record_folder(&mut self, dir: PathBuf, cx: &mut Context<Self>) -> bool {
-        let changed = self.index.add_folder(dir);
-        if changed {
-            self.publish(cx);
-        }
-        changed
-    }
-
     pub fn record_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) -> Arrivals {
         self.pending_refresh.retain(|p| !p.starts_with(from));
         let filter = Arc::clone(&self.filter);
