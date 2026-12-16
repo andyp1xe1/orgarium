@@ -1,0 +1,113 @@
+use super::Shell;
+use super::nav_tests::path;
+use super::report_tests::alerted;
+use super::tests::{app, folder, follow, open, real, set_config, step_key};
+use gpui::{Entity, VisualTestContext};
+use runtime::test_support::IoPause;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const LINKS: &str = "[[file:b.org][to file]] [[id:late][to late]]\n";
+
+fn notes(dir: &tempfile::TempDir) -> (PathBuf, PathBuf) {
+    let notes = real(dir).join("notes");
+    fs::create_dir_all(&notes).unwrap();
+    let s = notes.join("s.org");
+    fs::write(&s, LINKS).unwrap();
+    fs::write(notes.join("b.org"), "B\n").unwrap();
+    (notes, s)
+}
+
+fn found_late(root: &Path) -> PathBuf {
+    let late = root.join("late.org");
+    fs::write(&late, ":PROPERTIES:\n:ID: late\n:END:\n#+title: Late\n").unwrap();
+    late
+}
+
+fn read_paused(late: &Path, shell: &Entity<Shell>, cx: &mut VisualTestContext) -> IoPause {
+    let pause = IoPause::before();
+    let notebook = shell.read_with(cx, |s, _| s.notebook.clone());
+    let arrivals = runtime::Arrivals {
+        files: vec![late.to_path_buf()],
+        ..Default::default()
+    };
+    notebook.update(cx, |nb, cx| nb.record_arrived(&arrivals, cx));
+    cx.run_until_parked();
+    assert!(pause.try_take_started(), "the read of the note found");
+    pause.disarm();
+    let progress = notebook.read_with(cx, |nb, _| nb.snapshot().progress());
+    assert_eq!(progress, notebook::Progress::CatchingUp);
+    pause
+}
+
+#[test]
+fn an_id_link_waits_for_the_notebook_to_be_read_and_a_file_link_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let (notes, s) = notes(&dir);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, s.clone());
+    let late = found_late(&notes);
+    let pause = read_paused(&late, &shell, cx);
+    follow(&shell, cx, "to file");
+    cx.run_until_parked();
+    assert_eq!(path(&shell, cx), notes.join("b.org"), "a file link at once");
+    cx.simulate_keystrokes(step_key(super::history::Step::Back));
+    cx.run_until_parked();
+    assert_eq!(path(&shell, cx), s);
+    follow(&shell, cx, "to late");
+    assert_eq!(alerted(cx), None, "it waits without a message");
+    assert_eq!(path(&shell, cx), s);
+    pause.release();
+    cx.run_until_parked();
+    assert_eq!(path(&shell, cx), late, "read, it follows");
+}
+
+#[test]
+fn an_id_link_waits_again_when_the_note_moves_to_another_notebook_meanwhile() {
+    let dir = tempfile::tempdir().unwrap();
+    let (notes, s) = notes(&dir);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, s.clone());
+    let late = found_late(&notes);
+    let pause = read_paused(&late, &shell, cx);
+    let before = shell.read_with(cx, |s, _| s.notebook.clone());
+    follow(&shell, cx, "to late");
+    cx.run_until_parked();
+    let all = runtime::Config {
+        tabs: vec![folder(real(&dir))],
+        ..Default::default()
+    };
+    cx.update(|_, cx| set_config(all, cx));
+    cx.run_until_parked();
+    let now = shell.read_with(cx, |s, _| s.notebook.clone());
+    assert_ne!(before, now, "the note is in another notebook");
+    pause.release();
+    cx.run_until_parked();
+    assert_eq!(alerted(cx), None);
+    assert_eq!(path(&shell, cx), late, "found in the one it is in now");
+}
+
+#[test]
+fn an_id_saved_just_before_the_link_is_followed_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, s) = notes(&dir);
+    fs::write(&s, "[[id:fresh][go]]\n").unwrap();
+    let mut app = app();
+    let (shell, cx) = open(&mut app, s.clone());
+    let page = shell.read_with(cx, |s, _| s.page.clone());
+    let end = super::tests::text(&shell, cx).len();
+    page.update(cx, |p, cx| p.set_caret(end, cx));
+    cx.simulate_input("* F");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input(":PROPERTIES:");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input(":ID: fresh");
+    cx.simulate_keystrokes("enter");
+    cx.simulate_input(":END:");
+    follow(&shell, cx, "go");
+    cx.run_until_parked();
+    assert_eq!(alerted(cx), None, "no note missing");
+    let text = super::tests::text(&shell, cx);
+    assert_eq!(path(&shell, cx), s);
+    assert_eq!(super::tests::caret(&shell, cx), text.find("* F").unwrap());
+}
