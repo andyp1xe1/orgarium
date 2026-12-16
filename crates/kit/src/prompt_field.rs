@@ -54,6 +54,7 @@ pub struct PromptField {
     input: Entity<InputState>,
     hint: Hint,
     error: Option<SharedString>,
+    checked: bool,
     check: Check,
     done: bool,
     waiting: bool,
@@ -98,7 +99,7 @@ impl PromptField {
                 }
                 InputEvent::Change => {
                     let error = (f.check)(input.read(cx).value().trim(), cx).err();
-                    f.show(error, cx);
+                    f.checked(error, cx);
                 }
                 _ => {}
             },
@@ -107,6 +108,7 @@ impl PromptField {
             input,
             hint,
             error: None,
+            checked: false,
             check,
             done: false,
             waiting: false,
@@ -123,6 +125,11 @@ impl PromptField {
         cx.notify();
     }
 
+    fn checked(&mut self, error: Option<SharedString>, cx: &mut Context<Self>) {
+        self.checked = error.is_some();
+        self.show(error, cx);
+    }
+
     fn commit(&mut self, value: String, give_up: bool, cx: &mut Context<Self>) {
         if self.done {
             return;
@@ -134,7 +141,7 @@ impl PromptField {
                 self.end(PromptEvent::Commit(value), cx)
             }
             Err(_) if give_up => self.cancel(cx),
-            Err(e) => self.show(Some(e), cx),
+            Err(e) => self.checked(Some(e), cx),
         }
     }
 
@@ -143,15 +150,15 @@ impl PromptField {
     }
 
     pub fn recheck(&mut self, cx: &mut Context<Self>) {
-        if self.waiting || self.error.is_none() {
+        if self.waiting || !self.checked {
             return;
         }
         let error = (self.check)(self.input.read(cx).value().trim(), cx).err();
-        self.show(error, cx);
+        self.checked(error, cx);
     }
 
     pub fn refuse(&mut self, error: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        (self.done, self.waiting) = (false, false);
+        (self.done, self.waiting, self.checked) = (false, false, false);
         self.input.update(cx, |i, cx| {
             i.set_readonly(false, cx);
             i.focus(window, cx);
