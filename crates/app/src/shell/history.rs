@@ -373,19 +373,34 @@ async fn complete_index(
 ) -> Option<Complete> {
     loop {
         rescoped(this, cx).await?;
-        let (notebook, refreshed) = this
+        let (tx, rx) = async_channel::bounded(2);
+        let (notebook, refreshed, _rescoped) = this
             .update(cx, |s, cx| {
                 if !s.still_at(path, rev, cx) {
                     return None;
                 }
+                let moved = tx.clone();
+                let rescoped = cx.subscribe_self(move |_, _: &Rescoped, _| {
+                    _ = moved.try_send(None);
+                });
                 let refreshed = s.notebook.update(cx, |nb, cx| nb.when_refreshed(cx));
-                Some((s.notebook.clone(), refreshed))
+                Some((s.notebook.clone(), refreshed, rescoped))
             })
             .ok()??;
-        refreshed.await;
-        let complete = notebook.update(cx, |nb, cx| nb.complete(cx)).await?;
-        if this.read_with(cx, |s, _| s.notebook == notebook).ok()? {
-            return Some(complete);
+        let read = notebook.clone();
+        let _complete = cx.spawn(async move |cx| {
+            refreshed.await;
+            let complete = read.update(cx, |nb, cx| nb.complete(cx));
+            _ = tx.send(complete.await).await;
+        });
+        let complete = rx.recv().await.ok().flatten();
+        let settled = this.update(cx, |s, cx| {
+            let here = s.notebook == notebook && !s.rescoping();
+            s.still_at(path, rev, cx).then_some(here)
+        });
+        match (settled.ok()??, complete) {
+            (true, Some(complete)) => return Some(complete),
+            _ => continue,
         }
     }
 }

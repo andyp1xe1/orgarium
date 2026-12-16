@@ -63,13 +63,17 @@ fn an_id_link_waits_for_the_notebook_to_be_read_and_a_file_link_does_not() {
 }
 
 #[test]
-fn an_id_link_waits_again_when_the_note_moves_to_another_notebook_meanwhile() {
+fn an_id_link_leaves_a_notebook_still_read_when_its_note_moves_to_another_meanwhile() {
     let dir = tempfile::tempdir().unwrap();
     let (notes, s) = notes(&dir);
     let mut app = app();
     let (shell, cx) = open(&mut app, s.clone());
-    let late = found_late(&notes);
-    let pause = read_paused(&late, &shell, cx);
+    let elsewhere = real(&dir).join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    let late = found_late(&elsewhere);
+    let other = notes.join("other.org");
+    fs::write(&other, "").unwrap();
+    let pause = read_paused(&other, &shell, cx);
     let before = shell.read_with(cx, |s, _| s.notebook.clone());
     follow(&shell, cx, "to late");
     cx.run_until_parked();
@@ -81,10 +85,28 @@ fn an_id_link_waits_again_when_the_note_moves_to_another_notebook_meanwhile() {
     cx.run_until_parked();
     let now = shell.read_with(cx, |s, _| s.notebook.clone());
     assert_ne!(before, now, "the note is in another notebook");
+    assert_eq!(alerted(cx), None);
+    assert_eq!(path(&shell, cx), late, "found there, the old one still read");
+    drop(pause);
+}
+
+#[test]
+fn an_id_link_followed_from_a_note_edited_meanwhile_ends_without_a_word() {
+    let dir = tempfile::tempdir().unwrap();
+    let (notes, s) = notes(&dir);
+    let mut app = app();
+    let (shell, cx) = open(&mut app, s.clone());
+    let other = notes.join("other.org");
+    fs::write(&other, "").unwrap();
+    let pause = read_paused(&other, &shell, cx);
+    follow(&shell, cx, "to late");
+    cx.run_until_parked();
+    let page = shell.read_with(cx, |s, _| s.page.clone());
+    page.update(cx, |p, cx| p.apply_edits(&[(0..0, "x".into())], cx));
     pause.release();
     cx.run_until_parked();
-    assert_eq!(alerted(cx), None);
-    assert_eq!(path(&shell, cx), late, "found in the one it is in now");
+    assert_eq!(alerted(cx), None, "no note is missing");
+    assert_eq!(path(&shell, cx), s, "it stays on the note edited");
 }
 
 #[test]
