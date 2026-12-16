@@ -46,6 +46,8 @@ mod leave_tests;
 mod move_links;
 mod naming;
 #[cfg(test)]
+mod naming_tests;
+#[cfg(test)]
 mod nav_tests;
 mod new_note;
 mod notebook_commands;

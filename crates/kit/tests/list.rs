@@ -303,7 +303,7 @@ fn a_name_typed_in_place_is_given_on_enter_kept_until_answered_and_dropped_on_es
                     "a".into(),
                     "Old",
                     ui_kit::Hint::new("Name", "rename", "keep"),
-                    std::rc::Rc::new(|_| Ok(())),
+                    std::rc::Rc::new(|_, _| Ok(())),
                     window,
                     cx,
                 )
@@ -419,7 +419,7 @@ fn a_row_selected_to_name_it_is_marked_in_the_first_frame_that_draws_its_field(
                 "b".into(),
                 "",
                 ui_kit::Hint::new("Name", "rename", "keep"),
-                std::rc::Rc::new(|_| Ok(())),
+                std::rc::Rc::new(|_, _| Ok(())),
                 window,
                 cx,
             );

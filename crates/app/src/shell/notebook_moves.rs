@@ -60,10 +60,17 @@ impl NotebookTree {
         })
     }
 
-    fn keeps(&self, cx: &App) -> bool {
+    fn spine_put(&self, cx: &App) -> Option<runtime::spine::Put> {
         let spine = super::spine_tabs::spine(cx);
-        let put = runtime::spine::find(&self.tab, &spine).put(&spine);
-        put.is_some_and(|p| p.tab == self.tab)
+        runtime::spine::find(&self.tab, &spine).put(&spine)
+    }
+
+    fn keeps(&self, cx: &App) -> bool {
+        self.spine_put(cx).is_some_and(|p| p.tab == self.tab)
+    }
+
+    pub(super) fn hands_off(&self, cx: &App) -> Option<runtime::spine::Put> {
+        self.spine_put(cx).filter(|p| p.tab != self.tab)
     }
 
     pub(super) fn drop_in(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {

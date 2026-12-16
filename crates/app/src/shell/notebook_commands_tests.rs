@@ -150,7 +150,7 @@ type Naming = (
     Result<&'static str, String>,
 );
 
-fn field_error(cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn field_error(cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     cx.update(|_, cx| {

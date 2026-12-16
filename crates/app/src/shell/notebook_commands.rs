@@ -86,6 +86,7 @@ impl NotebookTree {
         let Some(row) = id.map_or(Some(Row::Folder(self.dir_at(None))), |id| self.row(id)) else {
             return;
         };
+        let hands_off = self.hands_off(cx).is_some();
         let entries: Vec<(&'static str, Action)> = match (&row, id) {
             (Row::Folder(dir), None) => [
                 ("New note here", Action::NewNoteHere),
@@ -95,7 +96,7 @@ impl NotebookTree {
             ]
             .into_iter()
             .filter(|(_, a)| self.trees() || *a != Action::NewFolderHere)
-            .filter(|(_, a)| *a != Action::Reveal || self.made(dir, cx))
+            .filter(|(_, a)| *a != Action::Reveal || (!hands_off && self.made(dir, cx)))
             .collect(),
             (Row::Note(_), _) => vec![
                 ("Open", Action::Open),
@@ -167,7 +168,7 @@ impl NotebookTree {
             (Row::Note(p), Action::OpenNewWindow) => {
                 super::dashboard_commands::open_new_window(p, cx)
             }
-            (Row::Folder(p), Action::NewNoteHere) => self.new_note(p, window, cx),
+            (Row::Folder(p), Action::NewNoteHere) => self.start_new_note(p, window, cx),
             (Row::Folder(p), Action::NewFolderHere) => self.new_folder(p, cx),
             (_, Action::RenameTitle) => self.start_rename_title(&id, window, cx),
             (_, Action::RenameFile) => self.start_rename_file(&id, window, cx),
@@ -318,6 +319,18 @@ impl NotebookTree {
 
     pub(super) fn target_dir(&self, cx: &App) -> PathBuf {
         self.dir_at(self.list.read(cx).selected(cx).as_deref())
+    }
+
+    pub(super) fn start_new_note(
+        &mut self,
+        dir: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.hands_off(cx) {
+            Some(_) => cx.emit(NotebookEvent::NewNote),
+            None => self.new_note(dir, window, cx),
+        }
     }
 
     pub(super) fn new_note(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {

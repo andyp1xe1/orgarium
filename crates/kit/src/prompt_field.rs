@@ -8,7 +8,7 @@ use gpui::{
 use gpui_base::input::{Escape, Input};
 use std::rc::Rc;
 
-pub type Check = Rc<dyn Fn(&str) -> Result<(), SharedString>>;
+pub type Check = Rc<dyn Fn(&str, &App) -> Result<(), SharedString>>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PromptEvent {
@@ -97,7 +97,7 @@ impl PromptField {
                     f.commit(input.read(cx).value().trim().to_owned(), give_up, cx);
                 }
                 InputEvent::Change => {
-                    let error = (f.check)(input.read(cx).value().trim()).err();
+                    let error = (f.check)(input.read(cx).value().trim(), cx).err();
                     f.show(error, cx);
                 }
                 _ => {}
@@ -127,7 +127,7 @@ impl PromptField {
         if self.done {
             return;
         }
-        match (self.check)(&value) {
+        match (self.check)(&value, cx) {
             Ok(()) => {
                 self.waiting = true;
                 self.input.update(cx, |i, cx| i.set_readonly(true, cx));

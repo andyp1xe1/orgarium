@@ -26,6 +26,7 @@ pub enum NotebookEvent {
     Show(PathBuf),
     Lock(bool),
     Unnamed,
+    NewNote,
     Failed(String),
 }
 
@@ -63,7 +64,6 @@ pub struct NotebookTree {
     pub(super) list: Entity<ListState>,
     pub(super) notes: Vec<Note>,
     folders: Vec<String>,
-    pub(super) held: Vec<super::naming::Held>,
     sort: (Key, bool),
     progress: Progress,
     pick: Option<Option<SharedString>>,
@@ -133,7 +133,6 @@ impl NotebookTree {
             cx.subscribe(&notebook, |p, _, index: &Arc<Index>, cx| p.load(index, cx)),
             cx.observe_global::<super::paste::Held>(|p, cx| p.mark_cut(cx)),
         ];
-        let held = Self::holding(&notebook, &reach.inbox, cx);
         let mut page = NotebookTree {
             root: reach.root,
             folder: reach.folder,
@@ -147,7 +146,6 @@ impl NotebookTree {
             list,
             notes: Vec::new(),
             folders: Vec::new(),
-            held,
             sort: kept.sort,
             progress: Progress::Walking,
             pick: (!side).then_some(listing.selected),

@@ -76,7 +76,7 @@ impl NotebookPage {
                     let dir = t.target_dir(cx);
                     match folder {
                         true => t.new_folder(dir, cx),
-                        false => t.new_note(dir, window, cx),
+                        false => t.start_new_note(dir, window, cx),
                     }
                 })
             })

@@ -174,7 +174,7 @@ fn a_prompt_commits_trimmed_on_enter_cancels_on_escape_does_as_asked_on_blur_and
     for (what, start, cancels, act, want) in cases {
         let hint = Hint::new("Name", "rename", "keep");
         let hint = if cancels { hint.cancel_on_blur() } else { hint };
-        let (h, cx) = ask(cx, start, hint, Rc::new(|_| Ok(())));
+        let (h, cx) = ask(cx, start, hint, Rc::new(|_, _| Ok(())));
         let keys = |h: &Entity<Asking>, cx: &mut VisualTestContext| {
             h.update_in(cx, |h, window, cx| {
                 h.field.focus_handle(cx).is_focused(window)
@@ -198,7 +198,7 @@ fn a_committed_prompt_waits_unedited_and_a_refusal_shows_why_and_lets_it_go_on(
         cx,
         "",
         Hint::new("Name", "rename", "keep"),
-        Rc::new(|_| Ok(())),
+        Rc::new(|_, _| Ok(())),
     );
     let value = |h: &Entity<Asking>, cx: &mut VisualTestContext| {
         h.read_with(cx, |h, cx| {
@@ -245,7 +245,7 @@ fn a_check_says_what_is_wrong_as_you_type_and_enter_commits_only_what_passes(
     cx: &mut TestAppContext,
 ) {
     let new = |what: &str| PromptEvent::Commit(what.into());
-    let check: Check = Rc::new(|t| match t {
+    let check: Check = Rc::new(|t, _| match t {
         "" => Err("A name cannot be empty.".into()),
         "Oat" => Err("Oat is there already".into()),
         _ => Ok(()),

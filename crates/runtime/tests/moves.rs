@@ -1,5 +1,5 @@
 use notebook::Index;
-use runtime::{Kind, Lands, Links, Move, Moving, check_move};
+use runtime::{Kind, Lands, Links, Move, MovePath, Moving, check_move, check_move_path};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -186,6 +186,14 @@ fn a_move_is_answered_from_the_indexes_alone_and_one_to_another_notebook_counts_
                 lands,
             },
         };
+        let path = match &want {
+            Move::NoOp => MovePath::NoOp,
+            Move::Impossible => MovePath::Impossible,
+            Move::Clash { target, .. } | Move::Ok(target) | Move::CrossNotebook { target, .. } => {
+                MovePath::To(target.clone())
+            }
+        };
+        assert_eq!(check_move_path(&from, &dir), path, "{}: path", row.case);
         assert_eq!(check_move(moving), want, "{}", row.case);
     }
 }

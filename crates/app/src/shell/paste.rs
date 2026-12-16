@@ -1,11 +1,12 @@
 use super::files::{self, Failed, Spot};
 use super::notebook_commands::Row;
 use super::notebook_tree::NotebookTree;
+use super::registry::acquire_notebook;
 use gpui::{
     App, AsyncWindowContext, Context, Entity, Global, PromptLevel, Task, WeakEntity, Window,
 };
-use notebook::PathChange;
-use runtime::{Kind, Lands, Links, Move, Moving, Notebook};
+use notebook::{PathChange, Scope};
+use runtime::{Kind, Lands, Links, Move, MovePath, Moving, Notebook};
 use std::path::{Path, PathBuf};
 
 /// A note or folder held to be put somewhere, by a cut, a copy, or a drag.
@@ -126,9 +127,11 @@ impl NotebookTree {
     }
 
     pub(super) fn can_paste(&self, dir: &Path, cx: &App) -> bool {
+        let dir = self
+            .hands_off(cx)
+            .map_or_else(|| dir.to_path_buf(), |put| put.dir);
         held(cx).is_some_and(|clip| {
-            let put = clip.to(self.notebook().clone(), dir.to_path_buf());
-            put.answer(cx) != Move::Impossible
+            runtime::check_move_path(clip.row.path(), &dir) != MovePath::Impossible
         })
     }
 
@@ -136,7 +139,15 @@ impl NotebookTree {
         let Some(clip) = held(cx) else {
             return;
         };
-        self.put(clip.to(self.notebook().clone(), dir), window, cx);
+        let put = match self.hands_off(cx) {
+            Some(put) => clip.to(acquire_notebook(Scope::Folder(put.root), cx), put.dir),
+            None => clip.to(self.notebook().clone(), dir),
+        };
+        self.put(put, window, cx);
+    }
+
+    fn shows(&self, put: &Put) -> bool {
+        put.to == *self.notebook() && put.dir.starts_with(&self.folder)
     }
 
     pub(super) fn put(&mut self, put: Put, window: &mut Window, cx: &mut Context<Self>) {
@@ -212,8 +223,9 @@ impl NotebookTree {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let answers = clash_answers(can_replace, self.shows(&put));
         cx.spawn_in(window, async move |this, cx| {
-            let Some(choice) = ask(&name(put.row.path()), can_replace, &this, cx).await else {
+            let Some(choice) = ask(&name(put.row.path()), answers, &this, cx).await else {
                 return;
             };
             let spot = match choice {
@@ -285,9 +297,11 @@ impl NotebookTree {
                 if put.how == How::Cut {
                     let_go(cx);
                 }
-                self.reveal = Some(self.id(&put.row.at(to)));
-                self.edit_revealed = choice == Some(Choice::Rename);
-                self.show(cx);
+                if self.shows(&put) {
+                    self.reveal = Some(self.id(&put.row.at(to)));
+                    self.edit_revealed = choice == Some(Choice::Rename);
+                    self.show(cx);
+                }
             }
             Err(Failed::Taken { at, .. }) => self.clash(put, links, at, true, window, cx),
             Err(Failed::Gone(_)) => {
@@ -338,30 +352,30 @@ fn name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn clash_answers(can_replace: bool) -> (&'static [(&'static str, Choice)], Option<&'static str>) {
-    match can_replace {
-        true => (
-            &[
-                ("Keep both", Choice::KeepBoth),
-                ("Replace", Choice::Replace),
-                ("Rename", Choice::Rename),
-            ],
-            Some("Replace puts the one there in the trash."),
-        ),
-        false => (
-            &[("Keep both", Choice::KeepBoth), ("Rename", Choice::Rename)],
-            None,
-        ),
-    }
+type Answers = (Vec<(&'static str, Choice)>, Option<&'static str>);
+
+fn clash_answers(can_replace: bool, can_rename: bool) -> Answers {
+    let answers = [
+        ("Keep both", Choice::KeepBoth),
+        ("Replace", Choice::Replace),
+        ("Rename", Choice::Rename),
+    ];
+    let offered = |c: Choice| match c {
+        Choice::KeepBoth => true,
+        Choice::Replace => can_replace,
+        Choice::Rename => can_rename,
+    };
+    let detail = can_replace.then_some("Replace puts the one there in the trash.");
+    let answers = answers.into_iter().filter(|(_, c)| offered(*c)).collect();
+    (answers, detail)
 }
 
 async fn ask(
     name: &str,
-    can_replace: bool,
+    (answers, detail): Answers,
     this: &WeakEntity<NotebookTree>,
     cx: &mut AsyncWindowContext,
 ) -> Option<Choice> {
-    let (answers, detail) = clash_answers(can_replace);
     let labels: Vec<&str> = answers.iter().map(|(l, _)| *l).chain(["Cancel"]).collect();
     let answer = this
         .update_in(cx, |_, window, cx| {

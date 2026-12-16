@@ -205,19 +205,19 @@ impl Frame {
 
     fn on_notebook(
         &mut self,
-        _: &Entity<NotebookPage>,
+        page: &Entity<NotebookPage>,
         event: &NotebookEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let NotebookEvent::Failed(why) = event {
-            return chrome::alert(why, window, cx);
-        }
-        if *event == NotebookEvent::Unnamed {
-            if self.history.passing() {
-                self.step(Step::Back, window, cx);
+        match event {
+            NotebookEvent::Failed(why) => return chrome::alert(why, window, cx),
+            NotebookEvent::NewNote => return self.new_note(page.read(cx).tab.clone(), window, cx),
+            NotebookEvent::Unnamed if self.history.passing() => {
+                return self.step(Step::Back, window, cx);
             }
-            return;
+            NotebookEvent::Unnamed => return,
+            _ => {}
         }
         let (NotebookEvent::Open(path) | NotebookEvent::Show(path), Shown::Notebook(page)) =
             (event, &self.shown)

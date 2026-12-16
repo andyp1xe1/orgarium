@@ -304,6 +304,7 @@ impl Frame {
             NotebookEvent::Lock(true) => return self.lock_drawer(),
             NotebookEvent::Lock(false) => return self.unlock_drawer(window, cx),
             NotebookEvent::Unnamed => return,
+            NotebookEvent::NewNote => return self.new_note(tree.read(cx).tab.clone(), window, cx),
             NotebookEvent::Failed(why) => return super::chrome::alert(why, window, cx),
         };
         let tab = tree.read(cx).tab.clone();

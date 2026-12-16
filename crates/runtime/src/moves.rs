@@ -38,14 +38,29 @@ pub struct Moving<'a> {
     pub to_index: &'a Index,
 }
 
-pub fn check_move(m: Moving) -> Move {
-    let Some(name) = m.from.file_name().filter(|_| !m.dir.starts_with(m.from)) else {
-        return Move::Impossible;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MovePath {
+    NoOp,
+    Impossible,
+    To(PathBuf),
+}
+
+pub fn check_move_path(from: &Path, dir: &Path) -> MovePath {
+    let Some(name) = from.file_name().filter(|_| !dir.starts_with(from)) else {
+        return MovePath::Impossible;
     };
-    let target = m.dir.join(name);
-    if target == m.from {
-        return Move::NoOp;
+    match dir.join(name) {
+        target if target == from => MovePath::NoOp,
+        target => MovePath::To(target),
     }
+}
+
+pub fn check_move(m: Moving) -> Move {
+    let target = match check_move_path(m.from, m.dir) {
+        MovePath::Impossible => return Move::Impossible,
+        MovePath::NoOp => return Move::NoOp,
+        MovePath::To(target) => target,
+    };
     let lands = lands(m.from, &target, m.to_index);
     if m.from_index.root() != m.to_index.root() {
         let breaks = breaks(&m);
