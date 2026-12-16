@@ -482,7 +482,9 @@ async fn a_move_out_of_a_notebook_hands_its_notes_and_folders_to_the_one_it_land
     assert_eq!(folders, [b.join("f"), b.join("f/g")]);
     to.update(cx, |n, cx| n.record_moved(&b.join("f"), &b.join("h"), cx));
     let others = |cx: &mut TestAppContext| {
-        to.read_with(cx, |n, _| n.snapshot().complete().unwrap().others().to_vec())
+        to.read_with(cx, |n, _| {
+            n.snapshot().complete().unwrap().others().to_vec()
+        })
     };
     assert_eq!(others(cx), [b.join("h/g/img.png")], "a move inside it");
     to.update(cx, |n, cx| n.record_removed(&b.join("h"), cx));

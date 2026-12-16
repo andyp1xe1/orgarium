@@ -28,7 +28,15 @@ pub(super) fn create_named_note(
         let path = canon.into_path_buf();
         let folders = path.parent().map(Path::to_path_buf).into_iter().collect();
         let files = vec![path.clone()];
-        arrived(runtime::Arrivals { files, folders, others: Vec::new() }, cx).await;
+        arrived(
+            runtime::Arrivals {
+                files,
+                folders,
+                others: Vec::new(),
+            },
+            cx,
+        )
+        .await;
         Ok(path)
     })
 }
@@ -277,7 +285,8 @@ async fn complete_at(
     let scope = Scope::Folder(root.to_path_buf());
     let notebook = cx.update(|cx| acquire_notebook(scope, cx));
     let complete = notebook.update(cx, |n, cx| n.complete(cx)).await;
-    let complete = complete.ok_or_else(|| Failed::Other("The notebook could not be read.".into()))?;
+    let complete =
+        complete.ok_or_else(|| Failed::Other("The notebook could not be read.".into()))?;
     Ok((notebook, complete))
 }
 
@@ -312,7 +321,15 @@ pub(super) fn copy_path(
             })
             .await?;
         let (files, folders) = (copied.files, copied.folders);
-        arrived(runtime::Arrivals { files, folders, others: Vec::new() }, cx).await;
+        arrived(
+            runtime::Arrivals {
+                files,
+                folders,
+                others: Vec::new(),
+            },
+            cx,
+        )
+        .await;
         cx.update(refresh_dashboards);
         Ok(copied.to)
     })

@@ -78,10 +78,12 @@ impl Notebook {
                         }
                     }
                 };
-                let first = |nb: &mut Self, cx: &mut Context<Self>| match nb.index.awaits_scan(initial_gen) {
-                    true => nb.start_scan_at(initial_gen, cx),
-                    false => nb.start_scan(cx),
-                };
+                let first =
+                    |nb: &mut Self, cx: &mut Context<Self>| match nb.index.awaits_scan(initial_gen)
+                    {
+                        true => nb.start_scan_at(initial_gen, cx),
+                        false => nb.start_scan(cx),
+                    };
                 if this.update(cx, first).is_err() {
                     return;
                 }
@@ -318,7 +320,8 @@ impl Notebook {
                 if nb.index.set_others(scan_gen, others) | dirs | listed {
                     nb.publish(cx);
                 }
-                nb.index.unread_first(files.into_iter().map(|n| n.path).collect())
+                nb.index
+                    .unread_first(files.into_iter().map(|n| n.path).collect())
             }) else {
                 return;
             };

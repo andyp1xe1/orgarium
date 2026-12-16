@@ -134,14 +134,22 @@ fn a_note_listed_but_unread_is_never_taken_for_one_read() {
     let b = root.join("b.org");
     assert!(idx.list(rescan, &[listed(&a), listed(&b)]));
     let snap = idx.snapshot();
-    assert_eq!(unread(&snap), [b.clone()], "a note read stays read when listed again");
+    assert_eq!(
+        unread(&snap),
+        std::slice::from_ref(&b),
+        "a note read stays read when listed again"
+    );
     assert_eq!(
         snap.progress(),
         Progress::CatchingUp,
         "a rescan's new note waits to be read"
     );
     let files: Vec<_> = snap.listed().map(|e| e.path().to_path_buf()).collect();
-    assert_eq!(files, [a.clone(), b.clone()], "every note file, read or not");
+    assert_eq!(
+        files,
+        [a.clone(), b.clone()],
+        "every note file, read or not"
+    );
 
     let refresh = idx.next_gen();
     let relisted = idx.next_gen();
@@ -206,7 +214,11 @@ fn the_first_scan_ends_once_and_a_rescan_never_takes_back_a_read_notebook() {
     let cases: [(&str, &[(Op, Progress)]); 9] = [
         (
             "empty notebook",
-            &[(Begin(1), Walking), (List(1, &[]), Found), (Finish(1, &[]), Done)],
+            &[
+                (Begin(1), Walking),
+                (List(1, &[]), Found),
+                (Finish(1, &[]), Done),
+            ],
         ),
         (
             "two chunks",
@@ -328,7 +340,11 @@ fn the_first_scan_ends_once_and_a_rescan_never_takes_back_a_read_notebook() {
             let snap = idx.snapshot();
             assert_eq!(idx.progress(), *progress, "{case}, step {i}");
             assert_eq!(snap.progress(), *progress, "{case}, step {i}");
-            assert_eq!(snap.complete().is_some(), *progress == Done, "{case}, step {i}");
+            assert_eq!(
+                snap.complete().is_some(),
+                *progress == Done,
+                "{case}, step {i}"
+            );
         }
     }
 }

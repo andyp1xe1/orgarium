@@ -319,12 +319,20 @@ fn a_recheck_clears_a_message_that_no_longer_holds_and_leaves_alone_a_field_unto
     assert_eq!(says.as_deref(), Some("Reading the notebook…"));
     reading.set(false);
     recheck(&h, cx);
-    assert_eq!(text(cx, "prompt-field-error"), None, "read, the message goes");
+    assert_eq!(
+        text(cx, "prompt-field-error"),
+        None,
+        "read, the message goes"
+    );
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     reading.set(true);
     recheck(&h, cx);
-    assert_eq!(text(cx, "prompt-field-error"), None, "waiting on its answer");
+    assert_eq!(
+        text(cx, "prompt-field-error"),
+        None,
+        "waiting on its answer"
+    );
     let events = h.read_with(cx, |h, _| h.events.clone());
     assert_eq!(events, [PromptEvent::Commit("Oat".into())]);
 }

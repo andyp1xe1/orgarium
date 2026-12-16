@@ -214,7 +214,10 @@ fn the_index_finds_the_notes_under_a_folder_and_the_links_into_it_or_to_an_id() 
 #[test]
 fn only_a_read_index_is_complete_and_a_partial_one_lists_what_it_found() {
     let nb = Path::new("nb");
-    let read = notes_in(&org_syntax::parse("* H\n:PROPERTIES:\n:ID: h\n:END:\n"), &nb.join("a.org"));
+    let read = notes_in(
+        &org_syntax::parse("* H\n:PROPERTIES:\n:ID: h\n:END:\n"),
+        &nb.join("a.org"),
+    );
     let read: Vec<_> = read.into_iter().map(std::sync::Arc::new).collect();
     let found = Listed {
         path: nb.join("b.org"),
@@ -231,10 +234,17 @@ fn only_a_read_index_is_complete_and_a_partial_one_lists_what_it_found() {
         assert!(index.complete().is_none(), "{progress:?}");
         assert_eq!(index.progress(), progress);
         let paths: Vec<_> = index.listed().map(|e| e.path().to_path_buf()).collect();
-        assert_eq!(paths, [nb.join("a.org"), nb.join("b.org")], "a heading is no file");
+        assert_eq!(
+            paths,
+            [nb.join("a.org"), nb.join("b.org")],
+            "a heading is no file"
+        );
         assert_eq!(index.read_so_far().len(), 2);
         assert_eq!(index.folders_so_far(), [nb.join("f")]);
-        assert_eq!(index.title_of("id:h", &nb.join("c.org")).as_deref(), Some("H"));
+        assert_eq!(
+            index.title_of("id:h", &nb.join("c.org")).as_deref(),
+            Some("H")
+        );
     }
     assert_eq!(Index::default().progress(), Progress::Walking);
     let index = Index::from(Complete::from_shared(nb.to_path_buf(), read));
@@ -246,5 +256,11 @@ fn only_a_read_index_is_complete_and_a_partial_one_lists_what_it_found() {
 #[test]
 #[should_panic(expected = "a partial index is never read")]
 fn a_partial_index_cannot_say_it_was_read() {
-    Index::partial(PathBuf::new(), Progress::Read, Vec::new(), Vec::new(), Vec::new());
+    Index::partial(
+        PathBuf::new(),
+        Progress::Read,
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+    );
 }

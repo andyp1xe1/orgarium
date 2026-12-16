@@ -147,7 +147,11 @@ pub(super) fn live_shell_at(path: &std::path::Path, cx: &App) -> Option<Entity<S
 pub(super) fn indexed_note(path: &std::path::Path, cx: &App) -> Option<notebook::Note> {
     for nb in live_notebooks(cx) {
         let snap = nb.read(cx).snapshot();
-        if let Some(n) = snap.read_so_far().iter().find(|n| !n.heading && n.path == path) {
+        if let Some(n) = snap
+            .read_so_far()
+            .iter()
+            .find(|n| !n.heading && n.path == path)
+        {
             return Some(notebook::Note::clone(n));
         }
     }

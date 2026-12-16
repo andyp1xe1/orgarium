@@ -67,7 +67,10 @@ async fn complete_answers_once_every_note_is_read_and_none_when_the_notebook_goe
     assert_eq!(paths(&answer), [root.join("a.org"), root.join("b.org")]);
     let again = watch(nb.update(cx, |n, cx| n.complete(cx)), cx);
     cx.run_until_parked();
-    assert!(matches!(*again.borrow(), Some(Some(_))), "once read, at once");
+    assert!(
+        matches!(*again.borrow(), Some(Some(_))),
+        "once read, at once"
+    );
 
     let gone = open(&root, cx);
     cx.run_until_parked();
@@ -90,7 +93,10 @@ async fn complete_both_waits_for_each_notebook_and_again_for_one_that_went_parti
     let same = watch(cx.update(|cx| Notebook::complete_both(&a, &a, cx)), cx);
     cx.run_until_parked();
     let (one, two) = same.borrow_mut().take().flatten().expect("one notebook");
-    assert_eq!((one.root(), two.root()), (a_root.as_path(), a_root.as_path()));
+    assert_eq!(
+        (one.root(), two.root()),
+        (a_root.as_path(), a_root.as_path())
+    );
 
     let walk = IoPause::before();
     let b = open(&b_root, cx);
@@ -157,7 +163,10 @@ async fn a_rescan_of_a_read_notebook_keeps_it_complete_unless_it_finds_new_notes
         step(&pause, cx);
         let snap = nb.read_with(cx, |n, _| n.snapshot());
         let done = snap.complete().expect("complete before the re-read ends");
-        assert!(paths(&done).contains(&new), "{replaced}: the new note first");
+        assert!(
+            paths(&done).contains(&new),
+            "{replaced}: the new note first"
+        );
         assert!(pause.try_take_started(), "{replaced}: the re-read goes on");
         drop(pause);
         cx.run_until_parked();
@@ -192,5 +201,9 @@ async fn a_first_scan_replaced_mid_read_or_before_it_starts_stays_partial_and_en
     let waited = watch(raced.update(cx, |n, cx| n.complete(cx)), cx);
     cx.run_until_parked();
     let done = waited.borrow_mut().take().flatten().expect("read");
-    assert_eq!(paths(&done), paths(&Complete::scan(&root)), "a scan racing open");
+    assert_eq!(
+        paths(&done),
+        paths(&Complete::scan(&root)),
+        "a scan racing open"
+    );
 }

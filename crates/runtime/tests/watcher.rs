@@ -378,7 +378,11 @@ async fn an_empty_folder_or_a_file_that_is_no_note_made_or_removed_reaches_the_i
     cx.run_until_parked();
     assert!(folders(cx).is_empty());
 
-    let others = |cx: &mut TestAppContext| nb.read_with(cx, |n, _| n.snapshot().complete().unwrap().others().to_vec());
+    let others = |cx: &mut TestAppContext| {
+        nb.read_with(cx, |n, _| {
+            n.snapshot().complete().unwrap().others().to_vec()
+        })
+    };
     let (img, hidden) = (root.join("img.png"), root.join(".img.png"));
     for (made, file) in [(true, &img), (true, &hidden), (false, &img)] {
         match made {

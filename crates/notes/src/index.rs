@@ -119,12 +119,15 @@ struct CompleteData {
 pub struct Complete(Arc<CompleteData>);
 
 #[derive(Clone, Debug)]
+struct PartialData {
+    core: Core,
+    stage: Progress,
+    unread: Vec<Listed>,
+}
+
+#[derive(Clone, Debug)]
 enum Inner {
-    Partial {
-        core: Core,
-        stage: Progress,
-        unread: Vec<Listed>,
-    },
+    Partial(Box<PartialData>),
     Complete(Complete),
 }
 
@@ -133,7 +136,13 @@ pub struct Index(Inner);
 
 impl Default for Index {
     fn default() -> Self {
-        Self::partial(PathBuf::new(), Progress::Walking, Vec::new(), Vec::new(), Vec::new())
+        Self::partial(
+            PathBuf::new(),
+            Progress::Walking,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        )
     }
 }
 
@@ -153,16 +162,16 @@ impl Index {
     ) -> Self {
         assert_ne!(progress, Progress::Read, "a partial index is never read");
         unread.sort();
-        Self(Inner::Partial {
+        Self(Inner::Partial(Box::new(PartialData {
             core: Core::new(root, notes, folders),
             stage: progress,
             unread,
-        })
+        })))
     }
 
     fn core(&self) -> &Core {
         match &self.0 {
-            Inner::Partial { core, .. } => core,
+            Inner::Partial(p) => &p.core,
             Inner::Complete(c) => &c.0.core,
         }
     }
@@ -170,13 +179,13 @@ impl Index {
     pub fn complete(&self) -> Option<Complete> {
         match &self.0 {
             Inner::Complete(c) => Some(c.clone()),
-            Inner::Partial { .. } => None,
+            Inner::Partial(_) => None,
         }
     }
 
     pub fn progress(&self) -> Progress {
         match &self.0 {
-            Inner::Partial { stage, .. } => *stage,
+            Inner::Partial(p) => p.stage,
             Inner::Complete(_) => Progress::Read,
         }
     }
@@ -191,7 +200,7 @@ impl Index {
 
     pub fn listed(&self) -> impl Iterator<Item = Entry<'_>> {
         let unread: &[Listed] = match &self.0 {
-            Inner::Partial { unread, .. } => unread,
+            Inner::Partial(p) => &p.unread,
             Inner::Complete(_) => &[],
         };
         let read = self.core().files().map(Entry::Read);
@@ -279,7 +288,11 @@ impl Complete {
         let notes = self.notes();
         let at = notes.partition_point(|n| n.path.as_path() < path);
         let read = notes.get(at).is_some_and(|n| n.path == path);
-        read || self.folders().iter().chain(self.others()).any(|d| d == path)
+        read || self
+            .folders()
+            .iter()
+            .chain(self.others())
+            .any(|d| d == path)
     }
 
     pub fn notes_under(&self, dir: &Path) -> &[Arc<Note>] {
