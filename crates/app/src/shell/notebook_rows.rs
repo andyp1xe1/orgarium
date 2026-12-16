@@ -2,7 +2,7 @@ use super::notebook_commands::FOLDER_ID;
 use super::notebook_tree::{Key, Note};
 use super::shown;
 use gpui::SharedString;
-use notebook::Index;
+use notebook::{Entry, Index};
 use std::collections::BTreeMap;
 use std::path::Path;
 use ui_kit::{Cell, Column, Icon, Row};
@@ -149,29 +149,30 @@ pub(super) fn matches(note: &Note, filter: &str) -> bool {
 }
 
 pub(super) fn notes_under(index: &Index, folder: &Path) -> Vec<Note> {
-    let read = (index.notes().iter()).filter(|n| !n.heading && n.path.starts_with(folder));
-    let read = read.map(|n| Note {
-        path: n.path.clone(),
-        title: n.title.clone(),
-        titled: n.titled,
-        folder: inside(folder, &n.path),
-        tags: n.tags.clone(),
-        id: n.id.clone(),
-        modified: n.modified,
-        read: true,
-    });
-    let unread = (index.unread().iter()).filter(|n| n.path.starts_with(folder));
-    let unread = unread.map(|n| Note {
-        path: n.path.clone(),
-        title: notebook::stem(&n.path),
-        titled: false,
-        folder: inside(folder, &n.path),
-        tags: Vec::new(),
-        id: None,
-        modified: n.modified,
-        read: false,
-    });
-    read.chain(unread).collect()
+    let under = index.listed().filter(|e| e.path().starts_with(folder));
+    let note = |entry: Entry| match entry {
+        Entry::Read(n) => Note {
+            path: n.path.clone(),
+            title: n.title.clone(),
+            titled: n.titled,
+            folder: inside(folder, &n.path),
+            tags: n.tags.clone(),
+            id: n.id.clone(),
+            modified: n.modified,
+            read: true,
+        },
+        Entry::Unread(n) => Note {
+            path: n.path.clone(),
+            title: notebook::stem(&n.path),
+            titled: false,
+            folder: inside(folder, &n.path),
+            tags: Vec::new(),
+            id: None,
+            modified: n.modified,
+            read: false,
+        },
+    };
+    under.map(note).collect()
 }
 
 pub(super) fn needs_read(key: Key, tree: bool, filter: &str) -> bool {

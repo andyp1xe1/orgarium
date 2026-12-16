@@ -217,31 +217,51 @@ fn drags_light_only_where_they_would_move(
 #[test]
 fn a_list_draws_once_the_keys_it_sorts_and_filters_by_are_known() {
     use super::notebook_tree::Key::{Modified, Tags, Title};
-    use notebook::{Index, Listed};
+    use notebook::{Index, Listed, Progress};
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
     let notebook = with_page(&frame, cx, |p, _| p.notebook().clone());
     let read = notebook.read_with(cx, |n, _| n.snapshot());
+    let done = read.complete().unwrap();
     let walked = |n: &std::sync::Arc<notebook::Note>| Listed {
         path: n.path.clone(),
         modified: n.modified,
     };
-    let from_walk = read.notes().iter().filter(|n| !n.heading).map(walked);
-    let listed = Index::from_notes(work.clone(), Vec::new(), false)
-        .with_unread(true, from_walk.collect())
-        .with_folders(read.folders().to_vec());
+    let from_walk = done.notes().iter().filter(|n| !n.heading).map(walked);
+    let folders = done.folders().to_vec();
+    let listed = Index::partial(
+        work.clone(),
+        Progress::Listed,
+        Vec::new(),
+        from_walk.collect(),
+        folders.clone(),
+    );
     let found = Listed {
         path: under(&work, "meetings/found.org"),
         modified: None,
     };
-    let rescanned = Index::from_shared(work.clone(), read.notes().to_vec(), true)
-        .with_unread(true, vec![found])
-        .with_folders(read.folders().to_vec());
+    let rescanned = Index::partial(
+        work.clone(),
+        Progress::CatchingUp,
+        done.notes().to_vec(),
+        vec![found],
+        folders.clone(),
+    );
+    let walking = Index::partial(
+        work.clone(),
+        Progress::Walking,
+        Vec::new(),
+        Vec::new(),
+        folders,
+    );
     let (listed, rescanned) = (std::sync::Arc::new(listed), std::sync::Arc::new(rescanned));
+    let walking = std::sync::Arc::new(walking);
     let id = |rel: &str| -> gpui::SharedString { runtime::encode_path(&under(&work, rel)).into() };
     let (plan, new) = (id("meetings/plan.org"), id("meetings/found.org"));
     let cases = [
+        (&walking, true, Title, "", false, false),
+        (&walking, false, Modified, "", false, false),
         (&listed, true, Title, "", true, false),
         (&listed, false, Title, "", false, false),
         (&listed, false, Modified, "", true, false),
@@ -273,7 +293,7 @@ fn a_list_draws_once_the_keys_it_sorts_and_filters_by_are_known() {
             })
         };
         let case = format!("{key:?} in the tree {in_tree}, filter {filter:?}");
-        assert_eq!(drawn(&plan, cx), shows, "{case}, read {}", snap.is_read());
+        assert_eq!(drawn(&plan, cx), shows, "{case}, {:?}", snap.progress());
         assert_eq!(
             drawn(&new, cx),
             shows_new,

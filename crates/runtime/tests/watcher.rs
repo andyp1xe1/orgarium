@@ -31,7 +31,7 @@ async fn notebook_applies_disk_modifications_and_deletions(cx: &mut TestAppConte
         )
     });
     cx.run_until_parked();
-    assert_eq!(nb.read_with(cx, |n, _| n.snapshot().notes().len()), 2);
+    assert_eq!(nb.read_with(cx, |n, _| n.snapshot().read_so_far().len()), 2);
 
     fs::write(&a, "#+title: Alpha External\n").unwrap();
     fs::remove_file(&b).unwrap();
@@ -41,7 +41,7 @@ async fn notebook_applies_disk_modifications_and_deletions(cx: &mut TestAppConte
     cx.run_until_parked();
 
     let snap = nb.read_with(cx, |n, _| n.snapshot());
-    assert_eq!(snap.notes().len(), 1);
+    assert_eq!(snap.read_so_far().len(), 1);
     assert_eq!(
         snap.title_of("file:a.org", &a).as_deref(),
         Some("Alpha External")
@@ -71,13 +71,13 @@ async fn watcher_coalesces_events_filters_hidden_and_rescans_on_errors(cx: &mut 
         )
     });
     cx.run_until_parked();
-    assert!(nb.read_with(cx, |n, _| n.snapshot().notes().is_empty()));
+    assert!(nb.read_with(cx, |n, _| n.snapshot().read_so_far().is_empty()));
 
     let published = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&published);
     let _sub = cx.update(|cx| {
         cx.subscribe(&nb, move |_, snap: &Arc<Index>, _| {
-            let paths: Vec<_> = snap.notes().iter().map(|n| n.path.clone()).collect();
+            let paths: Vec<_> = snap.read_so_far().iter().map(|n| n.path.clone()).collect();
             log.lock().unwrap().push(paths);
         })
     });
@@ -109,7 +109,7 @@ async fn watcher_coalesces_events_filters_hidden_and_rescans_on_errors(cx: &mut 
         "must publish one coalesced Changed([a, b]) update"
     );
     let snap = nb.read_with(cx, |n, _| n.snapshot());
-    assert_eq!(snap.notes().len(), 2);
+    assert_eq!(snap.read_so_far().len(), 2);
     assert_eq!(snap.title_of("file:a.org", &a).as_deref(), Some("A"));
     assert_eq!(snap.title_of("file:b.org", &a).as_deref(), Some("B"));
 
@@ -118,7 +118,7 @@ async fn watcher_coalesces_events_filters_hidden_and_rescans_on_errors(cx: &mut 
         .unwrap();
     cx.executor().advance_clock(WATCH_DEBOUNCE);
     cx.run_until_parked();
-    assert_eq!(nb.read_with(cx, |n, _| n.snapshot().notes().len()), 1);
+    assert_eq!(nb.read_with(cx, |n, _| n.snapshot().read_so_far().len()), 1);
 }
 
 #[gpui::test]
@@ -146,7 +146,7 @@ async fn directory_create_rename_and_remove_trigger_rescan(cx: &mut TestAppConte
     .unwrap();
     cx.executor().advance_clock(WATCH_DEBOUNCE);
     cx.run_until_parked();
-    assert_eq!(nb.read_with(cx, |n, _| n.snapshot().notes().len()), 1);
+    assert_eq!(nb.read_with(cx, |n, _| n.snapshot().read_so_far().len()), 1);
 
     let renamed = root.join("sub2");
     fs::rename(&sub, &renamed).unwrap();
@@ -160,7 +160,7 @@ async fn directory_create_rename_and_remove_trigger_rescan(cx: &mut TestAppConte
     cx.run_until_parked();
     let snap = nb.read_with(cx, |n, _| n.snapshot());
     assert_eq!(
-        snap.notes().len(),
+        snap.read_so_far().len(),
         1,
         "old path must be pruned after rename"
     );
@@ -177,7 +177,7 @@ async fn directory_create_rename_and_remove_trigger_rescan(cx: &mut TestAppConte
     .unwrap();
     cx.executor().advance_clock(WATCH_DEBOUNCE);
     cx.run_until_parked();
-    assert_eq!(nb.read_with(cx, |n, _| n.snapshot().notes().len()), 0);
+    assert_eq!(nb.read_with(cx, |n, _| n.snapshot().read_so_far().len()), 0);
 }
 
 #[test]
@@ -259,7 +259,7 @@ fn modified(
 fn note_paths(nb: &gpui::Entity<Notebook>, cx: &mut TestAppContext) -> Vec<std::path::PathBuf> {
     nb.read_with(cx, |n, _| {
         n.snapshot()
-            .notes()
+            .read_so_far()
             .iter()
             .map(|n| n.path.clone())
             .collect()
@@ -356,7 +356,7 @@ async fn an_empty_folder_or_a_file_that_is_no_note_made_or_removed_reaches_the_i
     });
     cx.run_until_parked();
     let folders =
-        |cx: &mut TestAppContext| nb.read_with(cx, |n, _| n.snapshot().folders().to_vec());
+        |cx: &mut TestAppContext| nb.read_with(cx, |n, _| n.snapshot().folders_so_far().to_vec());
     assert!(folders(cx).is_empty());
 
     let empty = root.join("empty");
@@ -378,7 +378,7 @@ async fn an_empty_folder_or_a_file_that_is_no_note_made_or_removed_reaches_the_i
     cx.run_until_parked();
     assert!(folders(cx).is_empty());
 
-    let others = |cx: &mut TestAppContext| nb.read_with(cx, |n, _| n.snapshot().others().to_vec());
+    let others = |cx: &mut TestAppContext| nb.read_with(cx, |n, _| n.snapshot().complete().unwrap().others().to_vec());
     let (img, hidden) = (root.join("img.png"), root.join(".img.png"));
     for (made, file) in [(true, &img), (true, &hidden), (false, &img)] {
         match made {

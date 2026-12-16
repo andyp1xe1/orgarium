@@ -473,7 +473,7 @@ pub(super) fn offer(
     cx: &mut Context<TextPage>,
 ) {
     let notes = snap
-        .notes()
+        .read_so_far()
         .iter()
         .filter(|n| n.path != from || n.heading)
         .map(|n| NoteRef {

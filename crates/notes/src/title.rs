@@ -89,10 +89,10 @@ pub fn free_path(
     path: &Path,
     name: &str,
     note: bool,
-    held: impl Fn(&Path) -> bool,
+    held: impl Fn(&Path) -> Result<bool, String>,
 ) -> Result<PathBuf, String> {
     let to = renamed_path(path, name, note)?;
-    match !same_name(path, &to) && held(&to) {
+    match !same_name(path, &to) && held(&to)? {
         true => Err(taken(&to)),
         false => Ok(to),
     }

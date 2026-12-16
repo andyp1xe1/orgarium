@@ -6,7 +6,7 @@ use crate::watch::{
     WatchEvent, WatchSource, Watches, debounce_loop, start_os_watcher, walk_watched,
 };
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Priority, Subscription, Task};
-use notebook::{Filter, Index, Note, Scope, notes_in, notes_read};
+use notebook::{Complete, Filter, Index, Note, Scope, notes_in, notes_read};
 use org_model::Document;
 use std::collections::{BTreeSet, HashSet};
 use std::io::ErrorKind;
@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 const INDEX_BATCH_SIZE: usize = 32;
+const READ_TRIES: usize = 3;
 struct CancelOnDrop(Arc<AtomicBool>);
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
@@ -37,7 +38,7 @@ pub struct Notebook {
     pending_refresh: BTreeSet<PathBuf>,
     refresh_task: Option<Task<()>>,
     refresh_waiters: Vec<async_channel::Sender<()>>,
-    ready_waiters: Vec<async_channel::Sender<()>>,
+    complete_waiters: Vec<async_channel::Sender<Complete>>,
 }
 
 impl EventEmitter<Arc<Index>> for Notebook {}
@@ -54,6 +55,7 @@ impl Notebook {
             // Reserve generation 1 synchronously so any live update before the OS watcher starts
             // outranks the initial scan and is never dropped by `finish_scan`.
             let initial_gen = index.next_gen();
+            index.begin_scan(initial_gen);
             let snapshot = index.snapshot();
             let watched = scope.clone();
             let _store_events = cx.subscribe(&store, Self::on_store);
@@ -76,10 +78,11 @@ impl Notebook {
                         }
                     }
                 };
-                if this
-                    .update(cx, |nb, cx| nb.start_scan_at(initial_gen, cx))
-                    .is_err()
-                {
+                let first = |nb: &mut Self, cx: &mut Context<Self>| match nb.index.awaits_scan(initial_gen) {
+                    true => nb.start_scan_at(initial_gen, cx),
+                    false => nb.start_scan(cx),
+                };
+                if this.update(cx, first).is_err() {
                     return;
                 }
                 if let Some(rx) = rx {
@@ -100,7 +103,7 @@ impl Notebook {
                 pending_refresh: BTreeSet::new(),
                 refresh_task: None,
                 refresh_waiters: Vec::new(),
-                ready_waiters: Vec::new(),
+                complete_waiters: Vec::new(),
             }
         })
     }
@@ -169,7 +172,9 @@ impl Notebook {
 
     pub fn record_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) -> Arrivals {
         self.pending_refresh.retain(|p| !p.starts_with(from));
-        let (changed, arrivals, reread) = self.index.moved(from, to);
+        let filter = Arc::clone(&self.filter);
+        let keep = |p: &Path| filter.covers(p, false);
+        let (changed, arrivals, reread) = self.index.moved(from, to, keep);
         if changed {
             self.publish(cx);
         }
@@ -179,24 +184,22 @@ impl Notebook {
 
     pub fn record_arrived(&mut self, arrivals: &Arrivals, cx: &mut Context<Self>) {
         let mut changed = false;
-        for dir in arrivals
-            .folders
-            .iter()
-            .filter(|d| self.filter.holds(d, true))
-        {
+        for dir in (arrivals.folders.iter()).filter(|d| self.filter.holds(d, true)) {
             changed |= self.index.add_folder(dir.clone());
         }
-        for file in arrivals
-            .others
-            .iter()
-            .filter(|f| self.filter.holds(f, false))
-        {
-            changed |= self.index.mark_other(file.clone(), true);
+        let mut notes = Vec::new();
+        for file in arrivals.files.iter().chain(&arrivals.others) {
+            if self.filter.covers(file, false) {
+                notes.push(file.clone());
+            } else if self.filter.holds(file, false) {
+                changed |= self.index.mark_other(file.clone(), true);
+            }
         }
+        changed |= self.index.list_arrived(&notes);
         if changed {
             self.publish(cx);
         }
-        self.refresh_paths(arrivals.files.iter().cloned(), cx);
+        self.refresh_paths(notes, cx);
     }
 
     pub fn record_removed(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
@@ -290,6 +293,7 @@ impl Notebook {
     }
 
     fn start_scan_at(&mut self, scan_gen: u64, cx: &mut Context<Self>) {
+        self.index.begin_scan(scan_gen);
         let (scope, batch_size) = (self.scope.clone(), self.batch_size);
         let watches = self.watches.clone();
         self.scan_task = Some(cx.spawn(async move |this, cx| {
@@ -304,21 +308,20 @@ impl Notebook {
             let scan = unblock(&bg, walk).await;
             let (files, folders, others) = (scan.notes, scan.folders, scan.others);
             let filter = scan.filter;
-            if cancel.load(Ordering::Acquire)
-                || this
-                    .update(cx, |nb, cx| {
-                        nb.filter = Arc::new(filter);
-                        let dirs = nb.index.set_folders(scan_gen, folders);
-                        let listed = nb.index.list(scan_gen, &files);
-                        if nb.index.set_others(scan_gen, others) | dirs | listed {
-                            nb.publish(cx);
-                        }
-                    })
-                    .is_err()
-            {
+            if cancel.load(Ordering::Acquire) {
                 return;
             }
-            let files: Vec<PathBuf> = files.into_iter().map(|n| n.path).collect();
+            let Ok(files) = this.update(cx, |nb, cx| {
+                nb.filter = Arc::new(filter);
+                let dirs = nb.index.set_folders(scan_gen, folders);
+                let listed = nb.index.list(scan_gen, &files);
+                if nb.index.set_others(scan_gen, others) | dirs | listed {
+                    nb.publish(cx);
+                }
+                nb.index.unread_first(files.into_iter().map(|n| n.path).collect())
+            }) else {
+                return;
+            };
             let mut seen: HashSet<PathBuf> = files.iter().cloned().collect();
             for chunk in files.chunks(batch_size) {
                 if cancel.load(Ordering::Acquire) {
@@ -379,21 +382,42 @@ impl Notebook {
         }));
     }
 
-    pub fn when_ready(&mut self, cx: &mut Context<Self>) -> Task<bool> {
-        if self.snapshot.is_ready() {
-            return Task::ready(true);
+    pub fn complete(&mut self, cx: &mut Context<Self>) -> Task<Option<Complete>> {
+        if let Some(complete) = self.snapshot.complete() {
+            return Task::ready(Some(complete));
         }
         let (tx, rx) = async_channel::bounded(1);
-        self.ready_waiters.push(tx);
-        cx.spawn(async move |_, _| rx.recv().await.is_ok())
+        self.complete_waiters.push(tx);
+        cx.spawn(async move |_, _| rx.recv().await.ok())
+    }
+
+    pub fn complete_both(
+        a: &Entity<Self>,
+        b: &Entity<Self>,
+        cx: &mut App,
+    ) -> Task<Option<(Complete, Complete)>> {
+        let same = a == b;
+        let (a, b) = (a.downgrade(), b.downgrade());
+        cx.spawn(async move |cx| {
+            loop {
+                let first = a.update(cx, |nb, cx| nb.complete(cx)).ok()?.await?;
+                if same {
+                    return Some((first.clone(), first));
+                }
+                let second = b.update(cx, |nb, cx| nb.complete(cx)).ok()?.await?;
+                if let Some(first) = a.read_with(cx, |nb, _| nb.snapshot.complete()).ok()? {
+                    return Some((first, second));
+                }
+            }
+        })
     }
 
     fn publish(&mut self, cx: &mut Context<Self>) {
         let snap = self.index.snapshot();
         self.snapshot = Arc::clone(&snap);
-        if snap.is_ready() {
-            for tx in self.ready_waiters.drain(..) {
-                _ = tx.try_send(());
+        if let Some(complete) = snap.complete() {
+            for tx in self.complete_waiters.drain(..) {
+                _ = tx.try_send(complete.clone());
             }
         }
         cx.emit(snap);
@@ -412,9 +436,8 @@ async fn read_and_parse(
             if rc.load(Ordering::Acquire) {
                 break;
             }
-            match notebook::read_text(&path) {
+            match read_retrying(&path) {
                 Ok((src, modified)) => raw.push((path, src, modified)),
-                Err(e) if matches!(e.kind(), ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
                 Err(_) => removed.push(path),
             }
         }
@@ -434,4 +457,14 @@ async fn read_and_parse(
         })
         .await;
     (parsed, removed)
+}
+
+fn read_retrying(path: &Path) -> std::io::Result<(String, Option<SystemTime>)> {
+    let mut tries = 1;
+    loop {
+        match notebook::read_text(path) {
+            Err(e) if e.kind() == ErrorKind::Interrupted && tries < READ_TRIES => tries += 1,
+            read => return read,
+        }
+    }
 }

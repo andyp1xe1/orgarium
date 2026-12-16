@@ -1,6 +1,6 @@
 #![allow(clippy::disallowed_types, clippy::disallowed_methods, reason = "tests")]
 use gpui::{AppContext, TestAppContext};
-use notebook::{Index, Scope, notes_in};
+use notebook::{Complete, Entry, Index, Progress, Scope, notes_in};
 use runtime::test_support::IoPause;
 use runtime::{
     CanonicalPath, DiskState, DocumentStore, Input, LiveIndex, NoteReader, Notebook, WatchEvent,
@@ -18,6 +18,7 @@ fn live_index_pure_generation_ordering_and_pruning() {
     let mut idx = LiveIndex::new(Scope::Folder(root));
 
     let scan_gen = idx.next_gen();
+    idx.list(scan_gen, &[]);
     assert!(idx.upsert(
         a.clone(),
         notes_in(&org_syntax::parse("#+title: Live A\n"), &a)
@@ -45,12 +46,11 @@ fn live_index_pure_generation_ordering_and_pruning() {
     let seen: HashSet<_> = [b.clone()].into_iter().collect();
     assert!(idx.finish_scan(scan_gen, &seen));
     let snap = idx.snapshot();
-    assert!(snap.is_ready());
-    assert_eq!(snap.notes().len(), 2);
+    assert_eq!(snap.complete().unwrap().notes().len(), 2);
 
     assert!(idx.remove(b.clone()));
     assert!(!idx.remove(b));
-    assert_eq!(idx.snapshot().notes().len(), 1);
+    assert_eq!(idx.snapshot().read_so_far().len(), 1);
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn deleted_note_stays_gone_when_older_refresh_arrives_after_scan() {
 
     assert!(!idx.apply_changes(old_refresh_gen, vec![(a.clone(), notes_a)], vec![]));
     assert_eq!(idx.snapshot().title_of("file:a.org", &b), None);
-    assert_eq!(idx.snapshot().notes().len(), 1);
+    assert_eq!(idx.snapshot().read_so_far().len(), 1);
 }
 
 #[gpui::test]
@@ -111,7 +111,7 @@ async fn background_scan_lists_every_note_from_the_walk_then_reads_them_in_batch
         cx.subscribe(&nb, move |_, snap: &Arc<Index>, _| {
             log.lock()
                 .unwrap()
-                .push((snap.notes().len(), snap.is_ready()));
+                .push((snap.read_so_far().len(), snap.progress()));
         })
     });
 
@@ -121,9 +121,10 @@ async fn background_scan_lists_every_note_from_the_walk_then_reads_them_in_batch
     cx.run_until_parked();
     assert!(pause.try_take_started(), "batch 1 paused");
     let listed = nb.read_with(cx, |n, _| n.snapshot());
-    assert!(listed.is_listed() && !listed.is_ready() && listed.notes().is_empty());
-    let from_walk: Vec<_> = (listed.unread().iter())
-        .map(|n| (n.path.clone(), n.modified))
+    assert_eq!(listed.progress(), Progress::Listed);
+    assert!(listed.read_so_far().is_empty());
+    let from_walk: Vec<_> = (listed.listed())
+        .map(|e| (e.path().to_path_buf(), e.modified()))
         .collect();
     let on_disk = (0..5).map(|i| {
         let path = root.join(format!("n{i}.org"));
@@ -131,18 +132,18 @@ async fn background_scan_lists_every_note_from_the_walk_then_reads_them_in_batch
         (path, modified)
     });
     assert_eq!(from_walk, on_disk.collect::<Vec<_>>());
-    let ready = nb.update(cx, |n, cx| n.when_ready(cx));
+    let ready = nb.update(cx, |n, cx| n.complete(cx));
 
     for (read, unread) in [(2, 3), (4, 1), (5, 0)] {
         pause.release();
         cx.run_until_parked();
         let snap = nb.read_with(cx, |n, _| n.snapshot());
-        assert_eq!((snap.notes().len(), snap.unread().len()), (read, unread));
+        let left = snap.listed().filter(|e| matches!(e, Entry::Unread(_)));
+        assert_eq!((snap.read_so_far().len(), left.count()), (read, unread));
     }
 
-    let snap = nb.read_with(cx, |n, _| n.snapshot());
-    assert!(snap.is_ready());
-    let reference = Index::scan(&root);
+    let snap = nb.read_with(cx, |n, _| n.snapshot()).complete().unwrap();
+    let reference = Complete::scan(&root);
     assert_eq!(snap.notes(), reference.notes());
     assert_eq!(snap.lookup_id("ID-3"), Some(root.join("n3.org").as_path()));
     assert_eq!(
@@ -152,11 +153,11 @@ async fn background_scan_lists_every_note_from_the_walk_then_reads_them_in_batch
     );
     assert!(updates.lock().unwrap().len() >= 3);
     assert!(
-        ready.await,
+        ready.await.is_some(),
         "a wait from mid-read ends once the read is full"
     );
     assert!(
-        nb.update(cx, |n, cx| n.when_ready(cx)).await,
+        nb.update(cx, |n, cx| n.complete(cx)).await.is_some(),
         "and once read, at once"
     );
 }
@@ -233,7 +234,7 @@ async fn live_doc_override_wins_over_stale_scan_batch(cx: &mut TestAppContext) {
     pause.release();
     cx.run_until_parked();
     let snap = nb.read_with(cx, |n, _| n.snapshot());
-    assert!(snap.is_ready());
+    assert!(snap.complete().is_some());
     assert_eq!(
         snap.title_of("file:a.org", path.as_path()).as_deref(),
         Some("Live New")
@@ -266,6 +267,8 @@ async fn rescan_removes_deleted_notes_and_preserves_mid_scan_watcher_additions(
     assert_eq!(
         nb.read_with(cx, |n, _| n
             .snapshot()
+            .complete()
+            .unwrap()
             .lookup_id("gone-id")
             .map(ToOwned::to_owned)),
         Some(a.clone())
@@ -294,6 +297,8 @@ async fn rescan_removes_deleted_notes_and_preserves_mid_scan_watcher_additions(
     assert_eq!(
         nb.read_with(cx, |n, _| n
             .snapshot()
+            .complete()
+            .unwrap()
             .lookup_id("new-id")
             .map(ToOwned::to_owned)),
         Some(new_note.clone()),
@@ -302,8 +307,7 @@ async fn rescan_removes_deleted_notes_and_preserves_mid_scan_watcher_additions(
 
     pause.release();
     cx.run_until_parked();
-    let snap = nb.read_with(cx, |n, _| n.snapshot());
-    assert!(snap.is_ready());
+    let snap = nb.read_with(cx, |n, _| n.snapshot()).complete().unwrap();
     assert_eq!(snap.lookup_id("gone-id"), None);
     assert_eq!(snap.lookup_id("keep-id"), Some(b.as_path()));
     assert_eq!(snap.lookup_id("new-id"), Some(new_note.as_path()));
@@ -330,6 +334,8 @@ async fn invalid_utf8_file_is_removed_to_match_index_scan(cx: &mut TestAppContex
     assert_eq!(
         nb.read_with(cx, |n, _| n
             .snapshot()
+            .complete()
+            .unwrap()
             .lookup_id("bad-utf8")
             .map(ToOwned::to_owned)),
         Some(a.clone())
@@ -341,8 +347,8 @@ async fn invalid_utf8_file_is_removed_to_match_index_scan(cx: &mut TestAppContex
     });
     cx.run_until_parked();
 
-    let snap = nb.read_with(cx, |n, _| n.snapshot());
-    let reference = Index::scan(&root);
+    let snap = nb.read_with(cx, |n, _| n.snapshot()).complete().unwrap();
+    let reference = Complete::scan(&root);
     assert_eq!(snap.notes(), reference.notes());
     assert_eq!(snap.lookup_id("bad-utf8"), None);
 }
@@ -451,8 +457,8 @@ async fn a_move_out_of_a_notebook_hands_its_notes_and_folders_to_the_one_it_land
     }
     cx.run_until_parked();
     let (gone, there) = (
-        from.read_with(cx, |n, _| n.snapshot()),
-        to.read_with(cx, |n, _| n.snapshot()),
+        from.read_with(cx, |n, _| n.snapshot()).complete().unwrap(),
+        to.read_with(cx, |n, _| n.snapshot()).complete().unwrap(),
     );
     assert!(
         gone.notes().is_empty() && gone.folders().is_empty() && gone.others().is_empty(),
@@ -474,7 +480,9 @@ async fn a_move_out_of_a_notebook_hands_its_notes_and_folders_to_the_one_it_land
     folders.sort();
     assert_eq!(folders, [b.join("f"), b.join("f/g")]);
     to.update(cx, |n, cx| n.record_moved(&b.join("f"), &b.join("h"), cx));
-    let others = |cx: &mut TestAppContext| to.read_with(cx, |n, _| n.snapshot().others().to_vec());
+    let others = |cx: &mut TestAppContext| {
+        to.read_with(cx, |n, _| n.snapshot().complete().unwrap().others().to_vec())
+    };
     assert_eq!(others(cx), [b.join("h/g/img.png")], "a move inside it");
     to.update(cx, |n, cx| n.record_removed(&b.join("h"), cx));
     assert!(others(cx).is_empty(), "a removal");

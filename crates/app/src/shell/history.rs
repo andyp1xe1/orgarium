@@ -3,10 +3,10 @@ use super::registry::focus_open_note;
 use super::{Arrival, Shell};
 use gpui::{App, AsyncWindowContext, Context, EventEmitter, WeakEntity, Window};
 use gpui_base::History;
-use notebook::{LinkTarget, PathChange, parse_link};
+use notebook::{Complete, LinkTarget, PathChange, parse_link};
 use runtime::spine::Key;
 use runtime::{CanonicalPath, SaveError};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Visit {
@@ -199,36 +199,6 @@ impl Shell {
         }
     }
 
-    fn resolve_target(
-        &mut self,
-        target: &str,
-        cx: &mut Context<Self>,
-    ) -> Option<(PathBuf, Option<String>)> {
-        let snap = self.notebook.read(cx).snapshot();
-        match parse_link(target, self.path.as_path()) {
-            Some(LinkTarget::Id(id)) => match snap.lookup_id(&id) {
-                Some(path) => Some((path.to_path_buf(), Some(id))),
-                None if !snap.is_ready() => {
-                    self.fail("Still indexing notebook...".into(), cx);
-                    None
-                }
-                None => {
-                    self.fail(format!("No note for {target}"), cx);
-                    None
-                }
-            },
-            Some(LinkTarget::File { path, .. }) => Some((path, None)),
-            Some(LinkTarget::External(url)) => {
-                cx.open_url(&url);
-                None
-            }
-            None => {
-                self.fail(format!("No note for {target}"), cx);
-                None
-            }
-        }
-    }
-
     pub fn follow(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.navigate(NavKind::Follow(target.to_owned()), window, cx);
     }
@@ -271,7 +241,8 @@ impl Shell {
                     return;
                 }
             };
-            let Some(to) = resolve_nav(&this, kind, cx).await else {
+            let leaving = (&from_path, flushed_rev);
+            let Some(to) = resolve_nav(&this, kind, leaving, cx).await else {
                 return;
             };
             let read = cx
@@ -354,6 +325,7 @@ struct Going {
 async fn resolve_nav(
     this: &WeakEntity<Shell>,
     kind: NavKind,
+    leaving: (&CanonicalPath, u64),
     cx: &mut AsyncWindowContext,
 ) -> Option<Going> {
     match kind {
@@ -362,21 +334,76 @@ async fn resolve_nav(
             arrival: Arrival::Caret(to.caret),
             step: Some(step),
         }),
-        NavKind::Follow(target) => {
-            if let Ok(wait) = this.update(cx, |s, cx| {
-                s.notebook.update(cx, |nb, cx| nb.when_refreshed(cx))
-            }) {
-                wait.await;
-            }
-            let (raw, id) = this
-                .update(cx, |s, cx| s.resolve_target(&target, cx))
-                .ok()??;
-            resolve_canon(this, raw, id, cx).await
-        }
+        NavKind::Follow(target) => follow(this, target, leaving, cx).await,
         NavKind::Open(raw) | NavKind::Show(raw) | NavKind::Restore(raw) => {
             resolve_canon(this, raw, None, cx).await
         }
     }
+}
+
+async fn follow(
+    this: &WeakEntity<Shell>,
+    target: String,
+    leaving: (&CanonicalPath, u64),
+    cx: &mut AsyncWindowContext,
+) -> Option<Going> {
+    let (raw, id) = match parse_link(&target, leaving.0.as_path()) {
+        Some(LinkTarget::Id(id)) => {
+            let index = complete_index(this, leaving, cx).await?;
+            (index.lookup_id(&id).map(Path::to_path_buf), Some(id))
+        }
+        Some(LinkTarget::File { path, .. }) => (Some(path), None),
+        Some(LinkTarget::External(url)) => {
+            _ = cx.update(|_, cx| cx.open_url(&url));
+            return None;
+        }
+        None => (None, None),
+    };
+    let Some(raw) = raw else {
+        _ = this.update(cx, |s, cx| s.fail(format!("No note for {target}"), cx));
+        return None;
+    };
+    resolve_canon(this, raw, id, cx).await
+}
+
+async fn complete_index(
+    this: &WeakEntity<Shell>,
+    (path, rev): (&CanonicalPath, u64),
+    cx: &mut AsyncWindowContext,
+) -> Option<Complete> {
+    loop {
+        rescoped(this, cx).await?;
+        let (notebook, refreshed) = this
+            .update(cx, |s, cx| {
+                if !s.still_at(path, rev, cx) {
+                    return None;
+                }
+                let refreshed = s.notebook.update(cx, |nb, cx| nb.when_refreshed(cx));
+                Some((s.notebook.clone(), refreshed))
+            })
+            .ok()??;
+        refreshed.await;
+        let complete = notebook.update(cx, |nb, cx| nb.complete(cx)).ok()?.await?;
+        if this.read_with(cx, |s, _| s.notebook == notebook).ok()? {
+            return Some(complete);
+        }
+    }
+}
+
+async fn rescoped(this: &WeakEntity<Shell>, cx: &mut AsyncWindowContext) -> Option<()> {
+    let (tx, rx) = async_channel::bounded(1);
+    let waiting = this
+        .update(cx, |s, cx| {
+            let done = move |_: &mut Shell, _: &Rescoped, _: &mut Context<Shell>| {
+                _ = tx.try_send(());
+            };
+            s.rescoping().then(|| cx.subscribe_self(done))
+        })
+        .ok()?;
+    if let Some(_rescoping) = waiting {
+        rx.recv().await.ok()?;
+    }
+    Some(())
 }
 
 async fn resolve_canon(

@@ -8,7 +8,7 @@ fn parsed(path: &Path, text: &str) -> Vec<Note> {
 }
 
 fn at(index: &Index, path: &Path) -> Arc<Note> {
-    let note = index.notes().iter().find(|n| n.path == path);
+    let note = index.read_so_far().iter().find(|n| n.path == path);
     Arc::clone(note.expect("the note is in the index"))
 }
 
@@ -28,7 +28,7 @@ fn a_snapshot_shares_every_note_a_change_left_alone_with_the_one_before() {
     let before = idx.snapshot();
 
     idx.upsert(a.clone(), parsed(&a, "#+title: A again\n"));
-    idx.moved(&c, &root.join("d.org"));
+    idx.moved(&c, &root.join("d.org"), |_| true);
     let rescan = idx.next_gen();
     idx.apply_changes(
         rescan,

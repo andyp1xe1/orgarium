@@ -1,4 +1,7 @@
-use notebook::{Index, Link, LinkTarget, Place, Scope, file_tags, locate, notes_in, parse_link};
+use notebook::{
+    Complete, Index, Link, LinkTarget, Listed, Place, Progress, Scope, file_tags, locate, notes_in,
+    parse_link,
+};
 use std::path::{Path, PathBuf};
 
 #[test]
@@ -27,7 +30,8 @@ fn indexes_titles_ids_and_resolves_links() {
     )
     .unwrap();
     std::fs::write(&b, "* Beta heading\n").unwrap();
-    let index = Index::scan(Scope::for_note(&a, &[] as &[PathBuf]).root());
+    std::fs::write(dir.join("pic.png"), "").unwrap();
+    let index = Complete::scan(Scope::for_note(&a, &[] as &[PathBuf]).root());
     let titles: Vec<_> = index
         .notes()
         .iter()
@@ -85,6 +89,7 @@ fn indexes_titles_ids_and_resolves_links() {
         (dir.join("c.org"), false),
         (sub.join("a"), false),
         (dir.join(".git"), false),
+        (dir.join("pic.png"), true),
     ] {
         assert_eq!(index.has(&path), held, "{}", path.display());
     }
@@ -179,7 +184,7 @@ fn the_index_finds_the_notes_under_a_folder_and_the_links_into_it_or_to_an_id() 
     let notes = texts
         .iter()
         .flat_map(|(rel, text)| notes_in(&org_syntax::parse(text), &at(rel)));
-    let index = Index::from_notes(nb.to_path_buf(), notes.collect(), true);
+    let index = Complete::from_notes(nb.to_path_buf(), notes.collect());
     let paths =
         |notes: Vec<&notebook::Note>| -> Vec<_> { notes.iter().map(|n| n.path.clone()).collect() };
     let under = index
@@ -204,4 +209,42 @@ fn the_index_finds_the_notes_under_a_folder_and_the_links_into_it_or_to_an_id() 
         "ids match as the index keys them"
     );
     assert_eq!(index.links_to_id("A").count(), 0);
+}
+
+#[test]
+fn only_a_read_index_is_complete_and_a_partial_one_lists_what_it_found() {
+    let nb = Path::new("nb");
+    let read = notes_in(&org_syntax::parse("* H\n:PROPERTIES:\n:ID: h\n:END:\n"), &nb.join("a.org"));
+    let read: Vec<_> = read.into_iter().map(std::sync::Arc::new).collect();
+    let found = Listed {
+        path: nb.join("b.org"),
+        modified: None,
+    };
+    for progress in [Progress::Walking, Progress::Listed, Progress::CatchingUp] {
+        let index = Index::partial(
+            nb.to_path_buf(),
+            progress,
+            read.clone(),
+            vec![found.clone()],
+            vec![nb.join("f")],
+        );
+        assert!(index.complete().is_none(), "{progress:?}");
+        assert_eq!(index.progress(), progress);
+        let paths: Vec<_> = index.listed().map(|e| e.path().to_path_buf()).collect();
+        assert_eq!(paths, [nb.join("a.org"), nb.join("b.org")], "a heading is no file");
+        assert_eq!(index.read_so_far().len(), 2);
+        assert_eq!(index.folders_so_far(), [nb.join("f")]);
+        assert_eq!(index.title_of("id:h", &nb.join("c.org")).as_deref(), Some("H"));
+    }
+    assert_eq!(Index::default().progress(), Progress::Walking);
+    let index = Index::from(Complete::from_shared(nb.to_path_buf(), read));
+    assert_eq!(index.progress(), Progress::Read);
+    let complete = index.complete().expect("a read index is complete");
+    assert_eq!(complete.lookup_id("H"), Some(nb.join("a.org").as_path()));
+}
+
+#[test]
+#[should_panic(expected = "a partial index is never read")]
+fn a_partial_index_cannot_say_it_was_read() {
+    Index::partial(PathBuf::new(), Progress::Read, Vec::new(), Vec::new(), Vec::new());
 }

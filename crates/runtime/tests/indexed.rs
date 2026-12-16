@@ -163,7 +163,7 @@ async fn the_index_holds_each_note_s_modified_time_and_links_as_on_disk(cx: &mut
     for (label, step, path, changes, links) in cases {
         apply(&opened, step, path, cx).await;
         let snap = opened.nb.read_with(cx, |n, _| n.snapshot());
-        let note = snap.notes().iter().find(|n| &n.path == path && !n.heading);
+        let note = snap.read_so_far().iter().find(|n| &n.path == path && !n.heading);
         let time = note.and_then(|n| n.modified);
         let disk = fs::metadata(path).unwrap().modified().ok();
         assert_eq!(time, disk, "{label}: the index holds the time on disk");

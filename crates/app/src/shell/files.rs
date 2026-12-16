@@ -2,12 +2,13 @@ use super::frame::{Frame, Shown};
 use super::history::{Listing, Screen};
 use super::move_links::snapshot_for_rewrite;
 use super::registry::{
-    bin, changed, frames, live_notebooks, live_shell_at, notebooks_holding, roots, store,
+    acquire_notebook, bin, changed, frames, live_notebooks, live_shell_at, notebooks_holding,
+    roots, store,
 };
 use gpui::{App, AsyncApp, Context, Entity, Task, Window};
-use notebook::PathChange;
+use notebook::{Complete, PathChange, Scope};
 use runtime::spine::Key;
-use runtime::{CanonicalPath, Links};
+use runtime::{CanonicalPath, Links, Notebook};
 use std::path::{Path, PathBuf};
 
 pub(super) fn create_named_note(
@@ -25,7 +26,9 @@ pub(super) fn create_named_note(
         let (canon, caret) = made.await?;
         cx.update(|cx| super::registry::opened(&canon, caret, cx));
         let path = canon.into_path_buf();
-        refresh_indexed(vec![path.clone()], cx).await;
+        let folders = path.parent().map(Path::to_path_buf).into_iter().collect();
+        let files = vec![path.clone()];
+        arrived(runtime::Arrivals { files, folders, others: Vec::new() }, cx).await;
         Ok(path)
     })
 }
@@ -215,11 +218,11 @@ async fn move_path_async(
     links: Links,
     cx: &mut AsyncApp,
 ) -> Result<PathBuf, Failed> {
-    save_open_under(&from, "moving", cx).await?;
-    let relink = match links {
-        Links::Rewrite { home } => Some((home, cx.update(|cx| snapshot_for_rewrite(&root, cx)))),
+    let waited = match links {
+        Links::Rewrite { home } => Some((home, complete_at(&root, cx).await?)),
         Links::AsWritten => None,
     };
+    save_open_under(&from, "moving", cx).await?;
     let f = from.clone();
     let to = cx
         .update(|cx| {
@@ -233,7 +236,11 @@ async fn move_path_async(
             })
         })
         .await?;
-    cx.update(|cx| {
+    let relink = cx.update(|cx| {
+        let relink = waited.map(|(home, (nb, waited))| {
+            let index = nb.read(cx).snapshot().complete().unwrap_or(waited);
+            (home, snapshot_for_rewrite(&index, cx))
+        });
         store(cx).update(cx, |s, cx| _ = s.rebind_under(&from, &to, cx));
         let notebooks = live_notebooks(cx);
         let mut arrivals = runtime::Arrivals::default();
@@ -255,11 +262,23 @@ async fn move_path_async(
         };
         paths_changed(change, &root, cx);
         refresh_dashboards(cx);
+        relink
     });
     if let Some((home, before)) = relink {
         super::move_links::rewrite_after_move(before, &from, &to, home, cx).await;
     }
     Ok(to)
+}
+
+async fn complete_at(
+    root: &Path,
+    cx: &mut AsyncApp,
+) -> Result<(Entity<Notebook>, Complete), Failed> {
+    let scope = Scope::Folder(root.to_path_buf());
+    let notebook = cx.update(|cx| acquire_notebook(scope, cx));
+    let complete = notebook.update(cx, |n, cx| n.complete(cx)).await;
+    let complete = complete.ok_or_else(|| Failed::Other("The notebook could not be read.".into()))?;
+    Ok((notebook, complete))
 }
 
 async fn save_open_under(path: &Path, doing: &str, cx: &mut AsyncApp) -> Result<(), String> {
@@ -292,17 +311,28 @@ pub(super) fn copy_path(
                 })
             })
             .await?;
-        cx.update(|cx| {
-            for dir in &copied.folders {
-                for nb in notebooks_holding([dir.as_path()], cx) {
-                    nb.update(cx, |n, cx| _ = n.record_folder(dir.clone(), cx));
-                }
-            }
-        });
-        refresh_indexed(copied.files, cx).await;
+        let (files, folders) = (copied.files, copied.folders);
+        arrived(runtime::Arrivals { files, folders, others: Vec::new() }, cx).await;
         cx.update(refresh_dashboards);
         Ok(copied.to)
     })
+}
+
+async fn arrived(arrivals: runtime::Arrivals, cx: &mut AsyncApp) {
+    let waiters: Vec<_> = cx.update(|cx| {
+        let arriving = (arrivals.files.iter()).chain(&arrivals.folders);
+        let holding = notebooks_holding(arriving.map(PathBuf::as_path), cx);
+        let arrive = |nb: Entity<Notebook>| {
+            nb.update(cx, |n, cx| {
+                n.record_arrived(&arrivals, cx);
+                n.when_refreshed(cx)
+            })
+        };
+        holding.into_iter().map(arrive).collect()
+    });
+    for w in waiters {
+        w.await;
+    }
 }
 
 pub(super) async fn refresh_indexed(paths: Vec<PathBuf>, cx: &mut AsyncApp) {

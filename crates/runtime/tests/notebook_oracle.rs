@@ -1,6 +1,6 @@
 #![allow(clippy::disallowed_types, clippy::disallowed_methods, reason = "tests")]
 use gpui::{AppContext, TestAppContext};
-use notebook::{Index, Note, Scope};
+use notebook::{Complete, Index, Note, Progress, Scope};
 use notify::event::{CreateKind, DataChange, Event, EventKind, ModifyKind, RemoveKind, RenameMode};
 use runtime::test_support::IoPause;
 use runtime::{
@@ -25,8 +25,12 @@ fn make_note(title: &str, ids: &[&str]) -> String {
 }
 
 fn assert_matches_scan(root: &Path, snap: &Index, ctx: &str) {
-    let reference = Index::scan(root);
-    let untimed = |i: &Index| {
+    assert_eq!(snap.progress(), Progress::Read, "{ctx}: every note read");
+    let Some(snap) = snap.complete() else {
+        panic!("{ctx}: a read index is complete");
+    };
+    let reference = Complete::scan(root);
+    let untimed = |i: &Complete| {
         let notes = i.notes().iter().map(|n| Note::clone(n));
         notes
             .map(|n| Note {
@@ -35,7 +39,7 @@ fn assert_matches_scan(root: &Path, snap: &Index, ctx: &str) {
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(untimed(snap), untimed(&reference), "{ctx}: notes mismatch");
+    assert_eq!(untimed(&snap), untimed(&reference), "{ctx}: notes mismatch");
     for note in reference.notes() {
         if let Some(id) = &note.id {
             assert_eq!(
@@ -349,8 +353,7 @@ async fn live_update_before_initial_scan_finishes_is_not_dropped(cx: &mut TestAp
         n.record_folder(sub.clone(), cx);
     });
     cx.run_until_parked();
-    let snap = nb.read_with(cx, |n, _| n.snapshot());
-    assert!(snap.is_ready());
+    let snap = nb.read_with(cx, |n, _| n.snapshot()).complete().unwrap();
     assert!(snap.notes().iter().any(|n| n.path == unsaved.as_path()));
     assert!(snap.folders().contains(&sub));
 }

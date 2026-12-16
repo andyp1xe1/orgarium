@@ -10,7 +10,7 @@ use gpui::{
     Render, SharedString, Styled, Subscription, Task, Window, div,
 };
 use note_page::style;
-use notebook::{Index, Scope};
+use notebook::{Index, Progress, Scope};
 use runtime::Notebook;
 use runtime::spine::{Key as Tab, Reach};
 use std::path::{Path, PathBuf};
@@ -65,8 +65,7 @@ pub struct NotebookTree {
     folders: Vec<String>,
     pub(super) held: Vec<super::naming::Held>,
     sort: (Key, bool),
-    listed: bool,
-    read: bool,
+    progress: Progress,
     pick: Option<Option<SharedString>>,
     pub(super) menu: Option<super::notebook_commands::Open>,
     pub(super) reveal: Option<SharedString>,
@@ -150,8 +149,7 @@ impl NotebookTree {
             folders: Vec::new(),
             held,
             sort: kept.sort,
-            listed: false,
-            read: false,
+            progress: Progress::Walking,
             pick: (!side).then_some(listing.selected),
             menu: None,
             reveal: None,
@@ -338,9 +336,9 @@ impl NotebookTree {
     fn load(&mut self, index: &Index, cx: &mut Context<Self>) {
         let folder = self.folder.clone();
         self.notes = notes_under(index, &folder);
-        let under = index.folders().iter().filter(|f| f.starts_with(&folder));
+        let under = (index.folders_so_far().iter()).filter(|f| f.starts_with(&folder));
         self.folders = under.map(|f| relative(&folder, f)).collect();
-        (self.listed, self.read) = (index.is_listed(), index.is_read());
+        self.progress = index.progress();
         self.show(cx);
     }
 
@@ -456,8 +454,8 @@ impl NotebookTree {
 
     fn known(&self, filter: &str) -> bool {
         match needs_read(self.sort.0, self.tree(), filter) {
-            true => self.read,
-            false => self.listed,
+            true => self.progress >= Progress::CatchingUp,
+            false => self.progress >= Progress::Listed,
         }
     }
 

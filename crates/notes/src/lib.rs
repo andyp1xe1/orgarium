@@ -1,15 +1,15 @@
+mod index;
 mod paths;
 mod rewrite;
 mod scope;
 mod title;
 use org_model::{BlockKind, Document, DrawerBody};
+pub use index::{Complete, Entry, Index, Progress};
 use paths::{Style, file_link, relative, resolve_file};
 pub use paths::{expand_home, home_dir, normalize, tilde, under_home};
 pub use rewrite::{PathChange, file_target, remap_path, rewrite_links_edits};
 pub use scope::{Filter, Listed, Scan, Scope, listed_root};
-use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 pub use title::{
     apply_edits, check_name, check_title, explicit_title, explicit_title_in, free_path,
@@ -63,18 +63,6 @@ fn link_to(target: &str, from: &Path) -> Option<Link> {
         LinkTarget::File { path, relative } => Some(Link::File { path, relative }),
         LinkTarget::External(_) => None,
     }
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct Index {
-    root: PathBuf,
-    notes: Vec<Arc<Note>>,
-    folders: Vec<PathBuf>,
-    others: Vec<PathBuf>,
-    maps: OnceLock<Maps>,
-    unread: Vec<Listed>,
-    listed: bool,
-    read: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -219,186 +207,5 @@ fn heading_title(doc: &Document, i: usize) -> String {
     match &doc.blocks[i].kind {
         BlockKind::Heading(h) => title::plain(&h.title),
         _ => String::new(),
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-struct Maps {
-    by_id: HashMap<String, usize>,
-    into_path: BTreeMap<PathBuf, Vec<usize>>,
-    to_id: HashMap<String, Vec<usize>>,
-}
-
-impl Maps {
-    fn of(notes: &[Arc<Note>]) -> Self {
-        let mut maps = Maps::default();
-        for (i, n) in notes.iter().enumerate() {
-            if let Some(id) = &n.id {
-                maps.by_id.entry(id.to_ascii_lowercase()).or_insert(i);
-            }
-            for link in &n.links {
-                match link {
-                    Link::File { path, .. } => maps.into_path.entry(path.clone()).or_default(),
-                    Link::Id(id) => maps.to_id.entry(id.to_ascii_lowercase()).or_default(),
-                }
-                .push(i);
-            }
-        }
-        maps
-    }
-}
-
-impl Index {
-    pub fn from_notes(root: PathBuf, notes: Vec<Note>, ready: bool) -> Self {
-        Self::from_shared(root, notes.into_iter().map(Arc::new).collect(), ready)
-    }
-
-    pub fn from_shared(root: PathBuf, mut notes: Vec<Arc<Note>>, ready: bool) -> Self {
-        notes.sort_by(|a, b| a.path.cmp(&b.path));
-        Self {
-            root,
-            notes,
-            folders: Vec::new(),
-            others: Vec::new(),
-            maps: OnceLock::new(),
-            unread: Vec::new(),
-            listed: ready,
-            read: ready,
-        }
-    }
-
-    pub fn with_folders(mut self, folders: Vec<PathBuf>) -> Self {
-        self.folders = folders;
-        self
-    }
-
-    pub fn with_others(mut self, others: Vec<PathBuf>) -> Self {
-        self.others = others;
-        self
-    }
-
-    pub fn scan(root: &Path) -> Self {
-        let mut notes = Vec::new();
-        let scan = Scope::Folder(root.to_path_buf()).scan(|| false);
-        for path in scan.notes.into_iter().map(|n| n.path) {
-            if let Ok((src, modified)) = read_text(&path) {
-                notes.extend(notes_read(&org_syntax::parse(&src), &path, modified));
-            }
-        }
-        let index = Self::from_notes(root.to_path_buf(), notes, true);
-        index.with_folders(scan.folders).with_others(scan.others)
-    }
-
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    pub fn notes(&self) -> &[Arc<Note>] {
-        &self.notes
-    }
-
-    pub fn folders(&self) -> &[PathBuf] {
-        &self.folders
-    }
-
-    pub fn others(&self) -> &[PathBuf] {
-        &self.others
-    }
-
-    pub fn with_unread(mut self, listed: bool, unread: Vec<Listed>) -> Self {
-        self.listed = listed || self.read;
-        self.unread = unread;
-        self.unread.sort();
-        self
-    }
-
-    pub fn unread(&self) -> &[Listed] {
-        &self.unread
-    }
-
-    pub fn note_files(&self) -> impl Iterator<Item = &Path> {
-        let read = self.notes.iter().filter(|n| !n.heading);
-        let read = read.map(|n| n.path.as_path());
-        read.chain(self.unread.iter().map(|n| n.path.as_path()))
-    }
-
-    pub fn is_listed(&self) -> bool {
-        self.listed
-    }
-
-    pub fn is_read(&self) -> bool {
-        self.read
-    }
-
-    pub fn is_ready(&self) -> bool {
-        self.read && self.unread.is_empty()
-    }
-
-    pub fn has(&self, path: &Path) -> bool {
-        let at = self.notes.partition_point(|n| n.path.as_path() < path);
-        let unread = self
-            .unread
-            .binary_search_by(|n| n.path.as_path().cmp(path))
-            .is_ok();
-        let read = self.notes.get(at).is_some_and(|n| n.path == path);
-        read || unread || self.folders.iter().any(|d| d == path)
-    }
-
-    fn maps(&self) -> &Maps {
-        self.maps.get_or_init(|| Maps::of(&self.notes))
-    }
-
-    pub fn notes_under(&self, dir: &Path) -> &[Arc<Note>] {
-        let start = self.notes.partition_point(|n| n.path.as_path() < dir);
-        let len = self.notes[start..].partition_point(|n| n.path.starts_with(dir));
-        &self.notes[start..start + len]
-    }
-
-    pub fn links_into(&self, dir: &Path) -> impl Iterator<Item = &Note> {
-        let under = self.maps().into_path.range(dir.to_path_buf()..);
-        let under = under.take_while(move |(target, _)| target.starts_with(dir));
-        under.flat_map(move |(_, from)| from.iter().map(move |&i| self.notes[i].as_ref()))
-    }
-
-    pub fn links_to_id(&self, id: &str) -> impl Iterator<Item = &Note> {
-        let from = self.maps().to_id.get(&id.to_ascii_lowercase());
-        from.into_iter()
-            .flatten()
-            .map(move |&i| self.notes[i].as_ref())
-    }
-
-    pub fn lookup_id(&self, id: &str) -> Option<&Path> {
-        let &i = self.maps().by_id.get(&id.to_ascii_lowercase())?;
-        Some(self.notes[i].path.as_path())
-    }
-
-    pub fn title_of(&self, target: &str, from: &Path) -> Option<String> {
-        match parse_link(target, from)? {
-            LinkTarget::Id(id) => {
-                let &i = self.maps().by_id.get(&id.to_ascii_lowercase())?;
-                Some(self.notes[i].title.clone())
-            }
-            LinkTarget::File { path, .. } => {
-                let start = self
-                    .notes
-                    .partition_point(|n| n.path.as_path() < path.as_path());
-                self.notes[start..]
-                    .iter()
-                    .take_while(|n| n.path == path)
-                    .find(|n| !n.heading)
-                    .map(|n| n.title.clone())
-            }
-            LinkTarget::External(_) => None,
-        }
-    }
-
-    pub fn target(note: &Note, from: &Path) -> String {
-        match &note.id {
-            Some(id) => format!("id:{id}"),
-            None => {
-                let base = from.parent().unwrap_or(Path::new("."));
-                format!("file:{}", rewrite::slash_path(&relative(&note.path, base)))
-            }
-        }
     }
 }

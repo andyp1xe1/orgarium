@@ -6,7 +6,7 @@ fn corpus_id_links_resolve() {
     let mut notes: Vec<_> = testkit::corpus_roots()
         .iter()
         .flat_map(|root| {
-            notebook::Index::scan(root)
+            notebook::Complete::scan(root)
                 .notes()
                 .iter()
                 .map(|n| notebook::Note::clone(n))
@@ -15,7 +15,7 @@ fn corpus_id_links_resolve() {
         .collect();
     notes.sort_by(|a, b| (&a.path, a.heading, &a.id).cmp(&(&b.path, b.heading, &b.id)));
     notes.dedup();
-    let index = notebook::Index::from_notes(Default::default(), notes, true);
+    let index = notebook::Complete::from_notes(Default::default(), notes);
     let (mut total, mut missing) = (0, 0);
     for note in index.notes().iter().filter(|n| !n.heading) {
         let doc = org_syntax::parse(&std::fs::read_to_string(&note.path).unwrap());
