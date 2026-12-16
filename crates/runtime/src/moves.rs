@@ -1,4 +1,4 @@
-use notebook::{Index, Link};
+use notebook::{Complete, Link};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,8 +34,8 @@ pub struct Moving<'a> {
     pub from: &'a Path,
     pub dir: &'a Path,
     pub kind: Kind,
-    pub from_index: &'a Index,
-    pub to_index: &'a Index,
+    pub from_index: &'a Complete,
+    pub to_index: &'a Complete,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,7 +79,7 @@ pub fn check_move(m: Moving) -> Move {
     }
 }
 
-fn lands(from: &Path, target: &Path, to_index: &Index) -> Lands {
+fn lands(from: &Path, target: &Path, to_index: &Complete) -> Lands {
     match (from.starts_with(target), to_index.has(target)) {
         (true, _) => Lands::Clash { can_replace: false },
         (false, true) => Lands::Clash { can_replace: true },

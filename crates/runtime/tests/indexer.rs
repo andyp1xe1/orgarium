@@ -67,6 +67,7 @@ fn deleted_note_stays_gone_when_older_refresh_arrives_after_scan() {
 
     let old_refresh_gen = idx.next_gen();
     let scan_gen = idx.next_gen();
+    idx.list(scan_gen, &[]);
 
     assert!(idx.apply_changes(scan_gen, vec![], vec![a.clone()]));
     let seen: HashSet<_> = [b.clone()].into_iter().collect();

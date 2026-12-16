@@ -294,3 +294,37 @@ fn a_check_says_what_is_wrong_as_you_type_and_enter_commits_only_what_passes(
         assert_eq!(h.read_with(cx, |h, _| h.events.clone()), want, "{what}");
     }
 }
+
+#[gpui::test]
+fn a_recheck_clears_a_message_that_no_longer_holds_and_leaves_alone_a_field_untouched_or_waiting(
+    cx: &mut TestAppContext,
+) {
+    let reading = Rc::new(std::cell::Cell::new(true));
+    let now = Rc::clone(&reading);
+    let check: Check = Rc::new(move |t, _| match (t, now.get()) {
+        ("", _) => Err("A name cannot be empty.".into()),
+        (_, true) => Err("Reading the notebook…".into()),
+        (_, false) => Ok(()),
+    });
+    let recheck = |h: &Entity<Asking>, cx: &mut VisualTestContext| {
+        h.update(cx, |h, cx| h.field.update(cx, |f, cx| f.recheck(cx)));
+        cx.run_until_parked();
+    };
+    let (h, cx) = ask(cx, "", Hint::new("Name", "make", "keep"), check);
+    recheck(&h, cx);
+    assert_eq!(text(cx, "prompt-field-error"), None, "untouched and empty");
+    cx.simulate_keystrokes("O a t");
+    cx.run_until_parked();
+    let says = text(cx, "prompt-field-error");
+    assert_eq!(says.as_deref(), Some("Reading the notebook…"));
+    reading.set(false);
+    recheck(&h, cx);
+    assert_eq!(text(cx, "prompt-field-error"), None, "read, the message goes");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    reading.set(true);
+    recheck(&h, cx);
+    assert_eq!(text(cx, "prompt-field-error"), None, "waiting on its answer");
+    let events = h.read_with(cx, |h, _| h.events.clone());
+    assert_eq!(events, [PromptEvent::Commit("Oat".into())]);
+}

@@ -142,6 +142,14 @@ impl PromptField {
         self.waiting
     }
 
+    pub fn recheck(&mut self, cx: &mut Context<Self>) {
+        if self.waiting || self.error.is_none() {
+            return;
+        }
+        let error = (self.check)(self.input.read(cx).value().trim(), cx).err();
+        self.show(error, cx);
+    }
+
     pub fn refuse(&mut self, error: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         (self.done, self.waiting) = (false, false);
         self.input.update(cx, |i, cx| {

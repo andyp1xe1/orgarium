@@ -1,4 +1,4 @@
-use notebook::Index;
+use notebook::Complete;
 use runtime::{Kind, Lands, Links, Move, MovePath, Moving, check_move, check_move_path};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -123,7 +123,7 @@ const CASES: [Case; 12] = [
     },
 ];
 
-fn notebooks(top: &Path) -> (PathBuf, PathBuf, [Index; 3]) {
+fn notebooks(top: &Path) -> (PathBuf, PathBuf, [Complete; 3]) {
     let (work, other) = (top.join("work"), top.join("other"));
     fs::create_dir_all(work.join("f/f")).unwrap();
     fs::create_dir(&other).unwrap();
@@ -138,13 +138,13 @@ fn notebooks(top: &Path) -> (PathBuf, PathBuf, [Index; 3]) {
         fs::write(work.join(rel), text).unwrap();
     }
     fs::write(other.join("m.org"), "").unwrap();
-    let (index, there) = (Index::scan(&work), Index::scan(&other));
+    let (index, there) = (Complete::scan(&work), Complete::scan(&other));
     fs::write(work.join("f/a.org"), "").unwrap();
     let lone = work.join("lone.org");
     let unsaved = notebook::notes_in(&org_syntax::parse("[[file:a.org]]\n"), &lone);
     let notes = index.notes().iter().filter(|n| n.path != lone).cloned();
     let unsaved = unsaved.into_iter().map(std::sync::Arc::new);
-    let live = Index::from_shared(work.clone(), notes.chain(unsaved).collect(), true);
+    let live = Complete::from_shared(work.clone(), notes.chain(unsaved).collect());
     (work, other, [index, there, live])
 }
 
