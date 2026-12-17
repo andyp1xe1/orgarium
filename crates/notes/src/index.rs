@@ -66,16 +66,23 @@ struct Core {
     root: PathBuf,
     notes: Vec<Arc<Note>>,
     folders: Vec<PathBuf>,
+    others: Vec<PathBuf>,
     maps: OnceLock<Maps>,
 }
 
 impl Core {
-    fn new(root: PathBuf, mut notes: Vec<Arc<Note>>, folders: Vec<PathBuf>) -> Self {
+    fn new(
+        root: PathBuf,
+        mut notes: Vec<Arc<Note>>,
+        folders: Vec<PathBuf>,
+        others: Vec<PathBuf>,
+    ) -> Self {
         notes.sort_by(|a, b| a.path.cmp(&b.path));
         Self {
             root,
             notes,
             folders,
+            others,
             maps: OnceLock::new(),
         }
     }
@@ -110,18 +117,12 @@ impl Core {
 }
 
 #[derive(Clone, Debug)]
-struct CompleteData {
-    core: Core,
-    others: Vec<PathBuf>,
-}
-
-#[derive(Clone, Debug)]
-pub struct Complete(Arc<CompleteData>);
+pub struct Complete(Arc<Core>);
 
 #[derive(Clone, Debug)]
 struct PartialData {
     core: Core,
-    stage: Progress,
+    progress: Progress,
     unread: Vec<Listed>,
 }
 
@@ -142,6 +143,7 @@ impl Default for Index {
             Vec::new(),
             Vec::new(),
             Vec::new(),
+            Vec::new(),
         )
     }
 }
@@ -159,12 +161,13 @@ impl Index {
         notes: Vec<Arc<Note>>,
         mut unread: Vec<Listed>,
         folders: Vec<PathBuf>,
+        others: Vec<PathBuf>,
     ) -> Self {
         assert_ne!(progress, Progress::Read, "a partial index is never read");
         unread.sort();
         Self(Inner::Partial(Box::new(PartialData {
-            core: Core::new(root, notes, folders),
-            stage: progress,
+            core: Core::new(root, notes, folders, others),
+            progress,
             unread,
         })))
     }
@@ -172,7 +175,7 @@ impl Index {
     fn core(&self) -> &Core {
         match &self.0 {
             Inner::Partial(p) => &p.core,
-            Inner::Complete(c) => &c.0.core,
+            Inner::Complete(c) => &c.0,
         }
     }
 
@@ -185,7 +188,7 @@ impl Index {
 
     pub fn progress(&self) -> Progress {
         match &self.0 {
-            Inner::Partial(p) => p.stage,
+            Inner::Partial(p) => p.progress,
             Inner::Complete(_) => Progress::Read,
         }
     }
@@ -211,6 +214,16 @@ impl Index {
         &self.core().folders
     }
 
+    pub fn taken(&self, path: &Path) -> bool {
+        let core = self.core();
+        self.listed().any(|e| crate::same_name(e.path(), path))
+            || core
+                .folders
+                .iter()
+                .chain(&core.others)
+                .any(|p| crate::same_name(p, path))
+    }
+
     pub fn title_of(&self, target: &str, from: &Path) -> Option<String> {
         self.core().title_of(target, from)
     }
@@ -232,14 +245,11 @@ impl Complete {
     }
 
     pub fn from_shared(root: PathBuf, notes: Vec<Arc<Note>>) -> Self {
-        Self(Arc::new(CompleteData {
-            core: Core::new(root, notes, Vec::new()),
-            others: Vec::new(),
-        }))
+        Self(Arc::new(Core::new(root, notes, Vec::new(), Vec::new())))
     }
 
     pub fn with_folders(mut self, folders: Vec<PathBuf>) -> Self {
-        Arc::make_mut(&mut self.0).core.folders = folders;
+        Arc::make_mut(&mut self.0).folders = folders;
         self
     }
 
@@ -261,7 +271,7 @@ impl Complete {
     }
 
     fn core(&self) -> &Core {
-        &self.0.core
+        &self.0
     }
 
     pub fn root(&self) -> &Path {

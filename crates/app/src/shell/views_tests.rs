@@ -48,7 +48,7 @@ fn with_views(work: &Path, cx: &mut VisualTestContext) {
     );
 }
 
-fn set_tabs(tabs: Vec<runtime::Tab>, cx: &mut VisualTestContext) {
+pub(super) fn set_tabs(tabs: Vec<runtime::Tab>, cx: &mut VisualTestContext) {
     let config = runtime::Config {
         tabs,
         ..Default::default()
@@ -57,7 +57,7 @@ fn set_tabs(tabs: Vec<runtime::Tab>, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn show(frame: &Entity<super::frame::Frame>, key: &Key, cx: &mut VisualTestContext) {
+pub(super) fn show(frame: &Entity<super::frame::Frame>, key: &Key, cx: &mut VisualTestContext) {
     cx.update(|window, cx| frame.update(cx, |f, cx| f.show_page(key.clone(), window, cx)));
     cx.run_until_parked();
 }
@@ -113,7 +113,7 @@ fn a_view_takes_a_drop_only_where_it_then_shows_it() {
 }
 
 #[test]
-fn the_menu_below_the_rows_shows_the_inbox_in_the_file_manager_once_it_is_read_made() {
+fn the_menu_below_the_rows_shows_the_inbox_in_the_file_manager_once_the_walk_finds_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
@@ -134,9 +134,10 @@ fn the_menu_below_the_rows_shows_the_inbox_in_the_file_manager_once_it_is_read_m
     let pause = runtime::test_support::IoPause::before();
     rescan(&frame, cx);
     assert!(pause.try_take_started());
+    assert!(!shows(cx), "not yet walked");
     pause.release();
     cx.run_until_parked();
-    assert!(!shows(cx), "made, while the notebook is partial");
+    assert!(shows(cx), "made, once the walk finds it while partial");
     drop(pause);
     cx.run_until_parked();
     assert!(shows(cx), "made, once read");

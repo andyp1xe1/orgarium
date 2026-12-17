@@ -47,7 +47,7 @@ fn a_note_keeps_its_org_and_a_folder_takes_the_name_as_it_is() {
 fn a_name_held_there_is_taken_but_not_by_the_one_renamed_and_a_title_is_one_line() {
     let note = Path::new("/n/work/plan.org");
     let held = [PathBuf::from("/n/work/Standup.org"), note.to_path_buf()];
-    let held = |to: &Path| Ok(held.iter().any(|h| same_name(h, to)));
+    let held = |to: &Path| held.iter().any(|h| same_name(h, to));
     let free = |name: &str, path: &Path, note: bool| free_path(path, name, note, held);
     let taken = Err("standup.org is there already".to_owned());
     assert_eq!(free("standup", note, true), taken, "whatever the case");

@@ -267,7 +267,21 @@ fn a_list_draws_once_the_keys_it_sorts_and_filters_by_are_known() {
             "{case}, a note found by a rescan"
         );
         let empty = with_page(&frame, cx, |p, cx| p.empty(cx));
-        assert_eq!(empty == "Reading the notebook…", !shows, "{case}");
+        if !shows {
+            assert_eq!(empty, "", "{case}");
+        }
+        if snap.progress() == notebook::Progress::Listed && !in_tree && key == Modified {
+            let (title, tags) = with_page(&frame, cx, |p, _| {
+                let n = p
+                    .notes
+                    .iter()
+                    .find(|n| n.path == under(&work, "meetings/plan.org"))
+                    .unwrap();
+                (n.title.clone(), n.tags.clone())
+            });
+            assert_eq!(title, "plan", "unread note shows its file name as title");
+            assert!(tags.is_empty(), "unread note shows no tags");
+        }
     }
 }
 
@@ -283,13 +297,18 @@ fn partials(work: &Path, done: &notebook::Complete) -> [std::sync::Arc<notebook:
         modified: None,
     };
     let at = |progress, read: &[std::sync::Arc<notebook::Note>], unread| {
-        let (root, folders) = (work.to_path_buf(), done.folders().to_vec());
+        let (root, folders, others) = (
+            work.to_path_buf(),
+            done.folders().to_vec(),
+            done.others().to_vec(),
+        );
         std::sync::Arc::new(Index::partial(
             root,
             progress,
             read.to_vec(),
             unread,
             folders,
+            others,
         ))
     };
     [

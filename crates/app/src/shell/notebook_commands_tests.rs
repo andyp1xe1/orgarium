@@ -486,5 +486,5 @@ fn a_rename_waiting_for_its_note_to_be_read_gives_way_to_a_name_typed_meanwhile(
 
 fn unread_only(root: &Path, walked: notebook::Listed) -> notebook::Index {
     let progress = notebook::Progress::CatchingUp;
-    notebook::Index::partial(root.into(), progress, vec![], vec![walked], vec![])
+    notebook::Index::partial(root.into(), progress, vec![], vec![walked], vec![], vec![])
 }

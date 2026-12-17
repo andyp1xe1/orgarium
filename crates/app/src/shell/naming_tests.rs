@@ -1,5 +1,8 @@
 use super::notebook_commands_tests::{field_error, page_on_plan, rescan, with_page, with_page_in};
-use super::tests::{app, real};
+use super::report_tests::alerted;
+use super::tests::{app, folder, real};
+use super::views_tests::{set_tabs, show};
+use runtime::spine::Key;
 use std::fs;
 
 #[test]
@@ -27,7 +30,7 @@ fn a_name_taken_after_the_prompt_opened_is_refused_from_the_notebook_s_current_s
 }
 
 #[test]
-fn a_name_check_says_it_is_reading_while_the_notebook_is_partial_and_answers_once_read() {
+fn a_name_check_refuses_a_path_the_walk_found_while_partial() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
@@ -37,37 +40,62 @@ fn a_name_check_says_it_is_reading_while_the_notebook_is_partial_and_answers_onc
     assert!(pause.try_take_started(), "the walk");
     pause.release();
     cx.run_until_parked();
+    let progress = with_page(&frame, cx, |p, cx| {
+        p.notebook().read(cx).snapshot().progress()
+    });
+    assert_eq!(progress, notebook::Progress::CatchingUp);
     with_page_in(&frame, cx, |p, w, cx| {
         p.new_note(p.folder.join("meetings"), w, cx)
     });
     cx.run_until_parked();
-    cx.simulate_input("late");
-    let reading = Some("Reading the notebook…".to_owned());
-    assert_eq!(field_error(cx), reading, "a new note found, not read");
+    cx.simulate_input("Late");
+    assert_eq!(
+        field_error(cx).as_deref(),
+        Some("Late.org is there already"),
+        "walked, not read yet"
+    );
     cx.simulate_keystrokes("enter");
-    assert_eq!(field_error(cx), reading, "Enter waits too");
+    assert_eq!(
+        field_error(cx).as_deref(),
+        Some("Late.org is there already"),
+        "Enter is refused too"
+    );
     drop(pause);
     cx.run_until_parked();
-    let taken = Some("late.org is there already".to_owned());
-    assert_eq!(field_error(cx), taken, "read, the check runs again");
 }
 
 #[test]
-fn a_new_folder_s_name_prompt_never_says_it_is_reading_once_the_notebook_was_read() {
+fn a_name_prompt_while_walking_refuses_an_unwalked_clash_through_the_disk() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
-    let (frame, _, cx) = page_on_plan(&mut app, &real(&dir));
-    with_page(&frame, cx, |p, cx| p.new_folder(p.folder.clone(), cx));
-    cx.run_until_parked();
-    let editing = with_page(&frame, cx, |p, cx| p.list.read(cx).editing());
-    assert!(editing.is_some(), "the new folder is named");
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    let other = real(&dir).join("other");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("Plan.org"), "kept\n").unwrap();
+    set_tabs(vec![folder(work), folder(other.clone())], cx);
     let pause = runtime::test_support::IoPause::before();
-    rescan(&frame, cx);
-    assert!(pause.try_take_started(), "the folder's rescan walks");
-    cx.simulate_input("x");
-    assert_eq!(field_error(cx), None, "while it walks");
-    pause.release();
+    show(&frame, &Key::Notebook(other.clone()), cx);
+    assert!(pause.try_take_started(), "the first walk");
+    assert_eq!(with_page(&frame, cx, |p, cx| p.empty(cx)), "");
+    pause.disarm();
+    with_page_in(&frame, cx, |p, w, cx| p.new_note(other.clone(), w, cx));
     cx.run_until_parked();
-    cx.simulate_input("y");
-    assert_eq!(field_error(cx), None, "while it reads again");
+    cx.simulate_input("plan");
+    assert_eq!(field_error(cx), None, "never says it is reading");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(alerted(cx), None);
+    assert_eq!(
+        field_error(cx).as_deref(),
+        Some("plan.org is there already"),
+        "refused on disk, whatever the case"
+    );
+    let editing = with_page(&frame, cx, |p, cx| p.list.read(cx).editing().is_some());
+    assert!(editing, "the prompt stays open");
+    assert_eq!(
+        fs::read_to_string(other.join("Plan.org")).unwrap(),
+        "kept\n"
+    );
+    drop(pause);
+    cx.run_until_parked();
 }

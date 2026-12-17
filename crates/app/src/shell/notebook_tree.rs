@@ -339,7 +339,6 @@ impl NotebookTree {
         let under = (index.folders_so_far().iter()).filter(|f| f.starts_with(&folder));
         self.folders = under.map(|f| relative(&folder, f)).collect();
         self.progress = index.progress();
-        self.list.update(cx, |l, cx| l.recheck(cx));
         self.show(cx);
     }
 
@@ -470,7 +469,7 @@ impl NotebookTree {
             self.notes.is_empty(),
             filter.is_empty(),
         ) {
-            (false, _, _) => "Reading the notebook…",
+            (false, _, _) => "",
             (true, true, _) => "No notes yet.",
             (_, false, false) => "No note matches the filter.",
             _ => "",

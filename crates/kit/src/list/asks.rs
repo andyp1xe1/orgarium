@@ -1,5 +1,5 @@
 use super::{ListEvent, ListState};
-use gpui::{App, Context, Pixels, Point, SharedString};
+use gpui::{Context, Pixels, Point, SharedString};
 
 /// What a list asks its owner to do, with the selected row or with no row.
 impl ListState {
@@ -13,13 +13,6 @@ impl ListState {
     pub(crate) fn paste(&mut self, cx: &mut Context<Self>) {
         if self.editing.borrow().is_none() {
             cx.emit(ListEvent::Paste(self.selected(cx)));
-        }
-    }
-
-    pub fn recheck(&self, cx: &mut App) {
-        let field = self.editing.borrow().as_ref().map(|e| e.field.clone());
-        if let Some(field) = field {
-            field.update(cx, |f, cx| f.recheck(cx));
         }
     }
 

@@ -230,6 +230,7 @@ fn only_a_read_index_is_complete_and_a_partial_one_lists_what_it_found() {
             read.clone(),
             vec![found.clone()],
             vec![nb.join("f")],
+            vec![nb.join("pic.png")],
         );
         assert!(index.complete().is_none(), "{progress:?}");
         assert_eq!(index.progress(), progress);
@@ -245,10 +246,39 @@ fn only_a_read_index_is_complete_and_a_partial_one_lists_what_it_found() {
             index.title_of("id:h", &nb.join("c.org")).as_deref(),
             Some("H")
         );
+        for (rel, taken) in [
+            ("a.org", true),
+            ("A.ORG", true),
+            ("b.org", true),
+            ("B.org", true),
+            ("f", true),
+            ("F", true),
+            ("pic.png", true),
+            ("PIC.PNG", true),
+            ("f/a.org", false),
+            ("c.org", false),
+        ] {
+            assert_eq!(index.taken(&nb.join(rel)), taken, "{progress:?} {rel}");
+        }
     }
     assert_eq!(Index::default().progress(), Progress::Walking);
-    let index = Index::from(Complete::from_shared(nb.to_path_buf(), read));
+    let complete = Complete::from_shared(nb.to_path_buf(), read)
+        .with_folders(vec![nb.join("f")])
+        .with_others(vec![nb.join("pic.png")]);
+    let index = Index::from(complete);
     assert_eq!(index.progress(), Progress::Read);
+    for (rel, taken) in [
+        ("a.org", true),
+        ("A.ORG", true),
+        ("f", true),
+        ("F", true),
+        ("pic.png", true),
+        ("PIC.PNG", true),
+        ("f/a.org", false),
+        ("b.org", false),
+    ] {
+        assert_eq!(index.taken(&nb.join(rel)), taken, "complete {rel}");
+    }
     let complete = index.complete().expect("a read index is complete");
     assert_eq!(complete.lookup_id("H"), Some(nb.join("a.org").as_path()));
 }
@@ -259,6 +289,7 @@ fn a_partial_index_cannot_say_it_was_read() {
     Index::partial(
         PathBuf::new(),
         Progress::Read,
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),

@@ -332,13 +332,13 @@ impl LiveIndex {
             }
         }
         let folders = self.folders.on().cloned().collect();
+        let others = self.others.on().cloned().collect();
         Arc::new(match self.progress() {
             Progress::Read => {
-                let others = self.others.on().cloned().collect();
                 let complete = Complete::from_shared(root, notes).with_folders(folders);
                 Index::from(complete.with_others(others))
             }
-            stage => Index::partial(root, stage, notes, unread, folders),
+            stage => Index::partial(root, stage, notes, unread, folders, others),
         })
     }
 }
