@@ -175,13 +175,14 @@ impl NotebookTree {
         let both = Notebook::complete_both(&put.notebook, &put.to, cx);
         self.pending_put = Some(cx.spawn_in(window, async move |this, cx| {
             let both = both.await;
-            _ = this.update_in(cx, |p, window, cx| match both {
-                Some((from, to)) => {
-                    if let Some(put) = still_held(put, cx) {
-                        p.put_into(put, &from, &to, window, cx)
-                    }
+            _ = this.update_in(cx, |p, window, cx| {
+                let Some(put) = still_held(put, cx) else {
+                    return;
+                };
+                match both {
+                    Some((from, to)) => p.put_into(put, &from, &to, window, cx),
+                    None => p.fail("The notebook could not be read.".into(), cx),
                 }
-                None => p.fail("The notebook could not be read.".into(), cx),
             });
         }));
     }

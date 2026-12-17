@@ -366,6 +366,11 @@ async fn follow(
     resolve_canon(this, raw, id, cx).await
 }
 
+enum Waited {
+    Rescoped,
+    Done(Option<Complete>),
+}
+
 async fn complete_index(
     this: &WeakEntity<Shell>,
     (path, rev): (&CanonicalPath, u64),
@@ -381,7 +386,7 @@ async fn complete_index(
                 }
                 let moved = tx.clone();
                 let rescoped = cx.subscribe_self(move |_, _: &Rescoped, _| {
-                    _ = moved.try_send(None);
+                    _ = moved.try_send(Waited::Rescoped);
                 });
                 let refreshed = s.notebook.update(cx, |nb, cx| nb.when_refreshed(cx));
                 Some((s.notebook.clone(), refreshed, rescoped))
@@ -391,15 +396,15 @@ async fn complete_index(
         let _complete = cx.spawn(async move |cx| {
             refreshed.await;
             let complete = read.update(cx, |nb, cx| nb.complete(cx));
-            _ = tx.send(complete.await).await;
+            _ = tx.send(Waited::Done(complete.await)).await;
         });
-        let complete = rx.recv().await.ok().flatten();
+        let waited = rx.recv().await.ok()?;
         let settled = this.update(cx, |s, cx| {
             let here = s.notebook == notebook && !s.rescoping();
             s.still_at(path, rev, cx).then_some(here)
         });
-        match (settled.ok()??, complete) {
-            (true, Some(complete)) => return Some(complete),
+        match (settled.ok()??, waited) {
+            (true, Waited::Done(complete)) => return complete,
             _ => continue,
         }
     }
