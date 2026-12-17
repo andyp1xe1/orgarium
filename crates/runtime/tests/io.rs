@@ -1,6 +1,6 @@
 use runtime::{
-    CanonicalPath, DiskState, compare_and_write, create_empty_note, hash_bytes, is_gone,
-    read_existing, read_note, write_state,
+    CanonicalPath, DiskState, compare_and_write, create_empty_note, create_named_note, hash_bytes,
+    is_gone, read_existing, read_note, rename_no_overwrite, write_state,
 };
 use std::fs;
 use std::io::ErrorKind;
@@ -149,4 +149,71 @@ fn a_path_under_a_file_is_gone() {
     let file = dir.path().join("was-a-folder");
     fs::write(&file, "").unwrap();
     assert!(is_gone(&file.join("note.org")));
+}
+
+#[test]
+fn create_and_rename_refuse_a_case_twin_and_allow_changing_only_a_file_s_own_case() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let (a, b) = (d.join("a.org"), d.join("Standup.org"));
+    fs::write(&a, "a").unwrap();
+    fs::write(&b, "b").unwrap();
+
+    assert_eq!(
+        create_named_note(d, "standup").unwrap_err(),
+        "standup.org is there already"
+    );
+    let err = rename_no_overwrite(&a, &d.join("standup.org")).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::AlreadyExists);
+    assert_eq!(err.to_string(), "standup.org is there already");
+
+    rename_no_overwrite(&a, &d.join("A.org")).unwrap();
+    assert_eq!(fs::read_to_string(d.join("A.org")).unwrap(), "a");
+
+    let twin = d.join("twin.org");
+    let upper = d.join("TWIN.org");
+    fs::write(&twin, "low").unwrap();
+    if fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&upper)
+        .is_ok()
+    {
+        fs::write(&upper, "up").unwrap();
+        let err = rename_no_overwrite(&twin, &upper).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(err.to_string(), "TWIN.org is there already");
+        assert_eq!(fs::read_to_string(&upper).unwrap(), "up");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn create_and_rename_refuse_a_broken_symlink() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let link = d.join("Dead.org");
+    let src = d.join("a.org");
+    std::os::unix::fs::symlink(d.join("missing.org"), &link).unwrap();
+    fs::write(&src, "a").unwrap();
+
+    assert_eq!(
+        create_named_note(d, "Dead").unwrap_err(),
+        "Dead.org is there already"
+    );
+    assert_eq!(
+        create_named_note(d, "dead").unwrap_err(),
+        "dead.org is there already"
+    );
+    for target in ["Dead.org", "dead.org"] {
+        let err = rename_no_overwrite(&src, &d.join(target)).unwrap_err();
+        assert_eq!(err.kind(), ErrorKind::AlreadyExists, "{target}");
+        assert_eq!(err.to_string(), format!("{target} is there already"));
+    }
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
 }

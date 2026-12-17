@@ -16,7 +16,7 @@ pub fn move_free(from: &Path, dir: &Path) -> io::Result<PathBuf> {
 }
 
 pub fn check_free(from: &Path, to: &Path) -> io::Result<()> {
-    if to.exists() && !notebook::same_name(from, to) {
+    if taken_on_disk(Some(from), to) {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
             notebook::taken(to),
@@ -25,9 +25,36 @@ pub fn check_free(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+fn taken_on_disk(from: Option<&Path>, to: &Path) -> bool {
+    let self_case = from.is_some_and(|f| notebook::same_name(f, to));
+    if !self_case && fs::symlink_metadata(to).is_ok() {
+        return true;
+    }
+    let Some(target) = to.file_name() else {
+        return false;
+    };
+    let dir = match to.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        Some(_) => Path::new("."),
+        None => return false,
+    };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    let own = self_case.then(|| from.and_then(Path::file_name)).flatten();
+    let wanted = dir.join(target);
+    entries.flatten().any(|e| {
+        let name = e.file_name();
+        own != Some(name.as_os_str()) && notebook::same_name(&e.path(), &wanted)
+    })
+}
+
 pub fn create_named_note(dir: &Path, raw: &str) -> Result<(PathBuf, String), String> {
     let path = notebook::renamed_path(&dir.join("_"), raw, true)?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    if taken_on_disk(None, &path) {
+        return Err(notebook::taken(&path));
+    }
     let title = notebook::stem(&path);
     let content = notebook::new_note_content(&title);
     let mut file = OpenOptions::new()
