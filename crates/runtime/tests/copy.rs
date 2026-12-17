@@ -1,5 +1,6 @@
-use runtime::{Links, copy_free, new_ids};
+use runtime::{Links, copy_as, copy_free, new_ids};
 use std::fs;
+use std::io::ErrorKind;
 
 const REWRITE: Links = Links::Rewrite { home: None };
 
@@ -8,18 +9,25 @@ fn a_taken_name_gets_the_first_free_number_before_a_file_s_extension() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     fs::write(d.join("plan.org"), "").unwrap();
-    fs::write(d.join("plan 2.org"), "").unwrap();
+    fs::write(d.join("PLAN 2.org"), "").unwrap();
     fs::create_dir_all(d.join("v1.2")).unwrap();
     fs::create_dir_all(d.join("src")).unwrap();
     fs::write(d.join("src/new.org"), "").unwrap();
+    fs::write(d.join("src/Plan.org"), "").unwrap();
     for (from, free) in [
-        ("plan.org", "plan 3.org"),
+        ("src/Plan.org", "Plan 3.org"),
         ("v1.2", "v1.2 2"),
         ("src/new.org", "new.org"),
     ] {
         let made = copy_free(&d.join(from), d, &REWRITE).unwrap();
         assert_eq!(made.to, d.join(free), "{from}");
     }
+    let err = copy_as(&d.join("src/new.org"), &d.join("PLAN.org"), &REWRITE).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::AlreadyExists);
+    assert_eq!(err.to_string(), "PLAN.org is there already");
+    let err = copy_as(&d.join("src"), &d.join("V1.2"), &REWRITE).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::AlreadyExists);
+    assert_eq!(err.to_string(), "V1.2 is there already");
 }
 
 #[test]

@@ -1,6 +1,7 @@
 use runtime::{
-    CanonicalPath, DiskState, compare_and_write, create_empty_note, create_named_note, hash_bytes,
-    is_gone, read_existing, read_note, rename_no_overwrite, write_state,
+    CanonicalPath, DiskState, compare_and_write, create_empty_note, create_folder,
+    create_named_note, create_untitled_note, hash_bytes, is_gone, move_free, read_existing,
+    read_note, rename_no_overwrite, write_state,
 };
 use std::fs;
 use std::io::ErrorKind;
@@ -219,4 +220,29 @@ fn create_and_rename_refuse_a_broken_symlink() {
             .file_type()
             .is_symlink()
     );
+}
+
+#[test]
+fn free_name_creators_skip_case_twins() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir(d.join("untitled folder")).unwrap();
+    fs::create_dir(d.join("UNTITLED FOLDER 2")).unwrap();
+    let folder = create_folder(d).unwrap();
+    assert_eq!(folder, d.join("Untitled folder 3"));
+    assert!(folder.is_dir());
+
+    fs::write(d.join("untitled.org"), "old").unwrap();
+    let (note, _) = create_untitled_note(d).unwrap();
+    assert_eq!(note, d.join("Untitled 2.org"));
+    assert_eq!(fs::read_to_string(d.join("untitled.org")).unwrap(), "old");
+
+    fs::create_dir(d.join("sub")).unwrap();
+    let src = d.join("sub/Plan.org");
+    fs::write(&src, "moved").unwrap();
+    fs::write(d.join("plan.org"), "one").unwrap();
+    fs::write(d.join("PLAN 2.org"), "two").unwrap();
+    let landed = move_free(&src, d).unwrap();
+    assert_eq!(landed, d.join("Plan 3.org"));
+    assert_eq!(fs::read_to_string(&landed).unwrap(), "moved");
 }

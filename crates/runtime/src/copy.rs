@@ -94,12 +94,7 @@ fn copy_to(
 ) -> io::Result<Copied> {
     let kind = from.symlink_metadata()?.file_type();
     let (to, top) = place(&mut |path| {
-        if crate::files::clash_on_disk(None, path).is_some() {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                notebook::taken(path),
-            ));
-        }
+        crate::files::require_free(None, path)?;
         match copy_entry(from, path, kind, links.relink(from, path))? {
             #[cfg(not(unix))]
             Made::Skipped => Err(io::Error::new(

@@ -16,7 +16,11 @@ pub fn move_free(from: &Path, dir: &Path) -> io::Result<PathBuf> {
 }
 
 pub fn check_free(from: &Path, to: &Path) -> io::Result<()> {
-    if clash_on_disk(Some(from), to).is_some() {
+    require_free(Some(from), to)
+}
+
+pub(crate) fn require_free(from: Option<&Path>, to: &Path) -> io::Result<()> {
+    if clash_on_disk(from, to).is_some() {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
             notebook::taken(to),
@@ -85,9 +89,7 @@ fn resolve_clash(
 pub fn create_named_note(dir: &Path, raw: &str) -> Result<(PathBuf, String), String> {
     let path = notebook::renamed_path(&dir.join("_"), raw, true)?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    if clash_on_disk(None, &path).is_some() {
-        return Err(notebook::taken(&path));
-    }
+    require_free(None, &path).map_err(|e| e.to_string())?;
     let title = notebook::stem(&path);
     let content = notebook::new_note_content(&title);
     let mut file = OpenOptions::new()
@@ -145,6 +147,9 @@ pub(crate) fn first_free<T>(
             n => format!("{stem} {n}"),
         };
         let path = dir.join(format!("{label}{ext}"));
+        if require_free(None, &path).is_err() {
+            continue;
+        }
         match create(&path, &label) {
             Ok(made) => return Ok((path, made)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
