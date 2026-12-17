@@ -33,28 +33,44 @@ pub fn clash_on_disk(from: Option<&Path>, to: &Path) -> Option<PathBuf> {
     let matches = dir_matches(to);
     let from = from.filter(|f| notebook::same_name(f, to));
     let from_exists = from.is_some_and(|f| fs::symlink_metadata(f).is_ok());
-    let to_exists = from.is_none() && fs::symlink_metadata(to).is_ok();
-    resolve_clash(from, from_exists, to, to_exists, matches)
+    let to_exists = fs::symlink_metadata(to).is_ok();
+    let same_entry = from.is_some_and(|f| matches.is_none() && to_exists && same_disk_entry(f, to));
+    resolve_clash(from, from_exists, to, to_exists, same_entry, matches)
 }
 
-fn dir_matches(to: &Path) -> Vec<PathBuf> {
-    let Some(target) = to.file_name() else {
-        return Vec::new();
+fn dir_matches(to: &Path) -> Option<Vec<PathBuf>> {
+    let target = to.file_name()?;
+    let dir = match to.parent()? {
+        d if !d.as_os_str().is_empty() => d,
+        _ => Path::new("."),
     };
-    let dir = match to.parent() {
-        Some(d) if !d.as_os_str().is_empty() => d,
-        Some(_) => Path::new("."),
-        None => return Vec::new(),
-    };
-    let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
+    let entries = fs::read_dir(dir).ok()?;
     let wanted = dir.join(target);
-    entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| notebook::same_name(p, &wanted))
-        .collect()
+    Some(
+        entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| notebook::same_name(p, &wanted))
+            .collect(),
+    )
+}
+
+fn same_disk_entry(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let (Ok(ma), Ok(mb)) = (fs::symlink_metadata(a), fs::symlink_metadata(b)) else {
+            return false;
+        };
+        ma.dev() == mb.dev() && ma.ino() == mb.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(ca), Ok(cb)) if ca == cb)
+    }
 }
 
 fn resolve_clash(
@@ -62,9 +78,13 @@ fn resolve_clash(
     from_exists: bool,
     to: &Path,
     to_exists: bool,
-    matches: Vec<PathBuf>,
+    same_entry: bool,
+    matches: Option<Vec<PathBuf>>,
 ) -> Option<PathBuf> {
     if let Some(from) = self_from {
+        let Some(matches) = matches else {
+            return (to_exists && !same_entry).then(|| to.to_path_buf());
+        };
         if from_exists && matches.len() <= 1 {
             return None;
         }
@@ -78,6 +98,7 @@ fn resolve_clash(
                     .find(|p| p.file_name() != from.file_name())
             });
     }
+    let matches = matches.unwrap_or_default();
     matches
         .iter()
         .find(|p| p.as_path() == to)
@@ -224,7 +245,14 @@ mod tests {
         let on_disk = dir.join("Note.org");
         let target = dir.join("NOTE.org");
         assert_eq!(
-            resolve_clash(Some(&stale), true, &target, false, vec![on_disk.clone()]),
+            resolve_clash(
+                Some(&stale),
+                true,
+                &target,
+                false,
+                false,
+                Some(vec![on_disk.clone()]),
+            ),
             None,
         );
         assert_eq!(
@@ -233,13 +261,33 @@ mod tests {
                 true,
                 &target,
                 false,
-                vec![stale.clone(), on_disk.clone()],
+                false,
+                Some(vec![stale.clone(), on_disk.clone()]),
             ),
             Some(on_disk.clone()),
         );
         assert_eq!(
-            resolve_clash(Some(&stale), false, &target, false, vec![on_disk.clone()]),
+            resolve_clash(
+                Some(&stale),
+                false,
+                &target,
+                false,
+                false,
+                Some(vec![on_disk.clone()]),
+            ),
             Some(on_disk),
+        );
+        assert_eq!(
+            resolve_clash(Some(&stale), true, &target, true, false, None),
+            Some(target.clone()),
+        );
+        assert_eq!(
+            resolve_clash(Some(&stale), true, &target, true, true, None),
+            None,
+        );
+        assert_eq!(
+            resolve_clash(Some(&stale), true, &target, false, false, None),
+            None,
         );
         assert_eq!(
             resolve_clash(
@@ -247,7 +295,8 @@ mod tests {
                 false,
                 &dir.join("Foo.org"),
                 false,
-                vec![PathBuf::from("/n/foo.org")],
+                false,
+                Some(vec![PathBuf::from("/n/foo.org")]),
             ),
             Some(PathBuf::from("/n/foo.org")),
         );

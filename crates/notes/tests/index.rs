@@ -96,6 +96,9 @@ fn indexes_titles_ids_and_resolves_links() {
     ] {
         assert_eq!(index.has(&path), held, "{}", path.display());
     }
+    assert_eq!(index.clash(&sub.join("A.ORG")), Some(a.as_path()));
+    assert_eq!(index.clash(&dir.join("ZETTEL")), Some(sub.as_path()));
+    assert_eq!(index.clash(&dir.join("c.org")), None);
 }
 
 #[test]

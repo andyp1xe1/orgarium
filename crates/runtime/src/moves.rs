@@ -87,21 +87,8 @@ pub fn check_move(m: Moving) -> Move {
     }
 }
 
-fn clash_in(index: &Complete, target: &Path) -> Option<PathBuf> {
-    let extra = index
-        .folders()
-        .iter()
-        .chain(index.others())
-        .map(PathBuf::as_path);
-    index
-        .note_files()
-        .chain(extra)
-        .find(|p| notebook::same_name(p, target))
-        .map(Path::to_path_buf)
-}
-
 fn lands(from: &Path, target: &Path, to_index: &Complete) -> Lands {
-    let existing = clash_in(to_index, target);
+    let existing = to_index.clash(target).map(Path::to_path_buf);
     let inside =
         from.starts_with(target) || existing.as_deref().is_some_and(|e| from.starts_with(e));
     match (inside, existing) {

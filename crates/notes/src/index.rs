@@ -95,12 +95,12 @@ impl Core {
         self.notes.iter().filter(|n| !n.heading).map(|n| n.as_ref())
     }
 
-    fn has_same_name(&self, path: &Path) -> bool {
+    fn clash(&self, path: &Path) -> Option<&Path> {
         self.files()
             .map(|n| n.path.as_path())
             .chain(self.folders.iter().map(PathBuf::as_path))
             .chain(self.others.iter().map(PathBuf::as_path))
-            .any(|p| crate::same_name(p, path))
+            .find(|p| crate::same_name(p, path))
     }
 
     fn title_of(&self, target: &str, from: &Path) -> Option<String> {
@@ -227,7 +227,7 @@ impl Index {
             Inner::Partial(p) => &p.unread,
             Inner::Complete(_) => &[],
         };
-        self.core().has_same_name(path) || unread.iter().any(|u| crate::same_name(&u.path, path))
+        self.core().clash(path).is_some() || unread.iter().any(|u| crate::same_name(&u.path, path))
     }
 
     pub fn title_of(&self, target: &str, from: &Path) -> Option<String> {
@@ -300,8 +300,12 @@ impl Complete {
         &self.0.others
     }
 
+    pub fn clash(&self, path: &Path) -> Option<&Path> {
+        self.core().clash(path)
+    }
+
     pub fn has(&self, path: &Path) -> bool {
-        self.core().has_same_name(path)
+        self.clash(path).is_some()
     }
 
     pub fn notes_under(&self, dir: &Path) -> &[Arc<Note>] {
