@@ -182,6 +182,20 @@ fn the_app_refuses_names_that_will_not_do_or_are_taken_and_the_disk_s_refusal_re
     let note: Start = |p, w, cx| p.new_note(p.folder.join("meetings"), w, cx);
     fs::write(work.join("notes.txt"), "").unwrap();
     rescan(&frame, cx);
+    with_page_in(&frame, cx, title);
+    cx.run_until_parked();
+    let editing = |cx: &mut VisualTestContext| {
+        with_page(&frame, cx, |p, cx| p.list.read(cx).editing().is_some())
+    };
+    assert!(editing(cx), "the title prompt opens");
+    cx.simulate_input("  ");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        (field_error(cx), alerted(cx), editing(cx)),
+        (None, None, false),
+        "an empty title cancels"
+    );
     let taken = |name: &str| Err(format!("{name} is there already"));
     let cases: [Naming; 10] = [
         (file, "a:b", None, Err("A name cannot hold ':'.".into())),
@@ -236,16 +250,6 @@ fn the_app_refuses_names_that_will_not_do_or_are_taken_and_the_disk_s_refusal_re
             }
         }
     }
-    with_page_in(&frame, cx, title);
-    cx.run_until_parked();
-    cx.simulate_input("  ");
-    cx.simulate_keystrokes("enter");
-    let editing = with_page(&frame, cx, |p, cx| p.list.read(cx).editing().is_some());
-    assert_eq!(
-        (field_error(cx), alerted(cx), editing),
-        (None, None, false),
-        "an empty title cancels"
-    );
     let plan = runtime::encode_path(&under(&work, "Meetings/PLAN.org"));
     with_page_in(&frame, cx, |p, w, cx| p.rename(&plan, "standup", w, cx));
     let said = alerted(cx);
