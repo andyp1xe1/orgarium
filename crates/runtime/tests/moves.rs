@@ -8,9 +8,9 @@ const REWRITE: Links = Links::Rewrite { home: None };
 enum Want {
     NoOp,
     Impossible,
-    Clash(&'static str, bool),
+    Clash(&'static str, &'static str, bool),
     Free(&'static str),
-    Cross(&'static str, usize, Lands),
+    Cross(&'static str, usize, Option<(&'static str, bool)>),
 }
 
 struct Case {
@@ -22,9 +22,7 @@ struct Case {
     want: Want,
 }
 
-const FREE: Lands = Lands::Free;
-
-const CASES: [Case; 12] = [
+const CASES: [Case; 13] = [
     Case {
         case: "where it is",
         from: "a.org",
@@ -55,7 +53,15 @@ const CASES: [Case; 12] = [
         into: Some(""),
         kind: Kind::Move,
         live: false,
-        want: Want::Clash("m.org", true),
+        want: Want::Clash("m.org", "m.org", true),
+    },
+    Case {
+        case: "a name taken in another case",
+        from: "f/M.org",
+        into: Some(""),
+        kind: Kind::Move,
+        live: false,
+        want: Want::Clash("M.org", "m.org", true),
     },
     Case {
         case: "over its folder",
@@ -63,7 +69,7 @@ const CASES: [Case; 12] = [
         into: Some(""),
         kind: Kind::Copy,
         live: false,
-        want: Want::Clash("f", false),
+        want: Want::Clash("f", "f", false),
     },
     Case {
         case: "a name only the disk knows",
@@ -79,7 +85,7 @@ const CASES: [Case; 12] = [
         into: None,
         kind: Kind::Move,
         live: false,
-        want: Want::Cross("f", 4, FREE),
+        want: Want::Cross("f", 4, None),
     },
     Case {
         case: "a folder copied out",
@@ -87,7 +93,7 @@ const CASES: [Case; 12] = [
         into: None,
         kind: Kind::Copy,
         live: false,
-        want: Want::Cross("f", 3, FREE),
+        want: Want::Cross("f", 3, None),
     },
     Case {
         case: "a note out",
@@ -95,7 +101,7 @@ const CASES: [Case; 12] = [
         into: None,
         kind: Kind::Move,
         live: false,
-        want: Want::Cross("a.org", 4, FREE),
+        want: Want::Cross("a.org", 4, None),
     },
     Case {
         case: "a note no one links",
@@ -103,7 +109,7 @@ const CASES: [Case; 12] = [
         into: None,
         kind: Kind::Move,
         live: false,
-        want: Want::Cross("lone.org", 0, FREE),
+        want: Want::Cross("lone.org", 0, None),
     },
     Case {
         case: "as the live index holds it",
@@ -111,7 +117,7 @@ const CASES: [Case; 12] = [
         into: None,
         kind: Kind::Move,
         live: true,
-        want: Want::Cross("lone.org", 1, FREE),
+        want: Want::Cross("lone.org", 1, None),
     },
     Case {
         case: "out onto a name taken there",
@@ -119,7 +125,7 @@ const CASES: [Case; 12] = [
         into: None,
         kind: Kind::Copy,
         live: false,
-        want: Want::Cross("m.org", 0, Lands::Clash { can_replace: true }),
+        want: Want::Cross("m.org", 0, Some(("m.org", true))),
     },
 ];
 
@@ -175,15 +181,22 @@ fn a_move_is_answered_from_the_indexes_alone_and_one_to_another_notebook_counts_
         let want = match row.want {
             Want::NoOp => Move::NoOp,
             Want::Impossible => Move::Impossible,
-            Want::Clash(rel, can_replace) => Move::Clash {
+            Want::Clash(rel, existing, can_replace) => Move::Clash {
                 target: at(&work, rel),
+                existing: at(&work, existing),
                 can_replace,
             },
             Want::Free(rel) => Move::Ok(at(&work, rel)),
             Want::Cross(rel, breaks, lands) => Move::CrossNotebook {
                 target: at(&other, rel),
                 breaks,
-                lands,
+                lands: match lands {
+                    None => Lands::Free,
+                    Some((existing, can_replace)) => Lands::Clash {
+                        existing: at(&other, existing),
+                        can_replace,
+                    },
+                },
             },
         };
         let path = match &want {

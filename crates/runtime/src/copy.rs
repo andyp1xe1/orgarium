@@ -93,16 +93,22 @@ fn copy_to(
     place: impl FnOnce(Make) -> io::Result<(PathBuf, Made)>,
 ) -> io::Result<Copied> {
     let kind = from.symlink_metadata()?.file_type();
-    let (to, top) = place(
-        &mut |path| match copy_entry(from, path, kind, links.relink(from, path))? {
+    let (to, top) = place(&mut |path| {
+        if crate::files::clash_on_disk(None, path).is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                notebook::taken(path),
+            ));
+        }
+        match copy_entry(from, path, kind, links.relink(from, path))? {
             #[cfg(not(unix))]
             Made::Skipped => Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "Links are not copied",
             )),
             made => Ok(made),
-        },
-    )?;
+        }
+    })?;
     let mut made = Copied {
         to: to.clone(),
         ..Copied::default()

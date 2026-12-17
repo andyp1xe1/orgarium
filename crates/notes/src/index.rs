@@ -95,6 +95,14 @@ impl Core {
         self.notes.iter().filter(|n| !n.heading).map(|n| n.as_ref())
     }
 
+    fn has_same_name(&self, path: &Path) -> bool {
+        self.files()
+            .map(|n| n.path.as_path())
+            .chain(self.folders.iter().map(PathBuf::as_path))
+            .chain(self.others.iter().map(PathBuf::as_path))
+            .any(|p| crate::same_name(p, path))
+    }
+
     fn title_of(&self, target: &str, from: &Path) -> Option<String> {
         match parse_link(target, from)? {
             LinkTarget::Id(id) => {
@@ -215,13 +223,11 @@ impl Index {
     }
 
     pub fn taken(&self, path: &Path) -> bool {
-        let core = self.core();
-        self.listed().any(|e| crate::same_name(e.path(), path))
-            || core
-                .folders
-                .iter()
-                .chain(&core.others)
-                .any(|p| crate::same_name(p, path))
+        let unread: &[Listed] = match &self.0 {
+            Inner::Partial(p) => &p.unread,
+            Inner::Complete(_) => &[],
+        };
+        self.core().has_same_name(path) || unread.iter().any(|u| crate::same_name(&u.path, path))
     }
 
     pub fn title_of(&self, target: &str, from: &Path) -> Option<String> {
@@ -295,14 +301,7 @@ impl Complete {
     }
 
     pub fn has(&self, path: &Path) -> bool {
-        let notes = self.notes();
-        let at = notes.partition_point(|n| n.path.as_path() < path);
-        let read = notes.get(at).is_some_and(|n| n.path == path);
-        read || self
-            .folders()
-            .iter()
-            .chain(self.others())
-            .any(|d| d == path)
+        self.core().has_same_name(path)
     }
 
     pub fn notes_under(&self, dir: &Path) -> &[Arc<Note>] {

@@ -404,3 +404,69 @@ fn a_right_click_below_the_rows_shows_the_menu_of_the_tree_s_top_and_pastes_ther
     press(cx, paste.center(), gpui::MouseButton::Left);
     assert!(work.join("plan.org").is_file() && !at(&work, "meetings/plan.org").exists());
 }
+
+#[test]
+fn a_case_only_clash_on_a_move_is_found_before_saving_and_replace_trashes_the_file_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    tree(&frame, cx);
+    let src = work.join("meetings/Foo.org");
+    let dst = work.join("hiring/foo.org");
+    fs::write(&src, "from-disk\n").unwrap();
+    fs::write(&dst, "old\n").unwrap();
+    rescan(&frame, cx);
+
+    let canon = runtime::CanonicalPath::resolve(&src).unwrap();
+    cx.cx.update(|cx| crate::open_or_focus(canon, cx));
+    cx.run_until_parked();
+    cx.cx.update(|cx| {
+        let shell = super::registry::live_shell_at(&src, cx).unwrap();
+        let page = shell.read(cx).page.clone();
+        page.update(cx, |p, cx| p.apply_edits(&[(0..0, "unsaved\n".into())], cx));
+    });
+
+    let id = row_id(&work, "meetings/Foo.org");
+    let asked = put(&frame, Some((&id, CUT)), Some("folder:hiring"), None, cx);
+    assert_eq!(
+        asked.map(|(m, _)| m).as_deref(),
+        Some("Foo.org is there already")
+    );
+    assert_eq!(
+        fs::read_to_string(&src).unwrap(),
+        "from-disk\n",
+        "clash found before saving open note"
+    );
+    cx.simulate_prompt_answer("Replace");
+    cx.run_until_parked();
+    assert_eq!(super::report_tests::alerted(cx), None);
+    let moved = work.join("hiring/Foo.org");
+    assert_eq!(fs::read_to_string(&moved).unwrap(), "unsaved\nfrom-disk\n");
+    assert!(!src.exists());
+    let trashed = fs::read_dir(real(&dir).join("bin")).unwrap().count();
+    assert_eq!(trashed, 1, "existing foo.org went to the trash");
+
+    let src2 = work.join("meetings/Bar.org");
+    fs::write(&src2, "new-bar\n").unwrap();
+    rescan(&frame, cx);
+    fs::write(work.join("hiring/bar.org"), "late-bar\n").unwrap();
+    let id2 = row_id(&work, "meetings/Bar.org");
+    let asked = put(
+        &frame,
+        Some((&id2, CUT)),
+        Some("folder:hiring"),
+        Some("Replace"),
+        cx,
+    );
+    assert_eq!(
+        asked.map(|(m, _)| m).as_deref(),
+        Some("Bar.org is there already")
+    );
+    assert_eq!(super::report_tests::alerted(cx), None);
+    assert_eq!(
+        fs::read_to_string(work.join("hiring/Bar.org")).unwrap(),
+        "new-bar\n"
+    );
+    assert!(!src2.exists());
+    assert_eq!(fs::read_dir(real(&dir).join("bin")).unwrap().count(), 2);
+}

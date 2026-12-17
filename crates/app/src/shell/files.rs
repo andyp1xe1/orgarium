@@ -188,7 +188,7 @@ impl Failed {
     fn of(e: std::io::Error, from: &Path, at: Option<&Path>) -> Failed {
         match (e.kind(), at) {
             (std::io::ErrorKind::AlreadyExists, Some(at)) => Failed::Taken {
-                at: at.to_path_buf(),
+                at: runtime::clash_on_disk(Some(from), at).unwrap_or_else(|| at.into()),
                 why: e.to_string(),
             },
             (std::io::ErrorKind::NotFound, _) if runtime::is_gone(from) => {

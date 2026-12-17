@@ -7,6 +7,7 @@ pub enum Move {
     Impossible,
     Clash {
         target: PathBuf,
+        existing: PathBuf,
         can_replace: bool,
     },
     CrossNotebook {
@@ -17,10 +18,13 @@ pub enum Move {
     Ok(PathBuf),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Lands {
     Free,
-    Clash { can_replace: bool },
+    Clash {
+        existing: PathBuf,
+        can_replace: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,18 +76,44 @@ pub fn check_move(m: Moving) -> Move {
     }
     match lands {
         Lands::Free => Move::Ok(target),
-        Lands::Clash { can_replace } => Move::Clash {
+        Lands::Clash {
+            existing,
+            can_replace,
+        } => Move::Clash {
             target,
+            existing,
             can_replace,
         },
     }
 }
 
+fn clash_in(index: &Complete, target: &Path) -> Option<PathBuf> {
+    let extra = index
+        .folders()
+        .iter()
+        .chain(index.others())
+        .map(PathBuf::as_path);
+    index
+        .note_files()
+        .chain(extra)
+        .find(|p| notebook::same_name(p, target))
+        .map(Path::to_path_buf)
+}
+
 fn lands(from: &Path, target: &Path, to_index: &Complete) -> Lands {
-    match (from.starts_with(target), to_index.has(target)) {
-        (true, _) => Lands::Clash { can_replace: false },
-        (false, true) => Lands::Clash { can_replace: true },
-        (false, false) => Lands::Free,
+    let existing = clash_in(to_index, target);
+    let inside =
+        from.starts_with(target) || existing.as_deref().is_some_and(|e| from.starts_with(e));
+    match (inside, existing) {
+        (true, existing) => Lands::Clash {
+            existing: existing.unwrap_or_else(|| target.to_path_buf()),
+            can_replace: false,
+        },
+        (false, Some(existing)) => Lands::Clash {
+            existing,
+            can_replace: true,
+        },
+        (false, None) => Lands::Free,
     }
 }
 

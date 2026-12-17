@@ -184,6 +184,9 @@ fn create_and_rename_refuse_a_case_twin_and_allow_changing_only_a_file_s_own_cas
         assert_eq!(err.kind(), ErrorKind::AlreadyExists);
         assert_eq!(err.to_string(), "TWIN.org is there already");
         assert_eq!(fs::read_to_string(&upper).unwrap(), "up");
+    } else {
+        rename_no_overwrite(&d.join("Twin.org"), &upper).unwrap();
+        assert_eq!(fs::read_to_string(&upper).unwrap(), "low");
     }
 }
 

@@ -84,12 +84,15 @@ fn indexes_titles_ids_and_resolves_links() {
     }
     for (path, held) in [
         (a.clone(), true),
+        (sub.join("A.ORG"), true),
         (b.clone(), true),
         (sub.clone(), true),
+        (dir.join("ZETTEL"), true),
         (dir.join("c.org"), false),
         (sub.join("a"), false),
         (dir.join(".git"), false),
         (dir.join("pic.png"), true),
+        (dir.join("PIC.PNG"), true),
     ] {
         assert_eq!(index.has(&path), held, "{}", path.display());
     }

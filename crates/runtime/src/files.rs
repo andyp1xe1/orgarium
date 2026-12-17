@@ -16,7 +16,7 @@ pub fn move_free(from: &Path, dir: &Path) -> io::Result<PathBuf> {
 }
 
 pub fn check_free(from: &Path, to: &Path) -> io::Result<()> {
-    if taken_on_disk(Some(from), to) {
+    if clash_on_disk(Some(from), to).is_some() {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
             notebook::taken(to),
@@ -25,34 +25,67 @@ pub fn check_free(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn taken_on_disk(from: Option<&Path>, to: &Path) -> bool {
-    let self_case = from.is_some_and(|f| notebook::same_name(f, to));
-    if !self_case && fs::symlink_metadata(to).is_ok() {
-        return true;
-    }
+pub fn clash_on_disk(from: Option<&Path>, to: &Path) -> Option<PathBuf> {
+    let matches = dir_matches(to);
+    let from = from.filter(|f| notebook::same_name(f, to));
+    let from_exists = from.is_some_and(|f| fs::symlink_metadata(f).is_ok());
+    let to_exists = from.is_none() && fs::symlink_metadata(to).is_ok();
+    resolve_clash(from, from_exists, to, to_exists, matches)
+}
+
+fn dir_matches(to: &Path) -> Vec<PathBuf> {
     let Some(target) = to.file_name() else {
-        return false;
+        return Vec::new();
     };
     let dir = match to.parent() {
         Some(d) if !d.as_os_str().is_empty() => d,
         Some(_) => Path::new("."),
-        None => return false,
+        None => return Vec::new(),
     };
     let Ok(entries) = fs::read_dir(dir) else {
-        return false;
+        return Vec::new();
     };
-    let own = self_case.then(|| from.and_then(Path::file_name)).flatten();
     let wanted = dir.join(target);
-    entries.flatten().any(|e| {
-        let name = e.file_name();
-        own != Some(name.as_os_str()) && notebook::same_name(&e.path(), &wanted)
-    })
+    entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| notebook::same_name(p, &wanted))
+        .collect()
+}
+
+fn resolve_clash(
+    self_from: Option<&Path>,
+    from_exists: bool,
+    to: &Path,
+    to_exists: bool,
+    matches: Vec<PathBuf>,
+) -> Option<PathBuf> {
+    if let Some(from) = self_from {
+        if from_exists && matches.len() <= 1 {
+            return None;
+        }
+        return matches
+            .iter()
+            .find(|p| p.as_path() == to && p.file_name() != from.file_name())
+            .cloned()
+            .or_else(|| {
+                matches
+                    .into_iter()
+                    .find(|p| p.file_name() != from.file_name())
+            });
+    }
+    matches
+        .iter()
+        .find(|p| p.as_path() == to)
+        .cloned()
+        .or_else(|| matches.into_iter().next())
+        .or_else(|| to_exists.then(|| to.to_path_buf()))
 }
 
 pub fn create_named_note(dir: &Path, raw: &str) -> Result<(PathBuf, String), String> {
     let path = notebook::renamed_path(&dir.join("_"), raw, true)?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    if taken_on_disk(None, &path) {
+    if clash_on_disk(None, &path).is_some() {
         return Err(notebook::taken(&path));
     }
     let title = notebook::stem(&path);
@@ -172,4 +205,46 @@ fn name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_clash;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn self_case_allows_one_matching_entry_even_with_stale_case_and_refuses_two() {
+        let dir = Path::new("/n");
+        let stale = dir.join("note.org");
+        let on_disk = dir.join("Note.org");
+        let target = dir.join("NOTE.org");
+        assert_eq!(
+            resolve_clash(Some(&stale), true, &target, false, vec![on_disk.clone()]),
+            None,
+        );
+        assert_eq!(
+            resolve_clash(
+                Some(&stale),
+                true,
+                &target,
+                false,
+                vec![stale.clone(), on_disk.clone()],
+            ),
+            Some(on_disk.clone()),
+        );
+        assert_eq!(
+            resolve_clash(Some(&stale), false, &target, false, vec![on_disk.clone()]),
+            Some(on_disk),
+        );
+        assert_eq!(
+            resolve_clash(
+                None,
+                false,
+                &dir.join("Foo.org"),
+                false,
+                vec![PathBuf::from("/n/foo.org")],
+            ),
+            Some(PathBuf::from("/n/foo.org")),
+        );
+    }
 }

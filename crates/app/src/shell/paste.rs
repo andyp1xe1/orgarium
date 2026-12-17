@@ -208,13 +208,23 @@ impl NotebookTree {
                 files::rewrite_links(),
                 Spot::Exact(target),
                 None,
+                None,
                 window,
                 cx,
             ),
             Move::Clash {
                 target,
+                existing,
                 can_replace,
-            } => self.clash(put, files::rewrite_links(), target, can_replace, window, cx),
+            } => self.clash(
+                put,
+                files::rewrite_links(),
+                target,
+                existing,
+                can_replace,
+                window,
+                cx,
+            ),
             Move::CrossNotebook {
                 target,
                 breaks,
@@ -239,22 +249,39 @@ impl NotebookTree {
                 return;
             }
             _ = this.update_in(cx, |p, window, cx| match lands {
-                Lands::Free => {
-                    p.place(put, Links::AsWritten, Spot::Exact(target), None, window, cx)
-                }
-                Lands::Clash { can_replace } => {
-                    p.clash(put, Links::AsWritten, target, can_replace, window, cx)
-                }
+                Lands::Free => p.place(
+                    put,
+                    Links::AsWritten,
+                    Spot::Exact(target),
+                    None,
+                    None,
+                    window,
+                    cx,
+                ),
+                Lands::Clash {
+                    existing,
+                    can_replace,
+                } => p.clash(
+                    put,
+                    Links::AsWritten,
+                    target,
+                    existing,
+                    can_replace,
+                    window,
+                    cx,
+                ),
             });
         })
         .detach();
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn clash(
         &mut self,
         put: Put,
         links: Links,
         target: PathBuf,
+        existing: PathBuf,
         can_replace: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -264,22 +291,24 @@ impl NotebookTree {
             let Some(choice) = ask(&name(put.row.path()), answers, &this, cx).await else {
                 return;
             };
-            let spot = match choice {
-                Choice::Replace => Spot::Exact(target),
-                Choice::KeepBoth | Choice::Rename => Spot::Free(put.dir.clone()),
+            let (spot, replace) = match choice {
+                Choice::Replace => (Spot::Exact(target), Some(existing)),
+                Choice::KeepBoth | Choice::Rename => (Spot::Free(put.dir.clone()), None),
             };
             _ = this.update_in(cx, |p, window, cx| {
-                p.place(put, links, spot, Some(choice), window, cx)
+                p.place(put, links, spot, replace, Some(choice), window, cx)
             });
         })
         .detach();
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn place(
         &mut self,
         put: Put,
         links: Links,
         spot: Spot,
+        replace: Option<PathBuf>,
         choice: Option<Choice>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -288,12 +317,7 @@ impl NotebookTree {
             put.to.read(cx).root().to_path_buf(),
             put.notebook.read(cx).root().to_path_buf(),
         );
-        let replace = match (&spot, choice) {
-            (Spot::Exact(to), Some(Choice::Replace)) => {
-                Some(files::trash_path(here.clone(), to.clone(), cx))
-            }
-            _ => None,
-        };
+        let replace = replace.map(|old| files::trash_path(here.clone(), old, cx));
         let (from, how, then) = (put.row.path().clone(), put.how, links.clone());
         let task: Task<Result<PathBuf, Failed>> = cx.spawn(async move |_, cx| {
             if let Some(replace) = replace {
@@ -337,7 +361,11 @@ impl NotebookTree {
                     self.show(cx);
                 }
             }
-            Err(Failed::Taken { at, .. }) => self.clash(put, links, at, true, window, cx),
+            Err(Failed::Taken { at: existing, .. }) => {
+                let target = put.dir.join(name(put.row.path()));
+                let can_replace = !put.row.path().starts_with(&existing);
+                self.clash(put, links, target, existing, can_replace, window, cx)
+            }
             Err(Failed::Gone(_)) => {
                 let_go_of(&put, cx);
                 self.fail(
