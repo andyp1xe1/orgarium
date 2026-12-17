@@ -161,3 +161,32 @@ fn a_tab_s_saved_state_is_dropped_only_by_a_config_that_read_without_it() {
         assert_eq!(text.contains(&notebook), kept, "{why}: {text}");
     }
 }
+
+#[test]
+fn a_config_set_at_runtime_drops_the_state_of_a_tab_it_no_longer_lists() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = super::tests::real(&dir);
+    let (work, other) = (root.join("work"), root.join("other"));
+    let listing = |roots: &[&std::path::PathBuf]| runtime::Config {
+        tabs: roots
+            .iter()
+            .map(|r| super::tests::folder(r.to_path_buf()))
+            .collect(),
+        listed_notebooks: roots.iter().map(|r| r.to_path_buf()).collect(),
+        ..Default::default()
+    };
+    let app = super::tests::app();
+    app.update(|cx| {
+        crate::init(cx);
+        load_for_test(root.join("ui"), None, cx);
+        super::tests::set_config(listing(&[&work, &other]), cx);
+        for tab in [&work, &other] {
+            keep(&Tab::Notebook(tab.clone()), false, |s| s.tree = true, cx);
+        }
+        super::tests::set_config(listing(&[&work]), cx);
+    });
+    app.run_until_parked();
+    let tabs = app.update(|cx| get(cx).tabs);
+    assert!(tabs.contains_key(&id(&Tab::Notebook(work))), "{tabs:?}");
+    assert!(!tabs.contains_key(&id(&Tab::Notebook(other))), "{tabs:?}");
+}
