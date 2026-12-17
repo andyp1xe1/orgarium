@@ -183,7 +183,7 @@ fn the_app_refuses_names_that_will_not_do_or_are_taken_and_the_disk_s_refusal_re
     fs::write(work.join("notes.txt"), "").unwrap();
     rescan(&frame, cx);
     let taken = |name: &str| Err(format!("{name} is there already"));
-    let cases: [Naming; 11] = [
+    let cases: [Naming; 10] = [
         (file, "a:b", None, Err("A name cannot hold ':'.".into())),
         (
             file,
@@ -194,7 +194,6 @@ fn the_app_refuses_names_that_will_not_do_or_are_taken_and_the_disk_s_refusal_re
         (file, "Standup", None, taken("Standup.org")),
         (folder, "notes.txt", None, taken("notes.txt")),
         (note, "plan", None, taken("plan.org")),
-        (title, "  ", None, Err("A title cannot be empty.".into())),
         (
             file,
             "later",
@@ -237,6 +236,16 @@ fn the_app_refuses_names_that_will_not_do_or_are_taken_and_the_disk_s_refusal_re
             }
         }
     }
+    with_page_in(&frame, cx, title);
+    cx.run_until_parked();
+    cx.simulate_input("  ");
+    cx.simulate_keystrokes("enter");
+    let editing = with_page(&frame, cx, |p, cx| p.list.read(cx).editing().is_some());
+    assert_eq!(
+        (field_error(cx), alerted(cx), editing),
+        (None, None, false),
+        "an empty title cancels"
+    );
     let plan = runtime::encode_path(&under(&work, "Meetings/PLAN.org"));
     with_page_in(&frame, cx, |p, w, cx| p.rename(&plan, "standup", w, cx));
     let said = alerted(cx);

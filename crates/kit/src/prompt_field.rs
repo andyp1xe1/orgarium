@@ -97,8 +97,9 @@ impl PromptField {
                     f.commit(input.read(cx).value().trim().to_owned(), give_up, cx);
                 }
                 InputEvent::Change => {
-                    let error = (f.check)(input.read(cx).value().trim(), cx).err();
-                    f.show(error, cx);
+                    let value = input.read(cx).value().trim().to_owned();
+                    let error = (!value.is_empty()).then(|| (f.check)(&value, cx).err());
+                    f.show(error.flatten(), cx);
                 }
                 _ => {}
             },
@@ -126,6 +127,9 @@ impl PromptField {
     fn commit(&mut self, value: String, give_up: bool, cx: &mut Context<Self>) {
         if self.done {
             return;
+        }
+        if value.is_empty() {
+            return self.cancel(cx);
         }
         match (self.check)(&value, cx) {
             Ok(()) => {

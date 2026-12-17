@@ -141,7 +141,7 @@ fn a_prompt_commits_trimmed_on_enter_cancels_on_escape_does_as_asked_on_blur_and
             "Old",
             false,
             |_, cx| cx.simulate_keystrokes("backspace enter"),
-            &[new("")],
+            &[PromptEvent::Cancel],
         ),
         (
             "Escape",
@@ -251,12 +251,22 @@ fn a_check_says_what_is_wrong_as_you_type_and_enter_commits_only_what_passes(
         _ => Ok(()),
     });
     let taken = Some("Oat is there already");
-    let empty = Some("A name cannot be empty.");
-    let cases: [(&str, &str, Option<&str>, &[PromptEvent]); 5] = [
+    let cases: [(&str, &str, Option<&str>, &[PromptEvent]); 6] = [
         ("nothing wrong yet", "", None, &[]),
         ("failing as typed", "O a t", taken, &[]),
         ("Enter blocked", "O a t enter", taken, &[]),
-        ("Enter on a field never typed in", "enter", empty, &[]),
+        (
+            "Enter on an empty field cancels",
+            "enter",
+            None,
+            &[PromptEvent::Cancel],
+        ),
+        (
+            "emptied as typed, no error",
+            "O a t backspace backspace backspace",
+            None,
+            &[],
+        ),
         (
             "fixed and Enter",
             "O a t enter s enter",
