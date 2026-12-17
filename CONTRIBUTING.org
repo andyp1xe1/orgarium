@@ -21,7 +21,10 @@ Cover every behavior you add or fix, preferably as a case in an existing table, 
 * Commits and pull requests
 
 - One pull request per step, from a branch off ~main~. Merge only when the owner says so.
-- Keep commits small, with one-line messages.
+- Pull requests are squash-merged: the title becomes the one commit on ~main~ and the line in the release notes. Write it as what a user notices, in plain words ("Lists open without \"Reading…\" text"), not how it is built.
+- Label a pull request ~skip-changelog~ if a user won't notice it; the release notes list the titles of all others. Every release is published as a draft first, so its notes are read before anyone sees them.
+- Link issues in the body, not the title: "Fixes #N" when the pull request resolves the issue, "Part of #N" when it does not.
+- Keep commits within a branch small, with one-line messages.
 - A pull request that changes the UI includes screenshots of the real app, pushed to the orphan ~screenshots~ branch and linked by their raw.githubusercontent.com URLs.
 - Leave out co-author lines and notes about the tools that helped write the change.
 - Never commit private notes.

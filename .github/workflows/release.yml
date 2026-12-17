@@ -79,6 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -88,12 +89,15 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Add get.sh, and write the checksums and the notes
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           cp packaging/linux/get.sh dist/
           (cd dist && sha256sum * > SHA256SUMS)
           prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
           if [ -n "$prev" ]; then
-            git log --no-merges --format='- %s' "$prev..$GITHUB_REF_NAME" > notes.md
+            packaging/release-notes.sh "$prev" "$GITHUB_REF_NAME" > notes.md
+            [ -s notes.md ] || echo 'Internal changes only.' > notes.md
           else
             echo 'The first release.' > notes.md
           fi
@@ -102,6 +106,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # A tag such as v0.2.0-rc.1 is a pre-release, which releases/latest and get.sh skip.
+          # Every release is a draft: its notes are read and it is published by hand.
           case $GITHUB_REF_NAME in *-*) pre=--prerelease ;; *) pre= ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/* $pre \
+          gh release create "$GITHUB_REF_NAME" dist/* $pre --draft \
             --title "Orgarium ${{ needs.version.outputs.version }}" --notes-file notes.md
