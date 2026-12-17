@@ -1,6 +1,8 @@
-use super::notebook_commands_tests::{field_error, page_on_plan, rescan, with_page, with_page_in};
+use super::notebook_commands_tests::{
+    field_error, page_on_plan, rescan, unread_only, with_page, with_page_in,
+};
 use super::report_tests::alerted;
-use super::tests::{app, folder, real};
+use super::tests::{app, folder, real, under};
 use super::views_tests::{set_tabs, show};
 use runtime::spine::Key;
 use std::fs;
@@ -98,4 +100,30 @@ fn a_name_prompt_while_walking_refuses_an_unwalked_clash_through_the_disk() {
     );
     drop(pause);
     cx.run_until_parked();
+}
+
+#[test]
+fn a_rename_waiting_for_its_note_to_be_read_gives_way_to_a_name_typed_meanwhile() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    let plan = under(&work, "meetings/plan.org");
+    let walked = notebook::Listed {
+        path: plan.clone(),
+        modified: None,
+    };
+    let unread = unread_only(&work, walked);
+    let notebook = with_page(&frame, cx, |p, _| p.notebook().clone());
+    notebook.update(cx, |_, cx| cx.emit(std::sync::Arc::new(unread)));
+    let id = runtime::encode_path(&plan);
+    with_page_in(&frame, cx, |p, w, cx| {
+        p.start_rename_title(&id, w, cx);
+        p.new_note(p.folder.join("meetings"), w, cx);
+    });
+    cx.run_until_parked();
+    let editing = with_page(&frame, cx, |p, cx| p.list.read(cx).editing());
+    assert!(
+        editing.as_ref().is_some_and(|e| e.as_ref() != id),
+        "{editing:?}"
+    );
 }

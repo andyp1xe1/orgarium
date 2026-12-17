@@ -471,33 +471,7 @@ fn copy_link_links_by_id_when_a_note_has_one_and_else_by_its_file() {
     );
 }
 
-#[test]
-fn a_rename_waiting_for_its_note_to_be_read_gives_way_to_a_name_typed_meanwhile() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut app = app();
-    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
-    let plan = under(&work, "meetings/plan.org");
-    let walked = notebook::Listed {
-        path: plan.clone(),
-        modified: None,
-    };
-    let unread = unread_only(&work, walked);
-    let notebook = with_page(&frame, cx, |p, _| p.notebook().clone());
-    notebook.update(cx, |_, cx| cx.emit(std::sync::Arc::new(unread)));
-    let id = runtime::encode_path(&plan);
-    with_page_in(&frame, cx, |p, w, cx| {
-        p.start_rename_title(&id, w, cx);
-        p.new_note(p.folder.join("meetings"), w, cx);
-    });
-    cx.run_until_parked();
-    let editing = with_page(&frame, cx, |p, cx| p.list.read(cx).editing());
-    assert!(
-        editing.as_ref().is_some_and(|e| e.as_ref() != id),
-        "{editing:?}"
-    );
-}
-
-fn unread_only(root: &Path, walked: notebook::Listed) -> notebook::Index {
+pub(super) fn unread_only(root: &Path, walked: notebook::Listed) -> notebook::Index {
     let progress = notebook::Progress::CatchingUp;
     notebook::Index::partial(root.into(), progress, vec![], vec![walked], vec![], vec![])
 }
