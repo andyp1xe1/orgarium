@@ -25,6 +25,7 @@ Cover every behavior you add or fix, preferably as a case in an existing table, 
 - Label a pull request ~skip-changelog~ if a user won't notice it; the release notes list the titles of all others. Every release is published as a draft first, so its notes are read before anyone sees them.
 - Link issues in the body, not the title: "Fixes #N" when the pull request resolves the issue, "Part of #N" when it does not.
 - Keep commits within a branch small, with one-line messages.
+- Commit a design note (~docs/design/~) in the branch you work on, from its first draft; it starts with "Draft" until the owner signs it off. A note with no branch yet goes wherever is convenient, such as an open pull request.
 - A pull request that changes the UI includes screenshots of the real app, pushed to the orphan ~screenshots~ branch and linked by their raw.githubusercontent.com URLs.
 - Leave out co-author lines and notes about the tools that helped write the change.
 - Never commit private notes.
