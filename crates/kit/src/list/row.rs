@@ -112,7 +112,11 @@ pub(super) fn row(
         })
         .when(cut, |f| f.opacity(0.45).note(move || cut_name))
         .children(cells)
-        .children(buttons(&id, selected, look, ask));
+        .children(buttons(&id, selected, look, ask))
+        .when(editing.is_some(), |f| {
+            let drawn = look.edit_drawn.clone();
+            f.child(canvas(move |_, _, _| drawn.set(true), |_, _, _, _| {}).absolute())
+        });
     div()
         .id(name.clone())
         .group(ROW_GROUP)

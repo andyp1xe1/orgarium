@@ -486,3 +486,72 @@ fn an_empty_folder_expands_on_click_enter_and_arrows_without_emitting_open(
     assert!(h.read_with(cx, |h, cx| h.list.read(cx).is_expanded("folder:renamed")));
     assert!(!expanded(cx));
 }
+
+#[gpui::test]
+fn a_name_typed_in_place_still_takes_the_keys_once_its_row_scrolls_out_of_view(
+    cx: &mut TestAppContext,
+) {
+    let rows: Vec<Row> = (0..100).map(|i| leaf(&i.to_string())).collect();
+    let (h, cx) = open(cx, rows);
+    let edit = |h: &Entity<Harness>, cx: &mut VisualTestContext| {
+        h.update_in(cx, |h, window, cx| {
+            h.list.update(cx, |l, cx| {
+                l.edit(
+                    "0".into(),
+                    "Old",
+                    ui_kit::Hint::new("Name", "rename", "keep"),
+                    std::rc::Rc::new(|_, _| Ok(())),
+                    window,
+                    cx,
+                )
+            })
+        });
+        cx.run_until_parked();
+    };
+    let scroll = |by: f32, cx: &mut VisualTestContext| {
+        cx.simulate_event(gpui::ScrollWheelEvent {
+            position: point(px(250.), px(150.)),
+            delta: gpui::ScrollDelta::Pixels(point(px(0.), px(by))),
+            modifiers: Modifiers::none(),
+            touch_phase: gpui::TouchPhase::Moved,
+        });
+        cx.run_until_parked();
+    };
+    let quads = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        cx.update(|window, _| format!("{:?}", window.painted_quads()))
+    };
+    edit(&h, cx);
+    assert!(drawn(cx, "row-0"));
+    scroll(-2000., cx);
+    assert!(!drawn(cx, "row-0"), "the edited row is out of view");
+    cx.simulate_input("New");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        events(&h, cx),
+        [ListEvent::Renamed {
+            id: "0".into(),
+            to: "New".into()
+        }],
+        "typing and Enter reach the field out of view"
+    );
+    h.update_in(cx, |h, window, cx| {
+        h.list.update(cx, |l, cx| l.answer("0", Ok(()), window, cx))
+    });
+    scroll(2000., cx);
+    edit(&h, cx);
+    scroll(-2000., cx);
+    assert!(!drawn(cx, "row-0"));
+    let editing = quads(cx);
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(
+        events(&h, cx),
+        [ListEvent::EditCancelled],
+        "Escape reaches it"
+    );
+    assert_eq!(h.read_with(cx, |h, cx| h.list.read(cx).editing()), None);
+    assert_eq!(editing, quads(cx), "the field out of view paints nothing");
+}
