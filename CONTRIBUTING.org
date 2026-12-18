@@ -7,6 +7,7 @@ If your change affects Org parsing or writing, also run ~make test-org~, and ~ma
 
 - Keep functions under 80 lines and source files under 500 lines.
 - Fix bugs at the root cause rather than adding parallel code paths.
+- Write no comments that explain or justify behavior; the why goes in the pull request or the docs.
 - New block visuals belong in ~crates/text/src/deco.rs~, not in caret/input handling.
 - Build interactive controls from ~ui-kit~ (~crates/kit~) rather than ad-hoc clickable elements in ~note-page~ or ~app~.
 - Use plain crate/module names in code (~org-text~, ~note-page~); keep the product name to the binary and window title.
@@ -14,6 +15,7 @@ If your change affects Org parsing or writing, also run ~make test-org~, and ~ma
 
 - Every control and icon lives in ~ui-kit~ (~crates/kit~). App code builds no clickable element of its own; ~crates/page/tests/controls.rs~ enforces it, and only ~crates/app/src/shell/chrome.rs~ may handle the mouse.
 - New features get only obvious keys (Escape, Enter, arrows, Ctrl+\), no F-keys. The key design is tracked in #101.
+- No progress sentences such as "Reading…" or "Loading…": while data is partial, show what is known (a list stays blank until it can draw in order, and cells fill in place) or wait quietly.
 - Tooltips only where a control has no words: an icon alone gets its name and its key (~docs/rendering.org~).
 - Before reporting UI work, check zoomed screenshots of the real app, not only the tests.
 * Tests

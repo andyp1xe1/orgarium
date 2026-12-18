@@ -7,6 +7,7 @@
 - *Fix at the cause.* Prefer a structure that the compiler or the data enforces to a convention that each caller must remember.
 - *Decorations are the only way the page draws Org.* The page never reads a block's kind or text to decide what to draw.
 - *The per-key path stays on the UI thread.* Keys, parsing after an edit, layout, and paint run synchronously, so every frame draws the current text. Each step is incremental instead. The note parses again only the blocks an edit touches, and the page lays out again only the blocks that changed.
+- *The same behavior everywhere.* The app behaves the same on every OS and file system where it can. Names in a folder are unique ignoring case (~notebook::same_name~), and OS and disk calls go through ~runtime~ instead of per-OS branches in the logic.
 - *Ownership instead of locks.* The UI thread owns the open notes. A background job gets a read-only copy and returns a result tagged with a version, and the UI drops a result older than what it holds.
 - *A control with rules keeps one state and one function.* An ~apply~ function on a plain state holds all of the control's rules, and the view only draws the state. The date picker's ~PickState~ works this way.
 
