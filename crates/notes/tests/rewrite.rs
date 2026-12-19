@@ -3,6 +3,7 @@ use notebook::{
     rewrite_links_edits, sanitize_filename, set_title_edits, stem_matches_title, title,
 };
 use std::path::{Path, PathBuf};
+use testkit::under;
 use testkit::{Rng, cases};
 
 #[test]
@@ -74,8 +75,8 @@ fn rewrites_incoming_outgoing_and_folder_links_preserving_syntax_and_ignoring_co
 # [[file:meetings/plan.org][comment stays untouched]]
 ";
     let old_note = root.join("index.org");
-    let from = root.join("meetings/plan.org");
-    let to = root.join("archive/Q1 plan.org");
+    let from = under(root, "meetings/plan.org");
+    let to = under(root, "archive/Q1 plan.org");
     let edits = rewrite_links_edits(src, &old_note, &from, &to, None);
     let out = apply_edits(src, &edits);
     assert!(out.contains("[[file:archive/Q1 plan.org::*Goals][Our *plan*]]"));
@@ -90,10 +91,10 @@ fn rewrites_incoming_outgoing_and_folder_links_preserving_syntax_and_ignoring_co
 #[test]
 fn moving_a_folder_keeps_internal_sibling_links_untouched_and_updates_boundary_links() {
     let root = Path::new("/nb");
-    let old_note = root.join("meetings/a.org");
+    let old_note = under(root, "meetings/a.org");
     let src = "Sibling [[file:b.org][B]] and parent [[file:../index.org][Index]].\n";
     let from = root.join("meetings");
-    let to = root.join("archive/2026/calls");
+    let to = under(root, "archive/2026/calls");
     let edits = rewrite_links_edits(src, &old_note, &from, &to, None);
     assert_eq!(edits.len(), 1, "sibling link must not be touched");
     let out = apply_edits(src, &edits);
@@ -106,13 +107,13 @@ fn moving_a_folder_keeps_internal_sibling_links_untouched_and_updates_boundary_l
 #[test]
 fn home_relative_links_stay_home_relative() {
     let home = Path::new("/home/ada");
-    let old_note = home.join("notes/a.org");
+    let old_note = under(home, "notes/a.org");
     let src = "See [[file:~/notes/b.org][B]].\n";
     let edits = rewrite_links_edits(
         src,
         &old_note,
-        &home.join("notes/b.org"),
-        &home.join("notes/sub/c.org"),
+        &under(home, "notes/b.org"),
+        &under(home, "notes/sub/c.org"),
         Some(home),
     );
     assert_eq!(
@@ -125,8 +126,8 @@ fn home_relative_links_stay_home_relative() {
 fn a_bare_tilde_link_names_the_home_folder() {
     let home = Path::new("/home/ada");
     let src = "See [[file:~][Home]].\n";
-    let note = home.join("notes/a.org");
-    let moved = home.join("notes/sub/a.org");
+    let note = under(home, "notes/a.org");
+    let moved = under(home, "notes/sub/a.org");
     let edits = rewrite_links_edits(src, &note, &note, &moved, Some(home));
     assert!(edits.is_empty(), "a link from home stays as written");
 }

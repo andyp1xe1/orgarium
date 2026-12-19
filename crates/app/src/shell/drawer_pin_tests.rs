@@ -6,11 +6,12 @@ use super::drawer_tests::{
 use super::frame::{Frame, Shown};
 use super::history::Step;
 use super::notebook_page_tests::drawn;
-use super::tests::{app, frame, real, step_key, under};
+use super::tests::{app, frame, real, step_key};
 use gpui::{Modifiers, Pixels, Point, VisualTestContext, px};
 use runtime::spine::Key;
 use std::cmp::Ordering;
 use std::path::PathBuf;
+use testkit::under;
 use ui_kit::Controls;
 
 pub(super) fn drag_to(cx: &mut VisualTestContext, x: f32) {

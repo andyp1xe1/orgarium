@@ -10,6 +10,7 @@ use runtime::spine::Key;
 use runtime::{Look, Query, Sources};
 use std::fs;
 use std::path::{Path, PathBuf};
+use testkit::under;
 
 fn view(id: &str, folder: PathBuf, filter: Option<&str>, inbox: Option<PathBuf>) -> runtime::Tab {
     runtime::Tab::View {
@@ -107,7 +108,7 @@ fn a_view_takes_a_drop_only_where_it_then_shows_it() {
     show(&frame, &Key::Notebook(work.clone()), cx);
     drag_onto(cx, &release, "tab-view-meetings");
     assert!(
-        work.join("meetings/release.org").exists(),
+        under(&work, "meetings/release.org").exists(),
         "meetings keeps it"
     );
 }

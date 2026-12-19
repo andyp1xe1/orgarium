@@ -2,13 +2,12 @@ use crate::{element, exceptions};
 use std::path::{Path, PathBuf};
 use testkit::Check;
 use testkit::emacs::Emacs;
+use testkit::under;
 
 const BATCH: usize = 1000;
 
 pub fn script(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/checks")
-        .join(name)
+    under(Path::new(env!("CARGO_MANIFEST_DIR")), "tests/checks").join(name)
 }
 
 pub struct SameAsEmacs(pub Emacs);

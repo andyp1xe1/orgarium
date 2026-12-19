@@ -9,6 +9,7 @@ use runtime::{
 use std::collections::HashSet;
 use std::fs;
 use std::sync::{Arc, Mutex};
+use testkit::under;
 
 #[test]
 fn live_index_pure_generation_ordering_and_pruning() {
@@ -440,10 +441,10 @@ async fn a_move_out_of_a_notebook_hands_its_notes_and_folders_to_the_one_it_land
     let dir = tempfile::tempdir().unwrap();
     let top = runtime::canonicalize(dir.path()).unwrap();
     let (a, b) = (top.join("a"), top.join("b"));
-    fs::create_dir_all(a.join("f/g")).unwrap();
+    fs::create_dir_all(under(&a, "f/g")).unwrap();
     fs::create_dir(&b).unwrap();
-    fs::write(a.join("f/n.org"), "#+title: N\n[[file:../x.org]]\n").unwrap();
-    fs::write(a.join("f/g/img.png"), "").unwrap();
+    fs::write(under(&a, "f/n.org"), "#+title: N\n[[file:../x.org]]\n").unwrap();
+    fs::write(under(&a, "f/g/img.png"), "").unwrap();
     let store = cx.new(|_| DocumentStore::new());
     let open = |root: &std::path::Path, cx: &mut TestAppContext| {
         let (_tx, rx) = async_channel::unbounded();
@@ -467,11 +468,11 @@ async fn a_move_out_of_a_notebook_hands_its_notes_and_folders_to_the_one_it_land
         "{:?}",
         gone.folders()
     );
-    assert_eq!(there.others(), [b.join("f/g/img.png")]);
+    assert_eq!(there.others(), [under(&b, "f/g/img.png")]);
     let note = &there.notes()[0];
     assert_eq!(
         (note.path.clone(), note.title.as_str()),
-        (b.join("f/n.org"), "N")
+        (under(&b, "f/n.org"), "N")
     );
     let link = notebook::Link::File {
         path: b.join("x.org"),
@@ -480,14 +481,14 @@ async fn a_move_out_of_a_notebook_hands_its_notes_and_folders_to_the_one_it_land
     assert_eq!(note.links, [link], "its links read from where it landed");
     let mut folders = there.folders().to_vec();
     folders.sort();
-    assert_eq!(folders, [b.join("f"), b.join("f/g")]);
+    assert_eq!(folders, [b.join("f"), under(&b, "f/g")]);
     to.update(cx, |n, cx| n.record_moved(&b.join("f"), &b.join("h"), cx));
     let others = |cx: &mut TestAppContext| {
         to.read_with(cx, |n, _| {
             n.snapshot().complete().unwrap().others().to_vec()
         })
     };
-    assert_eq!(others(cx), [b.join("h/g/img.png")], "a move inside it");
+    assert_eq!(others(cx), [under(&b, "h/g/img.png")], "a move inside it");
     to.update(cx, |n, cx| n.record_removed(&b.join("h"), cx));
     assert!(others(cx).is_empty(), "a removal");
 }

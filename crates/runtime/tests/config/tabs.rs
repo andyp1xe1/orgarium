@@ -3,6 +3,7 @@ use runtime::{Config, ConfigFile, Look, Problem, Query, Removal, Sources, Tab};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use testkit::under;
 
 const NOTEBOOKS: &str = "new_notebooks = \"~/Notes\"\ninbox = \"~/notes/inbox\"\n\n\
     [[tab]]\nnotebook = \"~/notes\"\nname = \"Notes\"\ntheme = \"orange\"\n\n\
@@ -262,7 +263,7 @@ fn a_view_whose_id_is_taken_is_reported_and_left_out_and_not_added() {
     assert_eq!(problems, ["tab 3: id \"work\" is taken by tab 2"]);
     assert_eq!(names(&config), ["a", "work"]);
     let query = Query {
-        sources: Sources::Folders(vec![home.join("a/z")]),
+        sources: Sources::Folders(vec![under(&home, "a/z")]),
         filter: None,
     };
     let err = file.add_view("work", &query, None, &Look::default());

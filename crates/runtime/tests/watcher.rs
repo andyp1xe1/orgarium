@@ -10,6 +10,7 @@ use runtime::{
 use std::fs;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use testkit::under;
 
 #[gpui::test]
 async fn notebook_applies_disk_modifications_and_deletions(cx: &mut TestAppContext) {
@@ -189,8 +190,8 @@ fn real_os_watcher_reports_changes_in_the_folders_a_walk_enters_and_none_it_skip
     let root = runtime::canonicalize(dir.path()).unwrap();
     fs::create_dir_all(root.join(".git")).unwrap();
     fs::write(root.join(".gitignore"), "target/\n").unwrap();
-    let built = root.join("target/debug/built.org");
-    let note = root.join("deep/er/note.org");
+    let built = under(&root, "target/debug/built.org");
+    let note = under(&root, "deep/er/note.org");
     for path in [&built, &note] {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "initial\n").unwrap();
@@ -209,7 +210,7 @@ fn real_os_watcher_reports_changes_in_the_folders_a_walk_enters_and_none_it_skip
         );
     }
 
-    let fresh = root.join("fresh/n.org");
+    let fresh = under(&root, "fresh/n.org");
     fs::create_dir_all(fresh.parent().unwrap()).unwrap();
     fs::write(&fresh, "initial\n").unwrap();
     walk_watched(&scope, Some(&watches), || false);
@@ -276,9 +277,9 @@ async fn in_a_repository_ignored_changes_read_nothing_and_an_ignore_file_change_
     let dir = tempfile::tempdir().unwrap();
     let root = runtime::canonicalize(dir.path()).unwrap();
     fs::create_dir_all(root.join(".git")).unwrap();
-    fs::create_dir_all(root.join("target/debug")).unwrap();
+    fs::create_dir_all(under(&root, "target/debug")).unwrap();
     fs::write(root.join(".gitignore"), "target/\n").unwrap();
-    let (a, built) = (root.join("a.org"), root.join("target/built.org"));
+    let (a, built) = (root.join("a.org"), under(&root, "target/built.org"));
     fs::write(&a, "#+title: A\n").unwrap();
     fs::write(&built, "#+title: Built\n").unwrap();
     let (tx, rx) = async_channel::unbounded();
@@ -296,7 +297,7 @@ async fn in_a_repository_ignored_changes_read_nothing_and_an_ignore_file_change_
 
     let pause = IoPause::before();
     let new_dir =
-        Event::new(EventKind::Create(CreateKind::Folder)).add_path(root.join("target/debug"));
+        Event::new(EventKind::Create(CreateKind::Folder)).add_path(under(&root, "target/debug"));
     tx.try_send(Ok(new_dir)).unwrap();
     modified(&tx, &[&built], cx);
     assert_eq!(

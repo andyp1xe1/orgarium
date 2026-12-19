@@ -1,10 +1,11 @@
 use super::frame::{Frame, Shown};
 use super::history::Step;
 use super::notebook_page_tests::notebook;
-use super::tests::{app, cmd, real, under};
+use super::tests::{app, cmd, real};
 use gpui::{Entity, VisualTestContext, px, size};
 use runtime::spine::Key;
 use std::path::Path;
+use testkit::under;
 #[derive(Clone, Copy, Debug)]
 enum At {
     Home,

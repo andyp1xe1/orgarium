@@ -8,6 +8,7 @@ use gpui::VisualTestContext;
 use runtime::test_support::IoPause;
 use std::fs;
 use std::path::Path;
+use testkit::under;
 
 #[test]
 fn a_paste_waits_for_a_notebook_still_read_and_a_second_paste_takes_the_first_one_s_place() {
@@ -67,7 +68,7 @@ fn a_paste_waiting_goes_ahead_only_while_its_cut_is_still_held() {
         pause.release();
         cx.run_until_parked();
         assert!(work.join("release.org").exists(), "{escape}: it stays");
-        assert!(!work.join("hiring/release.org").exists(), "{escape}");
+        assert!(!under(&work, "hiring/release.org").exists(), "{escape}");
         assert_eq!(
             held_on(&frame, &plan, cx),
             !escape,
@@ -92,7 +93,7 @@ fn a_move_or_rename_in_a_notebook_still_walking_waits_and_rewrites_links_in_ever
         let moved = cx.update(|_, cx| match rename {
             true => rename_file(root, from, "renamed".into(), true, cx),
             false => {
-                let to = Spot::Exact(other.join("sub/alone.org"));
+                let to = Spot::Exact(under(&other, "sub/alone.org"));
                 let task = move_path(root, from, to, rewrite_links(), cx);
                 cx.spawn(async move |_| task.await.map_err(|e| e.to_string()))
             }

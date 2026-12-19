@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
+use testkit::under;
 use testkit::{Rng, cases};
 
 const NAMES: [&str; 5] = ["a.org", "b.org", "c.org", "d.org", "e.org"];
@@ -339,13 +340,13 @@ async fn a_notebook_covers_its_tracked_notes_only(cx: &mut TestAppContext) {
     fs::create_dir(root.join(".git")).unwrap();
     fs::write(root.join(".gitignore"), "build/\n").unwrap();
     let (nb, _log, _sub) = open(&root, cx);
-    let ignored = root.join("build/c.org");
+    let ignored = under(&root, "build/c.org");
     assert_eq!(
         nb.read_with(cx, |n, _| n.covers(&ignored)),
         None,
         "no rules read yet"
     );
-    let hidden = root.join(".hidden/d.org");
+    let hidden = under(&root, ".hidden/d.org");
     let early = nb.read_with(cx, |n, _| n.covers(&hidden));
     assert_eq!(early, Some(false), "no rule admits it");
     cx.run_until_parked();

@@ -4,7 +4,8 @@ use super::report_tests::alerted;
 use super::tests::{app, real};
 use gpui::VisualTestContext;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use testkit::under;
 
 pub(super) type Frame = gpui::Entity<super::frame::Frame>;
 
@@ -42,14 +43,10 @@ pub(super) fn put(
     asked
 }
 
-fn at(work: &Path, rel: &str) -> PathBuf {
-    rel.split('/').fold(work.to_path_buf(), |p, c| p.join(c))
-}
-
 pub(super) fn row_id(work: &Path, rel: &str) -> String {
     match rel.starts_with("folder:") {
         true => rel.to_owned(),
-        false => runtime::encode_path(&at(work, rel)),
+        false => runtime::encode_path(&under(work, rel)),
     }
 }
 
@@ -196,9 +193,9 @@ fn a_paste_does_nothing_where_it_is_or_inside_itself_and_asks_where_a_name_is_ta
     tree(&frame, cx);
     let release = work.join("release.org");
     fs::write(&release, ":PROPERTIES:\n:ID: first\n:END:\n#+title: R\n").unwrap();
-    fs::create_dir_all(work.join("hiring/hiring")).unwrap();
+    fs::create_dir_all(under(&work, "hiring/hiring")).unwrap();
     rescan(&frame, cx);
-    fs::write(work.join("meetings/release.org"), "").unwrap();
+    fs::write(under(&work, "meetings/release.org"), "").unwrap();
     for row in PASTES {
         let case = row.case;
         let hold = (row_id(&work, row.hold.0), row.hold.1);
@@ -210,14 +207,14 @@ fn a_paste_does_nothing_where_it_is_or_inside_itself_and_asks_where_a_name_is_ta
             "{case}: asked or silent"
         );
         for rel in row.made {
-            assert!(at(&work, rel).exists(), "{case}: {rel} is there");
+            assert!(under(&work, rel).exists(), "{case}: {rel} is there");
         }
         for rel in row.gone {
-            assert!(!at(&work, rel).exists(), "{case}: {rel} is not");
+            assert!(!under(&work, rel).exists(), "{case}: {rel} is not");
         }
         assert_eq!(held(&frame, cx), row.held, "{case}: still held");
     }
-    let copied = fs::read_to_string(work.join("hiring/release.org")).unwrap();
+    let copied = fs::read_to_string(under(&work, "hiring/release.org")).unwrap();
     assert!(!copied.contains("first"), "a copy gets a new ID: {copied}");
     let trashed = fs::read_dir(real(&dir).join("bin")).unwrap().count();
     assert_eq!(trashed, 1, "Replace trashed the one there");
@@ -227,7 +224,7 @@ fn a_paste_does_nothing_where_it_is_or_inside_itself_and_asks_where_a_name_is_ta
 }
 
 fn asks_without_replace_over_its_folder(frame: &Frame, work: &Path, cx: &mut VisualTestContext) {
-    fs::create_dir_all(work.join("meetings/meetings")).unwrap();
+    fs::create_dir_all(under(work, "meetings/meetings")).unwrap();
     rescan(frame, cx);
     let note = row_id(work, "release.org");
     let hold = Some(("folder:meetings/meetings", CUT));
@@ -279,7 +276,7 @@ fn paste_is_off_on_what_is_held_and_inside_it(
 }
 
 fn later_steps(frame: &Frame, work: &Path, cx: &mut VisualTestContext) {
-    let id = |rel: &str| runtime::encode_path(&at(work, rel));
+    let id = |rel: &str| runtime::encode_path(&under(work, rel));
     let release = id("release.org");
     let hold = Some((release.as_str(), COPY));
     put(frame, hold, Some("folder:hiring"), Some("Rename"), cx);
@@ -298,7 +295,7 @@ fn later_steps(frame: &Frame, work: &Path, cx: &mut VisualTestContext) {
     drag(frame, &plan, Some("folder:meetings"), cx);
     put(frame, None, Some("folder:hiring/2025"), None, cx);
     assert!(
-        work.join("hiring/2025/plan.org").exists(),
+        under(work, "hiring/2025/plan.org").exists(),
         "the clip follows a move"
     );
 
@@ -307,7 +304,7 @@ fn later_steps(frame: &Frame, work: &Path, cx: &mut VisualTestContext) {
     keys_on(frame, Some(&id("gone.org")), "secondary-x", cx);
     fs::remove_file(work.join("gone.org")).unwrap();
     put(frame, None, Some("folder:meetings"), None, cx);
-    assert!(!work.join("meetings/gone.org").exists());
+    assert!(!under(work, "meetings/gone.org").exists());
     let gone = alerted(cx).unwrap_or_default();
     assert!(gone.contains("gone.org"), "a source gone says so: {gone}");
     assert!(!held(frame, cx), "and lets it go");
@@ -402,7 +399,7 @@ fn a_right_click_below_the_rows_shows_the_menu_of_the_tree_s_top_and_pastes_ther
         .update(|_, cx| ui_kit::Controls::get(cx, "menu-Paste"))
         .unwrap();
     press(cx, paste.center(), gpui::MouseButton::Left);
-    assert!(work.join("plan.org").is_file() && !at(&work, "meetings/plan.org").exists());
+    assert!(work.join("plan.org").is_file() && !under(&work, "meetings/plan.org").exists());
 }
 
 #[test]
@@ -411,8 +408,8 @@ fn a_case_only_clash_on_a_move_is_found_before_saving_and_replace_trashes_the_fi
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
     tree(&frame, cx);
-    let src = work.join("meetings/Foo.org");
-    let dst = work.join("hiring/foo.org");
+    let src = under(&work, "meetings/Foo.org");
+    let dst = under(&work, "hiring/foo.org");
     fs::write(&src, "from-disk\n").unwrap();
     fs::write(&dst, "old\n").unwrap();
     rescan(&frame, cx);
@@ -440,16 +437,16 @@ fn a_case_only_clash_on_a_move_is_found_before_saving_and_replace_trashes_the_fi
     cx.simulate_prompt_answer("Replace");
     cx.run_until_parked();
     assert_eq!(super::report_tests::alerted(cx), None);
-    let moved = work.join("hiring/Foo.org");
+    let moved = under(&work, "hiring/Foo.org");
     assert_eq!(fs::read_to_string(&moved).unwrap(), "unsaved\nfrom-disk\n");
     assert!(!src.exists());
     let trashed = fs::read_dir(real(&dir).join("bin")).unwrap().count();
     assert_eq!(trashed, 1, "existing foo.org went to the trash");
 
-    let src2 = work.join("meetings/Bar.org");
+    let src2 = under(&work, "meetings/Bar.org");
     fs::write(&src2, "new-bar\n").unwrap();
     rescan(&frame, cx);
-    fs::write(work.join("hiring/bar.org"), "late-bar\n").unwrap();
+    fs::write(under(&work, "hiring/bar.org"), "late-bar\n").unwrap();
     let id2 = row_id(&work, "meetings/Bar.org");
     let asked = put(
         &frame,
@@ -464,7 +461,7 @@ fn a_case_only_clash_on_a_move_is_found_before_saving_and_replace_trashes_the_fi
     );
     assert_eq!(super::report_tests::alerted(cx), None);
     assert_eq!(
-        fs::read_to_string(work.join("hiring/Bar.org")).unwrap(),
+        fs::read_to_string(under(&work, "hiring/Bar.org")).unwrap(),
         "new-bar\n"
     );
     assert!(!src2.exists());

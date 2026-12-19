@@ -2,6 +2,7 @@ use notebook::Scope;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use testkit::under;
 use testkit::{Rng, cases, skipped};
 
 fn tree() -> (tempfile::TempDir, PathBuf) {
@@ -162,8 +163,12 @@ fn a_note_outside_any_notebook_is_loose_and_covers_only_itself() {
     let paths: Vec<&PathBuf> = scan.notes.iter().map(|n| &n.path).collect();
     assert_eq!(paths, [&note]);
     assert!(scan.filter.covers(&note, false));
-    assert!(!scan.filter.covers(&root.join("downloads/other.org"), false));
-    assert!(!scan.filter.is_rule(&root.join("downloads/.gitignore")));
+    assert!(
+        !scan
+            .filter
+            .covers(&under(&root, "downloads/other.org"), false)
+    );
+    assert!(!scan.filter.is_rule(&under(&root, "downloads/.gitignore")));
 }
 
 #[test]
@@ -219,10 +224,10 @@ fn in_a_repository_the_scan_follows_its_ignore_files() {
         "the rules above a listed folder apply"
     );
     let filter = repo.scan(|| false).filter;
-    assert!(filter.is_rule(&root.join("docs/.gitignore")));
-    assert!(!filter.covers(&root.join("target/new.org"), false));
+    assert!(filter.is_rule(&under(&root, "docs/.gitignore")));
+    assert!(!filter.covers(&under(&root, "target/new.org"), false));
     assert!(!filter.covers(&root.join("target"), true));
-    assert!(filter.covers(&root.join("docs/new.org"), false));
+    assert!(filter.covers(&under(&root, "docs/new.org"), false));
 }
 
 const NAMES: [&str; 6] = ["a", "b", "build", "keep", "zq", "sub"];
@@ -352,7 +357,7 @@ fn the_scan_lists_every_folder_it_covers_with_notes_or_without_and_its_other_fil
     ] {
         write(&root, other, "");
     }
-    fs::create_dir_all(root.join("empty/inner")).unwrap();
+    fs::create_dir_all(under(&root, "empty/inner")).unwrap();
     let scan = Scope::Folder(root.clone()).scan(|| false);
     let rel = |found: &[PathBuf]| -> Vec<String> {
         let rel = |f: &PathBuf| {

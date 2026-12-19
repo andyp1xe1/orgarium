@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use testkit::under;
 
 fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -16,7 +17,7 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 #[test]
 fn every_license_and_notice_in_the_sources_ships_in_full() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = under(Path::new(env!("CARGO_MANIFEST_DIR")), "../..");
     let mut found = Vec::new();
     files(&root, &mut found);
     assert!(found.len() >= 8, "found the license files: {found:?}");

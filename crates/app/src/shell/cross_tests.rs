@@ -4,6 +4,7 @@ use super::tests::{app, real};
 use gpui::VisualTestContext;
 use std::fs;
 use std::path::Path;
+use testkit::under;
 
 struct Cross {
     case: &'static str,
@@ -201,7 +202,7 @@ fn a_row_dropped_on_another_notebook_s_tab_goes_to_its_root_and_held_there_opens
     assert!(work.join("alone.org").exists(), "Home takes no drop");
     with_page(&frame, cx, |p, cx| p.set_tree(false, cx));
     drag_onto(cx, &row_id(&work, "meetings/plan.org"), "body");
-    let plan = work.join("meetings/plan.org");
+    let plan = under(&work, "meetings/plan.org");
     assert!(plan.exists(), "a list takes nothing of its own");
     drag_onto(cx, &row_id(&work, "alone.org"), &tab);
     assert!(personal.join("alone.org").exists() && !work.join("alone.org").exists());
@@ -233,7 +234,7 @@ fn a_row_dropped_on_another_notebook_s_tab_goes_to_its_root_and_held_there_opens
     cx.simulate_prompt_answer("Move anyway");
     cx.run_until_parked();
     assert!(
-        personal.join("trips/linked.org").exists(),
+        under(&personal, "trips/linked.org").exists(),
         "into a folder there"
     );
 }
@@ -312,7 +313,7 @@ fn a_note_moved_while_its_notebook_is_read_rewrites_the_links_in_notes_not_read_
     drag_onto(cx, &row_id(&work, "alone.org"), "row-folder:meetings");
     pause.release();
     cx.run_until_parked();
-    assert!(work.join("meetings/alone.org").exists());
+    assert!(under(&work, "meetings/alone.org").exists());
     let text = fs::read_to_string(&late).unwrap();
     assert_eq!(text, "[[file:meetings/alone.org]]\n");
 }

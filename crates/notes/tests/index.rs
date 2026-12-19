@@ -3,6 +3,7 @@ use notebook::{
     parse_link,
 };
 use std::path::{Path, PathBuf};
+use testkit::under;
 
 #[test]
 fn a_note_has_the_tags_of_all_its_filetags_lines_once_each_and_a_heading_none() {
@@ -105,9 +106,7 @@ fn indexes_titles_ids_and_resolves_links() {
 fn a_note_records_the_links_it_holds_resolved_from_where_it_is_and_none_in_code() {
     let note = Path::new("nb").join("sub").join("n.org");
     let file = |rel: &str| Link::File {
-        path: rel
-            .split('/')
-            .fold(Path::new("nb").to_path_buf(), |p, c| p.join(c)),
+        path: under(Path::new("nb"), rel),
         relative: true,
     };
     let id = |id: &str| Link::Id(id.into());
@@ -174,7 +173,7 @@ fn a_note_records_the_links_it_holds_resolved_from_where_it_is_and_none_in_code(
 #[test]
 fn the_index_finds_the_notes_under_a_folder_and_the_links_into_it_or_to_an_id() {
     let nb = Path::new("nb");
-    let at = |rel: &str| rel.split('/').fold(nb.to_path_buf(), |p, c| p.join(c));
+    let at = |rel: &str| under(nb, rel);
     let texts = [
         (
             "a.org",

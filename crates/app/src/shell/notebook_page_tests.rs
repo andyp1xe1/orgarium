@@ -2,11 +2,12 @@ use super::drawer_tests::click;
 use super::frame::{Frame, Shown};
 use super::history::Step;
 use super::notebook_tree::{Note, matches};
-use super::tests::{app, frame, real, step_key, under};
+use super::tests::{app, frame, real, step_key};
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 use runtime::spine::Key;
 use std::fs;
 use std::path::{Path, PathBuf};
+use testkit::under;
 use ui_kit::Controls;
 
 pub(super) fn notebook(root: &Path) -> PathBuf {

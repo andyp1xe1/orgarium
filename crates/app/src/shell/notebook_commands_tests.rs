@@ -3,12 +3,13 @@ use super::notebook_page_tests::{dashboard, notebook, open_first_notebook, shows
 use super::notebook_tree::NotebookTree;
 use super::registry::{recent, set_bin_for_test, set_recent_file_for_test};
 use super::report_tests::alerted;
-use super::tests::{app, real, under};
+use super::tests::{app, real};
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use runtime::test_support::delta::change_to;
 use runtime::{CanonicalPath, WatchEvent};
 use std::fs;
 use std::path::{Path, PathBuf};
+use testkit::under;
 use ui_kit::Controls;
 
 pub(super) fn page_on_plan<'a>(

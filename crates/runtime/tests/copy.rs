@@ -1,6 +1,7 @@
 use runtime::{Links, copy_as, copy_free, new_ids};
 use std::fs;
 use std::io::ErrorKind;
+use testkit::under;
 
 const REWRITE: Links = Links::Rewrite { home: None };
 
@@ -12,8 +13,8 @@ fn a_taken_name_gets_the_first_free_number_before_a_file_s_extension() {
     fs::write(d.join("PLAN 2.org"), "").unwrap();
     fs::create_dir_all(d.join("v1.2")).unwrap();
     fs::create_dir_all(d.join("src")).unwrap();
-    fs::write(d.join("src/new.org"), "").unwrap();
-    fs::write(d.join("src/Plan.org"), "").unwrap();
+    fs::write(under(d, "src/new.org"), "").unwrap();
+    fs::write(under(d, "src/Plan.org"), "").unwrap();
     for (from, free) in [
         ("src/Plan.org", "Plan 3.org"),
         ("v1.2", "v1.2 2"),
@@ -22,7 +23,7 @@ fn a_taken_name_gets_the_first_free_number_before_a_file_s_extension() {
         let made = copy_free(&d.join(from), d, &REWRITE).unwrap();
         assert_eq!(made.to, d.join(free), "{from}");
     }
-    let err = copy_as(&d.join("src/new.org"), &d.join("PLAN.org"), &REWRITE).unwrap_err();
+    let err = copy_as(&under(d, "src/new.org"), &d.join("PLAN.org"), &REWRITE).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::AlreadyExists);
     assert_eq!(err.to_string(), "PLAN.org is there already");
     let err = copy_as(&d.join("src"), &d.join("V1.2"), &REWRITE).unwrap_err();
@@ -64,42 +65,42 @@ fn uuid_like(id: &str) -> bool {
 fn a_folder_copies_with_all_it_holds_under_a_free_name() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
-    fs::create_dir_all(d.join("a/deep")).unwrap();
-    fs::write(d.join("a/deep/n.org"), ":PROPERTIES:\n:ID: x\n:END:\n").unwrap();
-    fs::write(d.join("a/pic.png"), [0xff, 0x00]).unwrap();
+    fs::create_dir_all(under(d, "a/deep")).unwrap();
+    fs::write(under(d, "a/deep/n.org"), ":PROPERTIES:\n:ID: x\n:END:\n").unwrap();
+    fs::write(under(d, "a/pic.png"), [0xff, 0x00]).unwrap();
     fs::create_dir(d.join("b")).unwrap();
     let mut made = copy_free(&d.join("a"), &d.join("b"), &REWRITE).unwrap();
     made.files.sort();
-    assert_eq!(made.to, d.join("b/a"));
+    assert_eq!(made.to, under(d, "b/a"));
     assert_eq!(made.folders.len(), 2, "{made:?}");
     assert_eq!(
         made.files,
-        [d.join("b/a/deep/n.org"), d.join("b/a/pic.png")]
+        [under(d, "b/a/deep/n.org"), under(d, "b/a/pic.png")]
     );
-    assert_eq!(fs::read(d.join("b/a/pic.png")).unwrap(), [0xff, 0x00]);
-    let note = fs::read_to_string(d.join("b/a/deep/n.org")).unwrap();
+    assert_eq!(fs::read(under(d, "b/a/pic.png")).unwrap(), [0xff, 0x00]);
+    let note = fs::read_to_string(under(d, "b/a/deep/n.org")).unwrap();
     assert!(note.starts_with(":PROPERTIES:\n:ID: ") && !note.contains(":ID: x"));
     let again = copy_free(&d.join("a"), &d.join("b"), &REWRITE).unwrap();
-    assert_eq!(again.to, d.join("b/a 2"), "never over a name taken");
+    assert_eq!(again.to, under(d, "b/a 2"), "never over a name taken");
 }
 
 #[test]
 fn a_copy_s_relative_links_still_reach_what_they_reached() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
-    fs::create_dir_all(d.join("src/a")).unwrap();
+    fs::create_dir_all(under(d, "src/a")).unwrap();
     fs::create_dir(d.join("dst")).unwrap();
     let links = "[[file:../out.org][Out]] and [[file:sib.org][Sib]]\n";
-    fs::write(d.join("src/a/n.org"), links).unwrap();
-    fs::write(d.join("src/a/sib.org"), "").unwrap();
-    copy_free(&d.join("src/a"), &d.join("dst"), &REWRITE).unwrap();
-    let copy = fs::read_to_string(d.join("dst/a/n.org")).unwrap();
+    fs::write(under(d, "src/a/n.org"), links).unwrap();
+    fs::write(under(d, "src/a/sib.org"), "").unwrap();
+    copy_free(&under(d, "src/a"), &d.join("dst"), &REWRITE).unwrap();
+    let copy = fs::read_to_string(under(d, "dst/a/n.org")).unwrap();
     assert_eq!(
         copy, "[[file:../../src/out.org][Out]] and [[file:sib.org][Sib]]\n",
         "a link out of the copy reaches the same note; one inside reaches the copy's"
     );
-    copy_free(&d.join("src/a"), &d.join("dst"), &Links::AsWritten).unwrap();
-    let left = fs::read_to_string(d.join("dst/a 2/n.org")).unwrap();
+    copy_free(&under(d, "src/a"), &d.join("dst"), &Links::AsWritten).unwrap();
+    let left = fs::read_to_string(under(d, "dst/a 2/n.org")).unwrap();
     assert_eq!(
         left, links,
         "a copy asked to leave its links leaves them as written"
@@ -111,15 +112,18 @@ fn a_copy_s_relative_links_still_reach_what_they_reached() {
 fn a_link_in_a_copied_folder_is_copied_as_written_and_never_gone_into() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
-    fs::create_dir_all(d.join("a/deep")).unwrap();
+    fs::create_dir_all(under(d, "a/deep")).unwrap();
     fs::create_dir(d.join("b")).unwrap();
-    std::os::unix::fs::symlink("../..", d.join("a/deep/up")).unwrap();
+    std::os::unix::fs::symlink("../..", under(d, "a/deep/up")).unwrap();
     let made = copy_free(&d.join("a"), &d.join("b"), &REWRITE).unwrap();
-    let link = d.join("b/a/deep/up");
+    let link = under(d, "b/a/deep/up");
     assert!(!made.files.contains(&link), "a link is no note to read");
-    assert_eq!(fs::read_link(&link).unwrap(), std::path::Path::new("../.."));
+    assert_eq!(
+        fs::read_link(&link).unwrap(),
+        std::path::Path::new("..").join("..")
+    );
     assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
-    let copied: Vec<_> = walk(&d.join("b/a"));
+    let copied: Vec<_> = walk(&under(d, "b/a"));
     assert_eq!(
         copied,
         ["deep", "deep/up"],
@@ -156,18 +160,18 @@ fn a_folder_copy_that_fails_midway_removes_only_what_it_made() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
-    fs::create_dir_all(d.join("a/y")).unwrap();
-    fs::create_dir_all(d.join("a/z")).unwrap();
+    fs::create_dir_all(under(d, "a/y")).unwrap();
+    fs::create_dir_all(under(d, "a/z")).unwrap();
     fs::create_dir(d.join("b")).unwrap();
-    fs::write(d.join("a/y/n.org"), "").unwrap();
-    let locked = d.join("a/z/locked.org");
+    fs::write(under(d, "a/y/n.org"), "").unwrap();
+    let locked = under(d, "a/z/locked.org");
     fs::write(&locked, "").unwrap();
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
     if fs::read(&locked).is_ok() {
         eprintln!("skipped: an unreadable file reads here, as it does for root");
         return;
     }
-    fs::write(d.join("b/keep.org"), "").unwrap();
+    fs::write(under(d, "b/keep.org"), "").unwrap();
     assert!(copy_free(&d.join("a"), &d.join("b"), &REWRITE).is_err());
     assert_eq!(
         walk(&d.join("b")),

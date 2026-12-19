@@ -6,6 +6,7 @@ use runtime::{
 use std::fs;
 use std::io::ErrorKind;
 use std::sync::Arc;
+use testkit::under;
 
 #[test]
 fn compare_and_write_detects_external_changes_and_leaves_disk_untouched() {
@@ -125,7 +126,7 @@ fn invalid_utf8_fails_consistently_across_reads_and_writes() {
 #[test]
 fn a_state_file_is_written_into_a_folder_made_for_it() {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("state/orgarium/ui");
+    let file = under(dir.path(), "state/orgarium/ui");
     assert!(is_gone(&file));
     write_state(&file, b"one").unwrap();
     write_state(&file, b"two").unwrap();
@@ -136,15 +137,15 @@ fn a_state_file_is_written_into_a_folder_made_for_it() {
 #[test]
 fn an_empty_note_is_made_with_its_folders_and_never_over_a_note() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("a/b/new.org");
+    let path = under(dir.path(), "a/b/new.org");
     create_empty_note(&path).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "");
     fs::write(&path, "kept").unwrap();
     create_empty_note(&path).unwrap();
     assert_eq!(fs::read_to_string(&path).unwrap(), "kept");
-    let up = dir.path().join("gone/../c/new.org");
+    let up = under(dir.path(), "gone/../c/new.org");
     create_empty_note(&up).unwrap();
-    assert!(dir.path().join("c/new.org").is_file());
+    assert!(under(dir.path(), "c/new.org").is_file());
 }
 
 #[test]
@@ -152,7 +153,7 @@ fn an_empty_note_is_made_with_its_folders_and_never_over_a_note() {
 fn creators_racing_for_the_same_new_folders_all_succeed() {
     let dir = tempfile::tempdir().unwrap();
     for round in 0..40 {
-        let base = dir.path().join(format!("r{round}/deep/er"));
+        let base = under(dir.path(), &format!("r{round}/deep/er"));
         let start = Arc::new(std::sync::Barrier::new(6));
         let racers: Vec<_> = (0..6)
             .map(|n| {
@@ -176,7 +177,7 @@ fn creators_racing_for_the_same_new_folders_all_succeed() {
 fn creators_make_no_case_twin_of_a_note_or_of_any_folder_they_make() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
-    fs::create_dir_all(d.join("Work/Sub")).unwrap();
+    fs::create_dir_all(under(d, "Work/Sub")).unwrap();
     fs::write(d.join("Note.org"), "kept").unwrap();
     let names = |at: &str| {
         let mut names: Vec<_> = fs::read_dir(d.join(at))
@@ -302,11 +303,37 @@ fn free_name_creators_skip_case_twins() {
     assert_eq!(fs::read_to_string(d.join("untitled.org")).unwrap(), "old");
 
     fs::create_dir(d.join("sub")).unwrap();
-    let src = d.join("sub/Plan.org");
+    let src = under(d, "sub/Plan.org");
     fs::write(&src, "moved").unwrap();
     fs::write(d.join("plan.org"), "one").unwrap();
     fs::write(d.join("PLAN 2.org"), "two").unwrap();
     let landed = move_free(&src, d).unwrap();
     assert_eq!(landed, d.join("Plan 3.org"));
     assert_eq!(fs::read_to_string(&landed).unwrap(), "moved");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_empty_note_that_cannot_be_made_is_an_error_and_leaves_nothing() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    symlink(d.join("nowhere"), d.join("dangling")).unwrap();
+    assert!(create_empty_note(&d.join("dangling").join("note.org")).is_err());
+    assert!(!d.join("nowhere").exists(), "nothing made behind the link");
+
+    let locked = d.join("locked");
+    fs::create_dir(&locked).unwrap();
+    let Some(read_only) = testkit::read_only(&locked, "a note in a read-only folder") else {
+        return;
+    };
+    let made = [
+        create_empty_note(&locked.join("note.org")),
+        create_empty_note(&locked.join("sub").join("note.org")),
+    ];
+    drop(read_only);
+    for made in made {
+        assert_eq!(made.unwrap_err().kind(), ErrorKind::PermissionDenied);
+    }
+    assert_eq!(fs::read_dir(&locked).unwrap().count(), 0, "nothing made");
 }

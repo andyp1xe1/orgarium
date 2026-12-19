@@ -3,6 +3,7 @@ use runtime::{create_folder, create_named_note, create_untitled_note, rename_no_
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
+use testkit::under;
 
 #[test]
 fn a_name_must_do_on_every_os() {
@@ -165,7 +166,7 @@ fn a_folder_moved_in_tells_every_notebook_that_holds_what_arrives() {
     fs::create_dir_all(&sub).unwrap();
     fs::write(&note, "#+title: Old\n").unwrap();
     fs::create_dir_all(nb.join("sub")).unwrap();
-    fs::write(nb.join("sub/x.org"), "#+title: Moved\n").unwrap();
+    fs::write(under(&nb, "sub/x.org"), "#+title: Moved\n").unwrap();
     let mut app = super::tests::app();
     let (_folder, loose) = app.update(|cx| {
         let folder = notebook::Scope::Folder(nb.clone());
@@ -198,8 +199,8 @@ fn a_move_into_another_notebook_brings_the_other_files_its_rules_keep() {
     let dir = tempfile::tempdir().unwrap();
     let root = super::tests::real(&dir);
     let (work, personal) = (root.join("work"), root.join("personal"));
-    fs::create_dir_all(work.join("trip/.cache")).unwrap();
-    fs::create_dir_all(work.join("trip/skip")).unwrap();
+    fs::create_dir_all(under(&work, "trip/.cache")).unwrap();
+    fs::create_dir_all(under(&work, "trip/skip")).unwrap();
     fs::create_dir_all(personal.join(".git")).unwrap();
     fs::write(personal.join(".gitignore"), "*.log\nskip/\n").unwrap();
     for name in [
@@ -231,7 +232,7 @@ fn a_move_into_another_notebook_brings_the_other_files_its_rules_keep() {
     others.sort();
     assert_eq!(
         others,
-        [personal.join("photo.jpg"), personal.join("trip/map.png")]
+        [personal.join("photo.jpg"), under(&personal, "trip/map.png")]
     );
     assert_eq!(index.folders(), [personal.join("trip")]);
 }

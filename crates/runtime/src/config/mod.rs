@@ -100,6 +100,6 @@ fn config_dir(home: Option<&Path>) -> Option<PathBuf> {
     #[cfg(not(windows))]
     match std::env::var_os("XDG_CONFIG_HOME").filter(|d| !d.is_empty()) {
         Some(dir) => Some(PathBuf::from(dir).join("orgarium")),
-        None => Some(home?.join(".config/orgarium")),
+        None => Some(home?.join(".config").join("orgarium")),
     }
 }
