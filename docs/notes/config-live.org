@@ -4,12 +4,8 @@ A brief, not a design note yet. Item 4c's design note replaces it ([[https://git
 
 * The item
 
-Item 4c comes after 4a and before 4b, because 4b's pages read the config live. It covers [[https://github.com/andyp1xe1/orgarium/issues/245][#245]], then [[https://github.com/andyp1xe1/orgarium/issues/246][#246]], and the config half of [[https://github.com/andyp1xe1/orgarium/issues/220][#220]].
+After 4a and before 4b. It covers [[https://github.com/andyp1xe1/orgarium/issues/245][#245]], then [[https://github.com/andyp1xe1/orgarium/issues/246][#246]], and the config half of [[https://github.com/andyp1xe1/orgarium/issues/220][#220]]. The app watches the config, because it is an interface. It does not watch ~ui_state~ or the recent notes, which are its own files.
 
-The config is an interface, so the app watches it. ~ui_state~ and the recent notes are the app's own files. Nobody edits them by hand or syncs them between instances, so the app does not watch them.
+~Settings~ stays the owner. A runtime helper watches the config's folder, since editors save by rename. One task in ~Settings~ waits for 100 ms of quiet, reads the file on the ~blocking~ pool and calls ~Settings::set~. The same task runs the app's own edits in order, and each write checks that the file has not changed. A file that does not parse keeps the last good config and shows the error with its line.
 
-~Settings~ stays the owner. A runtime helper watches the config's folder with notify, because editors save through a temp file and a rename. One task held by ~Settings~ waits for about 100 ms of quiet. It then reads the file again on the ~blocking~ pool and calls ~Settings::set~. The same task runs the app's own edits in order. Just before its rename, the app's write checks that the file has not changed.
-
-When the file does not parse, the app keeps the last good config. It shows the error in monospace with its line and offers to restore the last good version. ~Settings~ keeps the last good text for that.
-
-A short design note comes first. It says that the watch later comes from the tree service in item 8, and the writer from the service primitive. So 4c does not design a second watcher.
+The design note says the watch later comes from item 8's tree service, so this is not a second watcher.

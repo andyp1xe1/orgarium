@@ -6,26 +6,11 @@ A brief and target, not a design note yet. Item 8's spikes and design notes repl
 
 * The item
 
-The service primitive is a task that owns its state and takes messages. It does blocking work through ~unblock~ and publishes snapshots and changes ([[https://github.com/andyp1xe1/orgarium/issues/222][#222]], [[https://github.com/andyp1xe1/orgarium/issues/223][#223]], [[https://github.com/andyp1xe1/orgarium/issues/225][#225]]). The tree service and the indexer are its instances.
+A service is a task that owns its state, takes messages, does blocking work through ~unblock~, and publishes snapshots and changes ([[https://github.com/andyp1xe1/orgarium/issues/222][#222]], [[https://github.com/andyp1xe1/orgarium/issues/223][#223]], [[https://github.com/andyp1xe1/orgarium/issues/225][#225]]). The tree service and the indexer are services. Messages carry plain data, never entity handles or closures, so a remote client stays possible.
 
-*A remote client stays possible.* Messages between services and the UI carry plain data. They share data by ~Arc~ where that helps, as ~Arc<Index>~ and ~Changed~ do. They never carry entity handles, closures, tasks or subscriptions. Nothing is serialised yet, and the "One process" rule in ~docs/architecture/runtime.org~ stands. Item 8's design note says whether its messages could cross a process. The same code might later serve a local client and also host a shared note. Nobody has designed that.
+*Buffers come first* ([[https://github.com/andyp1xe1/orgarium/issues/148][#148]], [[https://github.com/andyp1xe1/orgarium/issues/58][#58]]). A buffer owns an open note's text, parsed document and undo history. A page is a view of it, and ~NoteState~ is its save policy. A reload from disk is one undoable step, and with unsaved edits it is a three-way merge against ~NoteState~'s base text ([[https://github.com/andyp1xe1/orgarium/issues/56][#56]]). The buffer's owner also keeps unsaved text across a crash ([[https://github.com/andyp1xe1/orgarium/issues/62][#62]]). The indexer takes an open note's entry from its buffer and never reads it from disk.
 
-*Buffers come first.* A buffers design note ([[https://github.com/andyp1xe1/orgarium/issues/148][#148]], [[https://github.com/andyp1xe1/orgarium/issues/58][#58]]) comes before item 8's notes, at least its ownership part. A buffer owns an open note's text, parsed document and undo history on the UI thread. It keeps them until the note closes or the app quits. A page is a view of the buffer and holds the caret, selection and scroll. A note is a buffer whose owner is the file, and ~NoteState~ is its save policy.
-
-A reload from disk is one undoable step. When the buffer has unsaved edits, the reload is a three-way merge against the base text that ~NoteState~ already keeps in ~DiskState::Present~. The app asks the user only where both sides changed the same lines ([[https://github.com/andyp1xe1/orgarium/issues/56][#56]]). Today the user can only choose Reload or Keep mine. On a mount that sends no events ([[https://github.com/andyp1xe1/orgarium/issues/265][#265]]), the user sees the conflict late. The buffer's owner also keeps unsaved text across a crash ([[https://github.com/andyp1xe1/orgarium/issues/62][#62]]).
-
-The indexer takes an open note's entry from its owner's changes. It never reads an open note again. A disk change to a file with a buffer goes to the buffer's owner, which reloads it as one undoable step. ~NoteState~ uses no indexer types.
-
-*Two spikes come first.* One tries the primitive's shape, with the recent notes' writer and the indexer as candidates. The other checks whether the document store and the index can share one read of a file without tying ~NoteState~ to the indexer. Then come a design note for the primitive and one each for the tree service and the indexer.
-
-These notes also cover the following:
-- The open note feeds the index three ways.
-- The store hears of disk changes only through a notebook.
-- The UI thread calls the disk, including ~Scope::for_note~ in ~Shell::on_path_moved~.
-- A save reported as done can have written nothing ([[https://github.com/andyp1xe1/orgarium/issues/196][#196]]).
-- The registry decides a notebook's life, so neither a cancelled drag nor a drawer tree keeps one alive.
-
-The sections /The tree service/ and /The indexer/ below hold the details.
+Two spikes come first: the service's shape, and whether the store and the index can share one read of a file. Then design notes for the service, the tree service and the indexer. They also fix the open note feeding the index three ways, disk calls on the UI thread, a save reported done that wrote nothing ([[https://github.com/andyp1xe1/orgarium/issues/196][#196]]), and notebooks kept alive by views instead of the registry.
 
 * A value and its state, mirrors included
 
@@ -49,15 +34,15 @@ Optional, after the mirror stance works without it. A ~git switch~, ~pull~ or ~c
 
 * Notebooks on mounts that send no events
 
-[[https://github.com/andyp1xe1/orgarium/issues/265][#265]] covers this. On some file systems the watcher never hears edits made on another machine. These are ~sshfs~ and other network-backed FUSE mounts, NFS, CIFS, 9p and virtiofs. A virtual machine's shared folder uses 9p or virtiofs. inotify and FSEvents report only changes made through the local kernel. ReadDirectoryChangesW does the same, except over SMB. So the watch starts without an error and then stays silent. The app walks such a notebook once and afterwards sees only its own changes. Nothing tells the user.
+[[https://github.com/andyp1xe1/orgarium/issues/265][#265]]. On network mounts the watcher never hears edits made elsewhere: ~sshfs~ and other network FUSE mounts, NFS, CIFS, 9p and virtiofs. The watch starts without error and stays silent, so the notebook sees only the app's own changes.
 
-- *Notice.* When a notebook opens, the app reads its file system type and recognises such a mount. macOS and Windows have their own types. The app never treats FUSE as remote by itself. A ~fuseblk~ disk, such as ntfs-3g or exFAT, is local. Its changes go through this machine's kernel, and the watcher hears them.
-- *Show.* A remote notebook's tab carries a corner icon for ssh or network. The icon is blue while the app polls the notebook and gray while it does not.
-- *Ask once.* The first time such a notebook opens, a modal says that edits made elsewhere will not arrive by themselves. It asks the user to choose between polling and checking on save. Saving already refuses to overwrite a note that changed on disk, through ~expected_base~ in ~note_state.rs~. Checking on save also brings the index up to date. It merges an open note that has unsaved edits, as the buffers note describes ([[https://github.com/andyp1xe1/orgarium/issues/56][#56]]).
-- *Poll after saving.* A poll waits while the user types. It runs once typing has stopped and the autosave is done, so it never races an edit. Each poll with notify's ~PollWatcher~ costs a network round trip per file and folder. ~sshfs~'s attribute cache can hide a change until the cache expires.
-- *Edit later.* The config keeps the choice for each notebook. A settings screen shows it once one exists ([[https://github.com/andyp1xe1/orgarium/issues/266][#266]]).
+- *Notice.* The app detects such a mount from its file system type when the notebook opens. A local ~fuseblk~ disk such as ntfs-3g is not one.
+- *Show.* The tab carries an ssh or network icon, blue while polled and gray while not.
+- *Ask once.* A modal asks whether to poll the notebook or check it on save. Checking on save brings the index up to date and merges an open note through the buffers note ([[https://github.com/andyp1xe1/orgarium/issues/56][#56]]).
+- *Poll after saving.* A poll runs only once typing has stopped and the autosave is done.
+- *Keep the choice* per notebook in the config, and later in a settings screen ([[https://github.com/andyp1xe1/orgarium/issues/266][#266]]).
 
-Item 8's spike confirms the detection, including local FUSE disks. It also measures a poll on a real ~sshfs~ mount. Then item 8's design note picks the poll interval and how the check on save works.
+Item 8's spike confirms the detection and measures a poll on a real ~sshfs~ mount.
 
 * Target design
 
