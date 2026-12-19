@@ -19,8 +19,14 @@ impl<K> Default for LiveOrder<K> {
 
 impl<K: Eq + Hash + Clone> LiveOrder<K> {
     pub fn set(&mut self, keys: impl IntoIterator<Item = K>) {
-        self.keys = keys.into_iter().collect();
-        self.index();
+        self.keys.clear();
+        self.positions.clear();
+        for key in keys {
+            if !self.positions.contains_key(&key) {
+                self.positions.insert(key.clone(), self.keys.len());
+                self.keys.push(key);
+            }
+        }
     }
 
     pub fn reset(
@@ -28,7 +34,7 @@ impl<K: Eq + Hash + Clone> LiveOrder<K> {
         keys: impl IntoIterator<Item = K>,
         cmp: impl FnMut(&K, &K) -> Ordering,
     ) {
-        self.keys = keys.into_iter().collect();
+        self.set(keys);
         self.resort(cmp);
     }
 
