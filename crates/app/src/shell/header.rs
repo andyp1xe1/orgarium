@@ -262,7 +262,7 @@ impl Frame {
                 div()
                     .min_w_0()
                     .overflow_hidden()
-                    .text_ellipsis()
+                    .text_ellipsis_middle()
                     .whitespace_nowrap()
                     .child(t)
             }))

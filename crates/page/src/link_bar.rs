@@ -356,7 +356,7 @@ impl TextPage {
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .text_ellipsis()
+                    .text_ellipsis_middle()
                     .note(|| "link-bar label".into())
                     .child(shown),
             )

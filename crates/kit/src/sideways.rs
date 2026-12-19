@@ -23,15 +23,11 @@ pub fn turn(font: &[u8], text: &str, size: f32, room: f32, reading: Reading) -> 
         let glyph = face.glyph_index(c)?;
         Some((glyph, face.glyph_hor_advance(glyph)? as f32 * scale))
     };
-    let mut glyphs: Vec<_> = text.chars().filter_map(advance).collect();
-    let length = |g: &[(ttf_parser::GlyphId, f32)]| g.iter().map(|(_, a)| a).sum::<f32>();
-    if length(&glyphs) > room {
-        let ellipsis = advance('…')?;
-        while !glyphs.is_empty() && length(&glyphs) + ellipsis.1 > room {
-            glyphs.pop();
-        }
-        glyphs.push(ellipsis);
-    }
+    let glyphs = cut(
+        text.chars().filter_map(advance).collect(),
+        advance('…')?,
+        room,
+    );
     if glyphs.is_empty() {
         return None;
     }
@@ -60,6 +56,33 @@ pub fn turn(font: &[u8], text: &str, size: f32, room: f32, reading: Reading) -> 
         width,
         height,
     })
+}
+
+pub fn cut<T: Copy>(mut glyphs: Vec<(T, f32)>, ellipsis: (T, f32), room: f32) -> Vec<(T, f32)> {
+    if length(&glyphs) <= room {
+        return glyphs;
+    }
+    let budget = room - ellipsis.1;
+    let ahead = budget * (2. / 3.);
+    let front = fitting(glyphs.iter(), ahead);
+    let back = fitting(glyphs.iter().rev(), budget - ahead);
+    let end = glyphs.len() - back;
+    glyphs.splice(front..end, [ellipsis]);
+    glyphs
+}
+
+fn fitting<'a, T: 'a>(glyphs: impl Iterator<Item = &'a (T, f32)>, room: f32) -> usize {
+    let mut used = 0f32;
+    glyphs
+        .take_while(|(_, a)| {
+            used += *a;
+            used <= room
+        })
+        .count()
+}
+
+fn length<T>(glyphs: &[(T, f32)]) -> f32 {
+    glyphs.iter().map(|(_, a)| a).sum()
 }
 
 pub fn sideways(

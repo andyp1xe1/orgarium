@@ -243,7 +243,7 @@ fn content(
         .overflow_hidden()
         .when(column.end, |d| d.justify_end());
     match cell {
-        Cell::Text(text) => fit.child(div().min_w_0().text_ellipsis().child(text.clone())),
+        Cell::Text(text) => fit.child(div().min_w_0().text_ellipsis_middle().child(text.clone())),
         Cell::Tags(tags) => fit
             .gap(px(crate::chip::GAP))
             .children(tags.iter().enumerate().map(|(n, tag)| {
