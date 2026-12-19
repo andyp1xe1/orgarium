@@ -32,18 +32,28 @@ fn a_taken_name_gets_the_first_free_number_before_a_file_s_extension() {
 
 #[test]
 fn a_copied_note_gets_new_ids_and_keeps_every_other_line() {
-    let text = "#+title: T\r\n:PROPERTIES:\r\n:ID: a\r\n:END:\n* H\n  :properties:\n  :id:   b\n  :END:\nThe :ID: here stays.\n";
+    let text = concat!(
+        "\n:PROPERTIES:\r\n:ID: a\r\n:END:\r\n#+title: T\n\n",
+        "* H\n  :properties:\n  :CUSTOM_ID: k\n\t:id:   b\n  :END:\n",
+        "The :ID: here stays.\n:ID: c stays too.\n:LOGBOOK:\n:ID: f\n:END:\n",
+        "#+begin_src org\n:PROPERTIES:\n:ID: d\n:END:\n#+end_src\n",
+        "#+begin_example\n  :ID: e\n#+end_example\n",
+    );
     let copy = new_ids(text);
-    let (old, new): (Vec<_>, Vec<_>) = text.lines().zip(copy.lines()).partition(|(a, b)| a == b);
+    let (old, new): (Vec<_>, Vec<_>) = text
+        .split_inclusive('\n')
+        .zip(copy.split_inclusive('\n'))
+        .partition(|(a, b)| a == b);
     let changed: Vec<_> = new.iter().map(|(a, _)| a.trim()).collect();
     assert_eq!(changed, [":ID: a", ":id:   b"]);
-    assert_eq!(old.len(), 7);
+    assert_eq!(old.len(), 22);
+    assert_eq!(copy.lines().count(), text.lines().count());
     for (_, line) in new {
         let (key, id) = line.trim().split_once(' ').unwrap();
         assert!(key.eq_ignore_ascii_case(":ID:") && uuid_like(id), "{line}");
     }
     assert_eq!(copy.matches("\r\n").count(), 3, "line ends kept");
-    assert!(copy.contains("\n  :id: "), "indent and key kept");
+    assert!(copy.contains("\n\t:id: "), "indent and key kept");
 }
 
 fn uuid_like(id: &str) -> bool {
