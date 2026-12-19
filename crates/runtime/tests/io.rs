@@ -153,7 +153,7 @@ fn an_empty_note_is_made_with_its_folders_and_never_over_a_note() {
 fn creators_racing_for_the_same_new_folders_all_succeed() {
     let dir = tempfile::tempdir().unwrap();
     for round in 0..40 {
-        let base = dir.path().join(format!("r{round}/deep/er"));
+        let base = under(dir.path(), &format!("r{round}/deep/er"));
         let start = Arc::new(std::sync::Barrier::new(6));
         let racers: Vec<_> = (0..6)
             .map(|n| {

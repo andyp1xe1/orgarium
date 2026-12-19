@@ -25,7 +25,7 @@ lines:
 # No path is joined or made from a relative literal holding a /.
 joins:
 	@if git ls-files -co --exclude-standard 'crates/*.rs' | \
-	  xargs grep -nE '\.join\("[^"]*/[^"]*"\)|(Path::new|PathBuf::from)\("[^/"][^"]*/[^"]*"\)' | grep -vF '.join("/")'; then \
+	  xargs grep -nE '\.join\(&?(format!\()?"[^"]*/[^"]*"[),]|(Path::new|PathBuf::from)\("[^/"][^"]*/[^"]*"\)' | grep -vF '.join("/")'; then \
 	  echo 'A path made from "a/b" keeps the / on Windows: join each part, or use testkit::under.' >&2; exit 1; fi
 
 fmt:
