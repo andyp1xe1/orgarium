@@ -57,6 +57,9 @@ mod new_note;
 mod notebook_commands;
 #[cfg(test)]
 mod notebook_commands_tests;
+mod notebook_live;
+#[cfg(test)]
+mod notebook_live_tests;
 mod notebook_moves;
 mod notebook_page;
 #[cfg(test)]

@@ -1,9 +1,6 @@
 use super::history::Listing;
 use super::notebook_commands::Row;
-pub(super) use super::notebook_rows::matches;
-use super::notebook_rows::{
-    View, columns, compare, folders, needs_read, note_row, notes_under, relative, row_shown,
-};
+use super::notebook_rows::{View, columns, needs_read};
 use super::registry::acquire_notebook;
 use super::ui_state::Side;
 use gpui::{
@@ -11,12 +8,12 @@ use gpui::{
     Render, SharedString, Styled, Subscription, Task, Window, div,
 };
 use note_page::style;
-use notebook::{Index, Progress, Scope};
+use notebook::{Entry, Index, Progress, Scope};
 use runtime::spine::{Key as Tab, Reach};
 use runtime::{IndexChanged, Notebook};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
-use ui_kit::{InputEvent, InputState, ListEvent, ListState, list};
+use std::sync::Arc;
+use ui_kit::{InputEvent, InputState, ListEvent, ListState, LiveOrder, list};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotebookEvent {
@@ -38,18 +35,6 @@ pub enum Key {
     Modified,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Note {
-    pub path: PathBuf,
-    pub title: String,
-    pub titled: bool,
-    pub folder: String,
-    pub tags: Vec<String>,
-    pub id: Option<String>,
-    pub modified: Option<SystemTime>,
-    pub read: bool,
-}
-
 pub struct NotebookTree {
     pub(super) root: PathBuf,
     pub(super) folder: PathBuf,
@@ -62,11 +47,11 @@ pub struct NotebookTree {
     current: Option<PathBuf>,
     _blur: Option<Subscription>,
     pub(super) list: Entity<ListState>,
-    pub(super) notes: Vec<Note>,
-    folders: Vec<String>,
-    sort: (Key, bool),
-    progress: Progress,
-    pick: Option<Option<SharedString>>,
+    pub(super) snapshot: Arc<Index>,
+    pub(super) order: LiveOrder<PathBuf>,
+    pub(super) seeded: bool,
+    pub(super) sort: (Key, bool),
+    pub(super) pick: Option<Option<SharedString>>,
     pub(super) menu: Option<super::notebook_commands::Open>,
     pub(super) reveal: Option<SharedString>,
     pub(super) edit_revealed: bool,
@@ -121,7 +106,7 @@ impl NotebookTree {
                 &filter,
                 window,
                 |p, _, e: &InputEvent, window, cx| match e {
-                    InputEvent::Change => p.show(cx),
+                    InputEvent::Change => p.resort(cx),
                     InputEvent::PressEnter { .. } => {
                         p.list.clone().update(cx, |l, cx| l.focus(window, cx))
                     }
@@ -131,9 +116,7 @@ impl NotebookTree {
             cx.subscribe_in(&list, window, |p, _, e: &ListEvent, w, cx| {
                 p.on_list(e, w, cx)
             }),
-            cx.subscribe(&notebook, |p, _, e: &IndexChanged, cx| {
-                p.load(&e.snapshot, cx)
-            }),
+            cx.subscribe(&notebook, |p, _, e: &IndexChanged, cx| p.on_index(e, cx)),
             cx.observe_global::<super::paste::Held>(|p, cx| p.mark_cut(cx)),
         ];
         let mut page = NotebookTree {
@@ -147,10 +130,10 @@ impl NotebookTree {
             current: None,
             _blur: None,
             list,
-            notes: Vec::new(),
-            folders: Vec::new(),
+            snapshot: notebook.read(cx).snapshot(),
+            order: LiveOrder::default(),
+            seeded: false,
             sort: kept.sort,
-            progress: Progress::Walking,
             pick: (!side).then_some(listing.selected),
             menu: None,
             reveal: None,
@@ -167,7 +150,7 @@ impl NotebookTree {
         };
         page.set_view(view, cx);
         page.mark_cut(cx);
-        page.load(&notebook.read(cx).snapshot(), cx);
+        page.resort(cx);
         page
     }
 
@@ -219,13 +202,21 @@ impl NotebookTree {
         };
         follow(&mut self.current);
         follow(&mut self.pending_new_note);
+        let folder = &self.folder;
+        let inside =
+            |k: &PathBuf| notebook::remap_path(k, from, to).filter(|p| p.starts_with(folder));
+        self.order.rekey_with(inside);
         let moved = |id: &str| match self.row(id)? {
             Row::Note(p) => Some(self.id(&Row::Note(notebook::remap_path(&p, from, to)?))),
             Row::Folder(p) => (notebook::remap_path(&p, from, to))
                 .filter(|p| p.starts_with(&self.folder))
                 .map(|p| self.id(&Row::Folder(p))),
         };
+        let remap = |id: &SharedString| moved(id).unwrap_or_else(|| id.clone());
+        let reveal = self.reveal.as_ref().map(remap);
+        let pick = self.pick.as_ref().map(|p| p.as_ref().map(remap));
         self.list.update(cx, |l, cx| l.remap(moved, cx));
+        (self.reveal, self.pick) = (reveal, pick);
     }
 
     pub fn reveal_note(&mut self, path: &Path, cx: &mut Context<Self>) {
@@ -293,7 +284,7 @@ impl NotebookTree {
                 };
                 let sort = self.sort;
                 super::ui_state::keep(&self.tab, self.view.side, |s| s.sort = sort, cx);
-                self.show(cx);
+                self.resort(cx);
             }
             ListEvent::Menu { id, at } => self.show_menu(id.as_deref(), *at, window, cx),
             ListEvent::Remove(id) => self.trash(id, cx),
@@ -321,7 +312,7 @@ impl NotebookTree {
         if self.view.tree != tree && (self.trees || !tree) {
             super::ui_state::keep(&self.tab, self.view.side, |s| s.tree = tree, cx);
             self.set_view(View { tree, ..self.view }, cx);
-            self.show(cx);
+            self.resort(cx);
         }
     }
 
@@ -334,79 +325,13 @@ impl NotebookTree {
         });
     }
 
-    fn load(&mut self, index: &Index, cx: &mut Context<Self>) {
-        let folder = self.folder.clone();
-        self.notes = notes_under(index, &folder);
-        let under = (index.folders_so_far().iter()).filter(|f| f.starts_with(&folder));
-        self.folders = under.map(|f| relative(&folder, f)).collect();
-        self.progress = index.progress();
-        self.show(cx);
-    }
-
-    pub(super) fn show(&mut self, cx: &mut Context<Self>) {
-        let filter = self.filter.read(cx).value().to_string();
-        let (known, needs) = (
-            self.known(&filter),
-            needs_read(self.sort.0, self.tree(), &filter),
-        );
-        let mut kept: Vec<&Note> = (self.notes.iter())
-            .filter(|n| known && (n.read || !needs) && matches(n, &filter))
-            .collect();
-        let (key, last_first) = self.sort;
-        let is_tree = self.tree();
-        kept.sort_by(|a, b| {
-            let order = compare(key, is_tree, a, b);
-            if last_first { order.reverse() } else { order }
-        });
-        let now = chrono::Local::now();
-        let view = self.view;
-        let row = |n: &Note| note_row(n, view, now);
-        let dirs = match known && filter.trim().is_empty() {
-            true => &self.folders[..],
-            false => &[],
-        };
-        let draft = self.draft_row(view);
-        let rows = match is_tree {
-            true => folders(
-                &kept,
-                dirs,
-                draft.as_ref().map(|(f, r)| (f.as_str(), r.clone())),
-                &row,
-            ),
-            false => draft
-                .into_iter()
-                .map(|(_, r)| r)
-                .chain(kept.iter().map(|n| row(n)))
-                .collect(),
-        };
-        let at = view.keys().iter().position(|k| *k == key);
-        let shows = (self.reveal.as_ref()).is_some_and(|id| row_shown(is_tree, id, &kept, dirs));
-        let reveal = if shows { self.reveal.take() } else { None };
-        self.list.update(cx, |l, cx| {
-            l.update_rows(&rows, cx);
-            if let Some(at) = at {
-                l.sorted(at, last_first, cx);
-            }
-            if let Some(id) = &reveal {
-                l.select(id, cx);
-            }
-        });
-        if let Some(id) = reveal.filter(|_| std::mem::take(&mut self.edit_revealed)) {
-            self.edit_later(id, cx);
-        }
-        if let Some(pick) = self.pick.take_if(|_| known) {
-            self.select(pick, cx);
-        }
-        cx.notify();
-    }
-
     pub(super) fn after_read(
         &mut self,
         path: &Path,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> bool {
-        if self.notes.iter().any(|n| n.path == path && n.read) {
+        if let Some(Entry::Read(_)) = self.snapshot.entry(path) {
             return false;
         }
         let (window, path) = (self.window, path.to_path_buf());
@@ -417,17 +342,14 @@ impl NotebookTree {
         cx.spawn(async move |this, cx| {
             read.await;
             _ = window.update(cx, |_, window, cx| {
-                this.update(cx, |t, cx| {
-                    t.load(&t.notebook.read(cx).snapshot(), cx);
-                    then(t, window, cx)
-                })
+                this.update(cx, |t, cx| then(t, window, cx))
             });
         })
         .detach();
         true
     }
 
-    fn edit_later(&mut self, id: SharedString, cx: &mut Context<Self>) {
+    pub(super) fn edit_later(&mut self, id: SharedString, cx: &mut Context<Self>) {
         let window = self.window;
         cx.spawn(async move |this, cx| {
             let _ = window.update(cx, |_, window, cx| {
@@ -443,20 +365,21 @@ impl NotebookTree {
             let _ = window.update(cx, |_, window, cx| {
                 filter.update(cx, |f, cx| f.set_value(String::new(), window, cx))
             });
-            let _ = page.update(cx, |p, cx| p.show(cx));
+            let _ = page.update(cx, |p, cx| p.resort(cx));
         });
     }
 
-    fn select(&mut self, id: Option<SharedString>, cx: &mut Context<Self>) {
+    pub(super) fn select(&mut self, id: Option<SharedString>, cx: &mut Context<Self>) {
         if let Some(id) = id {
             self.list.update(cx, |l, cx| l.select(&id, cx));
         }
     }
 
-    fn known(&self, filter: &str) -> bool {
+    pub(super) fn known(&self, filter: &str) -> bool {
+        let progress = self.snapshot.progress();
         match needs_read(self.sort.0, self.tree(), filter) {
-            true => self.progress >= Progress::CatchingUp,
-            false => self.progress >= Progress::Listed,
+            true => progress >= Progress::CatchingUp,
+            false => progress >= Progress::Listed,
         }
     }
 
@@ -465,15 +388,14 @@ impl NotebookTree {
             return "";
         }
         let filter = self.filter.read(cx).value();
-        match (
-            self.known(&filter),
-            self.notes.is_empty(),
-            filter.is_empty(),
-        ) {
-            (false, _, _) => "",
-            (true, true, _) => "No notes yet.",
-            (_, false, false) => "No note matches the filter.",
-            _ => "",
+        if !self.known(&filter) || !self.order.is_empty() {
+            return "";
+        }
+        let any = (self.snapshot.listed()).any(|e| e.path().starts_with(&self.folder));
+        match (any, filter.is_empty()) {
+            (false, _) => "No notes yet.",
+            (true, false) => "No note matches the filter.",
+            (true, true) => "",
         }
     }
 }

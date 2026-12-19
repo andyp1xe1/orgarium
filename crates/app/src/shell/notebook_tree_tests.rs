@@ -280,12 +280,12 @@ fn a_list_draws_once_the_keys_it_sorts_and_filters_by_are_known() {
         }
         if snap.progress() == notebook::Progress::Listed && !in_tree && key == Modified {
             let (title, tags) = with_page(&frame, cx, |p, _| {
-                let n = p
-                    .notes
-                    .iter()
-                    .find(|n| n.path == under(&work, "meetings/plan.org"))
-                    .unwrap();
-                (n.title.clone(), n.tags.clone())
+                let entry = p.snapshot.entry(&under(&work, "meetings/plan.org"));
+                let n = super::notebook_rows::Item {
+                    entry: entry.unwrap(),
+                    under: &p.folder,
+                };
+                (n.title().into_owned(), n.tags().to_vec())
             });
             assert_eq!(title, "plan", "unread note shows its file name as title");
             assert!(tags.is_empty(), "unread note shows no tags");
@@ -326,7 +326,7 @@ fn partials(work: &Path, done: &notebook::Complete) -> [std::sync::Arc<notebook:
     ]
 }
 
-fn move_now(work: &Path, from: &Path, to: &Path, cx: &mut VisualTestContext) {
+pub(super) fn move_now(work: &Path, from: &Path, to: &Path, cx: &mut VisualTestContext) {
     let (root, from, to) = (work.to_path_buf(), from.to_path_buf(), to.to_path_buf());
     let done = std::rc::Rc::new(std::cell::Cell::new(None));
     let put = done.clone();

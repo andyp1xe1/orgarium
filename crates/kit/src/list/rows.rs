@@ -39,6 +39,7 @@ impl ListState {
             e.id = moved(&e.id);
         }
         self.rebuild(true, &moved, cx);
+        self.remap_drop(&moved, cx);
     }
 
     pub(super) fn redraw(&mut self, cx: &mut Context<Self>) {

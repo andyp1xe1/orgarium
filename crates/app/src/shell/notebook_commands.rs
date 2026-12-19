@@ -212,7 +212,7 @@ impl NotebookTree {
                     true => Hint::new("Folder name", "create", "discard").cancel_on_blur(),
                     false => Hint::new("Folder name", "rename", "keep"),
                 };
-                let check = self.name_check(p, false);
+                let check = self.name_check(false, cx);
                 self.ask_name(id, &name, hint, check, window, cx);
             }
             None => {}
@@ -241,7 +241,10 @@ impl NotebookTree {
     }
 
     fn ask_title(&mut self, id: &str, p: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let note = self.notes.iter().find(|n| n.path == p && n.read);
+        let note = match self.snapshot.entry(p) {
+            Some(notebook::Entry::Read(n)) => Some(n),
+            _ => None,
+        };
         let Some(name) = note.map(|n| n.title.clone()).filter(|_| !self.waiting(cx)) else {
             return;
         };
@@ -262,7 +265,7 @@ impl NotebookTree {
         self.rename_file_only = true;
         let name = notebook::stem(&p);
         let hint = Hint::new("File name", "rename", "keep");
-        let check = self.name_check(p, true);
+        let check = self.name_check(true, cx);
         self.ask_name(id, &name, hint, check, window, cx);
     }
 
@@ -344,13 +347,17 @@ impl NotebookTree {
         if self.waiting(cx) {
             return;
         }
-        if !self.filter.read(cx).value().is_empty() {
+        let filtered = !self.filter.read(cx).value().is_empty();
+        if filtered {
             self.filter
                 .update(cx, |f, cx| f.set_value(String::new(), window, cx));
         }
-        let check = self.name_check(dir.join("_"), true);
+        let check = self.name_check(true, cx);
         self.pending_new_note = Some(dir);
-        self.show(cx);
+        match filtered {
+            true => self.resort(cx),
+            false => self.show(cx),
+        }
         self.list
             .update(cx, |l, cx| l.select(&NEW_NOTE_ID.into(), cx));
         let hint = Hint::new("Note title", "create", "discard").cancel_on_blur();
@@ -435,7 +442,7 @@ impl NotebookTree {
     }
 
     fn write_link(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let Some(note) = self.notes.iter().find(|n| n.path == path && n.read) else {
+        let Some(notebook::Entry::Read(note)) = self.snapshot.entry(path) else {
             return;
         };
         let target = match &note.id {

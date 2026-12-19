@@ -1,7 +1,8 @@
 use super::drawer_tests::click;
 use super::frame::{Frame, Shown};
 use super::history::Step;
-use super::notebook_tree::{Note, matches};
+use super::notebook_rows::Item;
+use super::notebook_rows::matches;
 use super::tests::{app, frame, real, step_key};
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 use runtime::spine::Key;
@@ -66,12 +67,17 @@ pub(super) fn page(cx: &mut VisualTestContext) -> Vec<(String, String, Vec<Strin
         let Shown::Notebook(p) = &frame.read(cx).shown else {
             panic!("the window shows no notebook");
         };
-        let mut notes = p.read(cx).tree.read(cx).notes.clone();
-        notes.sort_by(|a, b| a.title.cmp(&b.title));
+        let tree = p.read(cx).tree.read(cx);
+        let under = (tree.snapshot.listed()).filter(|e| e.path().starts_with(&tree.folder));
+        let item = |entry| Item {
+            entry,
+            under: &tree.folder,
+        };
+        let mut notes: Vec<_> = (under.map(item))
+            .map(|n| (n.title().into_owned(), n.folder(), n.tags().to_vec()))
+            .collect();
+        notes.sort();
         notes
-            .into_iter()
-            .map(|n| (n.title, n.folder, n.tags))
-            .collect()
     })
 }
 
@@ -159,33 +165,31 @@ fn a_page_s_first_frame_lists_the_last_modified_note_first() {
 
 #[test]
 fn the_filter_keeps_notes_by_words_of_their_title_and_by_tag() {
-    let note = |title: &str, tags: &[&str]| Note {
-        path: PathBuf::from(format!("/n/{title}.org")),
-        title: title.into(),
-        titled: false,
-        folder: String::new(),
-        tags: tags.iter().map(|t| t.to_string()).collect(),
-        id: None,
-        modified: None,
-        read: true,
+    let note = |path: &str, title: &str, tags: &[&str]| {
+        let mut n = read_note(path);
+        n.title = title.into();
+        n.tags = tags.iter().map(|t| t.to_string()).collect();
+        n
     };
-    let plan = note("Quarterly planning", &["planning", "q1"]);
-    assert!(matches(&plan, ""));
-    assert!(matches(&plan, "plan"));
-    assert!(matches(&plan, "QUARTER plan"), "every word, any case");
-    assert!(matches(&plan, "#q1"));
+    let plan = note(
+        "/n/Quarterly planning.org",
+        "Quarterly planning",
+        &["planning", "q1"],
+    );
+    let plan = &item(notebook::Entry::Read(&plan));
+    assert!(matches(plan, ""));
+    assert!(matches(plan, "plan"));
+    assert!(matches(plan, "QUARTER plan"), "every word, any case");
+    assert!(matches(plan, "#q1"));
     assert!(
-        matches(&plan, "#plan quarterly"),
+        matches(plan, "#plan quarterly"),
         "a tag by its start, with a word"
     );
-    assert!(!matches(&plan, "#release"));
-    assert!(!matches(&plan, "standup"));
-    let renamed_file = Note {
-        path: PathBuf::from("/n/q1-notes.org"),
-        ..plan
-    };
+    assert!(!matches(plan, "#release"));
+    assert!(!matches(plan, "standup"));
+    let renamed_file = note("/n/q1-notes.org", "Quarterly planning", &["planning", "q1"]);
     assert!(
-        matches(&renamed_file, "q1-notes"),
+        matches(&item(notebook::Entry::Read(&renamed_file)), "q1-notes"),
         "filter matches filenames too"
     );
 }
@@ -193,21 +197,28 @@ fn the_filter_keeps_notes_by_words_of_their_title_and_by_tag() {
 #[test]
 fn rows_alike_in_what_they_sort_by_keep_one_order_by_path_read_or_not() {
     use super::notebook_tree::Key;
-    let note = |name: &str, read: bool| Note {
-        path: PathBuf::from(format!("/n/{name}.org")),
-        title: "Same".into(),
-        titled: false,
-        folder: String::new(),
-        tags: Vec::new(),
-        id: None,
+    let same = |name: &str| {
+        let mut n = read_note(&format!("/n/{name}.org"));
+        n.title = "Same".into();
+        n
+    };
+    let (z, m) = (same("z"), same("m"));
+    let a = notebook::Listed {
+        path: PathBuf::from("/n/a.org"),
         modified: None,
-        read,
     };
     for key in [Key::Title, Key::Folder, Key::Tags, Key::Modified] {
         for tree in [false, true] {
-            let mut rows = [note("z", true), note("a", false), note("m", true)];
+            let mut rows = [
+                item(notebook::Entry::Read(&z)),
+                item(notebook::Entry::Unread(&a)),
+                item(notebook::Entry::Read(&m)),
+            ];
             rows.sort_by(|a, b| super::notebook_rows::compare(key, tree, a, b));
-            let names: Vec<_> = rows.iter().map(|n| n.path.display().to_string()).collect();
+            let names: Vec<_> = rows
+                .iter()
+                .map(|n| n.path().display().to_string())
+                .collect();
             assert_eq!(
                 names,
                 ["/n/a.org", "/n/m.org", "/n/z.org"],
@@ -431,5 +442,25 @@ fn a_tab_keeps_the_order_and_view_picked_for_its_page_and_its_drawer_into_the_ne
             last_name_first,
             "{launch}: the drawer"
         );
+    }
+}
+
+fn read_note(path: &str) -> notebook::Note {
+    notebook::Note {
+        path: PathBuf::from(path),
+        title: String::new(),
+        titled: false,
+        id: None,
+        heading: false,
+        tags: Vec::new(),
+        modified: None,
+        links: Vec::new(),
+    }
+}
+
+fn item(entry: notebook::Entry<'_>) -> Item<'_> {
+    Item {
+        entry,
+        under: Path::new("/n"),
     }
 }

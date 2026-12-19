@@ -228,6 +228,23 @@ fn a_closed_folder_held_under_a_drag_opens_so_it_can_go_into_one_inside(cx: &mut
 }
 
 #[gpui::test]
+fn a_closed_folder_held_under_a_drag_still_opens_once_it_moves(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx, vec![folder("f", vec![leaf("f/c")]), leaf("a")]);
+    let f = center(cx, "row-f");
+    hold(cx, "row-a", f);
+    wait(cx, 400);
+    let moved = |id: &str| id.strip_prefix('f').map(|rest| format!("g{rest}").into());
+    h.update(cx, |h, cx| h.list.update(cx, |l, cx| l.remap(moved, cx)));
+    wait(cx, 700);
+    assert!(
+        drawn(cx, "row-g/c"),
+        "the folder under the pointer opens by its new id"
+    );
+    let stale = h.read_with(cx, |h, cx| h.list.read(cx).is_expanded("f"));
+    assert!(!stale, "and its old id is not left open");
+}
+
+#[gpui::test]
 fn a_drag_near_the_list_s_edges_scrolls_it_opens_nothing_on_the_way_and_drops_where_it_lands(
     cx: &mut TestAppContext,
 ) {

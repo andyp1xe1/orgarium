@@ -456,9 +456,14 @@ fn copy_link_links_by_id_when_a_note_has_one_and_else_by_its_file() {
     let unread = std::sync::Arc::new(unread);
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
     notebook.update(cx, |_, cx| cx.emit(change_to(&read, unread.clone())));
+    fs::write(
+        &release,
+        ":PROPERTIES:\n:ID: rel-1\n:END:\n#+title: Release list\n",
+    )
+    .unwrap();
     assert_eq!(
         copy(&release, cx).as_deref(),
-        Some("[[id:rel-1][Release checklist]]"),
+        Some("[[id:rel-1][Release list]]"),
         "a note listed but not read is read before its link is made"
     );
 

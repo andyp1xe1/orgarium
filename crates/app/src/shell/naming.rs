@@ -1,3 +1,4 @@
+use super::notebook_commands::NEW_NOTE_ID;
 use super::notebook_tree::{NotebookEvent, NotebookTree};
 use gpui::{App, Context, SharedString, Task, Window};
 use std::path::PathBuf;
@@ -20,13 +21,28 @@ impl NotebookTree {
         cx.emit(NotebookEvent::Lock(true));
     }
 
-    pub(super) fn name_check(&self, path: PathBuf, note: bool) -> Check {
-        let notebook = self.notebook().clone();
+    pub(super) fn name_check(&self, note: bool, cx: &Context<Self>) -> Check {
+        let tree = cx.weak_entity();
         Rc::new(move |name, cx| {
-            let index = notebook.read(cx).snapshot();
+            let Some(tree) = tree.upgrade() else {
+                return Ok(());
+            };
+            let tree = tree.read(cx);
+            let Some(path) = tree.named_path(cx) else {
+                return Ok(());
+            };
+            let index = tree.notebook().read(cx).snapshot();
             let free = notebook::free_path(&path, name, note, |to| index.taken(to));
             free.map(|_| ()).map_err(Into::into)
         })
+    }
+
+    fn named_path(&self, cx: &App) -> Option<PathBuf> {
+        let id = self.list.read(cx).editing()?;
+        match id.as_ref() == NEW_NOTE_ID {
+            true => Some(self.pending_new_note.as_ref()?.join("_")),
+            false => Some(self.row(&id)?.path().clone()),
+        }
     }
 
     pub(super) fn waiting(&self, cx: &App) -> bool {
