@@ -6,4 +6,4 @@ Owner: keys-only ~LiveOrder<K>~ and anchored ~ListState~ in ~ui-kit~ (~crates/ki
 
 * Today
 
-Today lists still copy notes and entries, re-sort on every change, and rebuild through ~ListState::set_rows~ without scroll anchoring ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]).
+Today ~NotebookTree~ and ~Dashboard~ hold no ~LiveOrder~ yet. They still copy notes and entries, re-sort on every change, and hand every row to ~ListState::update_rows~, which keeps the rows in view where they were ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]).

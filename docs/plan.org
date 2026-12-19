@@ -117,13 +117,13 @@ Lists and Home driven by changes, ~LiveOrder~, anchored ~ListState~, ~Recent~ as
 :PRS: [[https://github.com/andyp1xe1/orgarium/pull/248][#248]]
 :END:
 
-**** NEXT [#A] PR 2: LiveOrder, anchored ListState, the rename fixes   :pr:
+**** DOING [#A] PR 2: LiveOrder, anchored ListState, the rename fixes  :pr:
 :PROPERTIES:
 :ID: pr-4a-2
-:BRANCH: spike/rename-offscreen (a734256, the starting point)
+:BRANCH: live-order
 :END:
 
-Starts from the proven off-screen rename code on the local branch ~spike/rename-offscreen~.
+Built on ~live-order~, from the off-screen rename spike (~a734256~). Next, review.
 
 **** TODO [#A] PR 3: NotebookTree on the snapshot and LiveOrder        :pr:
 :PROPERTIES:
