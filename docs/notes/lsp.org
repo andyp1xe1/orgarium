@@ -1,0 +1,48 @@
+#+title: Org tools and a language server
+
+Draft, from the walking skeleton in the pull request that adds ~crates/tools~ and ~crates/lsp~. Not signed off. The skeleton answers whether the editor core can serve tools outside the app, an editor's language server first and a formatter and a linter later.
+
+* The question
+
+Can ~org-text~'s ~Note~ and its commands, the parser and the notebook's index serve a language server without changing them, and in a shape that a ~fmt~ and a ~lint~ command can share?
+
+* The answer
+
+Yes, with no change to any existing crate. Two new crates, about 660 lines and 270 of tests:
+
+- ~org-tools~: what a tool outside the app asks of a note. Each function takes a ~Note~ and returns byte ranges and replacement text: ~outline~, ~folds~, ~format~ (tables, as ~org-table-align~), ~lint~ (one rule: an opener with no closer), ~actions~ and ~act~ (next TODO state, toggle checkbox, demote, promote), and ~link_at~. It knows nothing of the protocol.
+- ~org-lsp~, the binary ~orgarium-lsp~: turns LSP messages into those calls and converts byte offsets to lines and UTF-16 columns. ~Server::handle~ takes one message and returns the messages to send, with no I/O, so a test drives a whole session as bytes.
+
+A test runs a session over framed bytes, and Neovim, headless, drove the built binary through diagnostics, symbols, folds, formatting, a code action and going to an ~id:~ link in another note.
+
+* What surprised
+
+- *No thread is needed.* The server is one loop reading stdin on the main thread. The rules on threads and ~Mutex~ hold as written, and ~lsp-server~, which starts threads of its own, is not needed: the framing is 35 lines.
+- *LSP's change model is the note's.* An incremental ~didChange~ is a range and a string, which is ~Note::replace~, so the server re-reads only the blocks an edit touched, as the app does.
+- *Commands become edits by a diff.* A code action runs the command on a fresh ~TextEditor~ and returns the difference as one edit. Splitting ~TextEditor~ was not needed. The cost is one full parse per action offered, four per request.
+- *The index's types already keep partial data out.* The server uses ~notebook::Complete::scan~, so it answers from a whole index or none. It waits for the scan during ~initialize~, so a large notebook starts slowly.
+- *The outline reads rich text*, so a heading shows a link's label, not its brackets.
+
+* What the skeleton leaves out
+
+- The index is scanned again on every save, and changes made outside the editor are missed until then. In the app ~runtime~ keeps it live, but ~runtime~ needs GPUI.
+- Lint has one rule, because the parser marks only openers with no closer. The other odd inputs in [[file:../guide/org-rules.org][Org rules]] read as text without a mark, so more rules need the parser to record its near misses, a change to its owner.
+- No semantic highlighting, no completion, no references, no ~fmt~ or ~lint~ command yet.
+
+* Owners
+
+No owner in [[file:../architecture/map.org][the map]] changes. Two are added, and the map gains them once this note is signed off:
+
+| Concept | Crate | What it does |
+|---+---+---|
+| Org tools | ~org-tools~ (~crates/tools~) | Answers what a tool outside the app asks of a note, as ranges and edits. |
+| Language server | ~org-lsp~ (~crates/lsp~) | Speaks LSP for an editor, over ~org-tools~ and the notebook's index. |
+
+Both read the ~Note~ (~org-text~), the parser, and the notebook's ~Complete~ index. The server reads files itself, on its one thread, not through ~runtime~.
+
+* For the owner to decide
+
+1. Do the rules on the disk and on threads bind a separate process? The skeleton reads files on its one thread. Routing them through ~runtime~ would bring GPUI into the server.
+2. One binary with subcommands (~orgarium lsp~, ~orgarium fmt~, ~orgarium lint~), or separate binaries? This meets [[id:item-cli][item 10]].
+3. What ~fmt~ changes beyond tables: tags, list numbering, blank lines, indentation. Each must be what Org writes and leave odd input alone.
+4. Should commands return their edits (~TextEditor~ split into commands and an editor that applies them)? The app would gain too, but the diff serves until the cost shows.

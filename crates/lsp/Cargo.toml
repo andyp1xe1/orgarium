@@ -1,0 +1,25 @@
+[package]
+name = "org-lsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A language server for Org notes, over org-tools"
+
+[[bin]]
+name = "orgarium-lsp"
+path = "src/main.rs"
+
+[dependencies]
+chrono.workspace = true
+lsp-types.workspace = true
+notebook.workspace = true
+org-model.workspace = true
+org-syntax.workspace = true
+org-text.workspace = true
+org-tools.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

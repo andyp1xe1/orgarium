@@ -4411,6 +4411,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "org-lsp"
+version = "0.2.0"
+dependencies = [
+ "chrono",
+ "lsp-types",
+ "notebook",
+ "org-model",
+ "org-syntax",
+ "org-text",
+ "org-tools",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "url",
+]
+
+[[package]]
 name = "org-model"
 version = "0.2.0"
 dependencies = [
@@ -4438,6 +4455,16 @@ dependencies = [
  "org-text",
  "testkit",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "org-tools"
+version = "0.2.0"
+dependencies = [
+ "chrono",
+ "org-model",
+ "org-syntax",
+ "org-text",
 ]
 
 [[package]]
