@@ -121,8 +121,9 @@ pub fn id_lines(doc: &Document) -> Vec<(Range<usize>, &Property)> {
     for block in &doc.blocks {
         let lines: Vec<&str> = block.source.split_inclusive('\n').collect();
         for (i, prop) in id_properties(&block.kind) {
+            let Some(line) = lines.get(i) else { break };
             let at = pos + lines[..i].iter().map(|l| l.len()).sum::<usize>();
-            out.push((at..at + lines[i].len(), prop));
+            out.push((at..at + line.len(), prop));
         }
         pos += block.source.len() + block.trailing.len();
     }
