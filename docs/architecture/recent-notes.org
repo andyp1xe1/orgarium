@@ -1,0 +1,9 @@
+#+title: Recent notes
+
+In [[file:./map.org][the ownership map]].
+
+Owner: the ~Recent~ entity (~shell/recent_notes.rs~), UI thread, owning ~RecentNotes~ and deriving Home's shown details (including ~notebook~ display labels from ~Settings~) into ~Arc<RecentSnapshot>~ and ~RecentChanged~ (~Changed<PathBuf, Arc<RecentSnapshot>>~). Also derives the caret a note opens at (~caret_of~) and the note a tab goes back to (~Frame::latest_note~). Subscribes to ~NotebooksChanged~, ~Settings~, and watched live notebooks' ~IndexChanged~ (promoting released scopes' entries to fallback on ~NotebooksChanged.removed~, keeping cached fallback until live ~Entry::Read~), and caches ~Scope~ plus fallback summary on ~blocking~ only for notes with no covering live notebook and not open in ~open_notes~. Its file is app-owned persistence, never edited by hand and never synced between instances.
+
+* Today
+
+Today ~RecentNotes~ lives on ~Notebooks~ with no ~RecentChanged~ event ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]), ~Recent::changed~ is called by hand from ~files.rs~ ([[https://github.com/andyp1xe1/orgarium/issues/218][#218]]), fallback includes unopened configured notebooks ([[https://github.com/andyp1xe1/orgarium/issues/225][#225]]), and ~RecentWriter~ runs behind an ~Arc<Mutex>~ ([[https://github.com/andyp1xe1/orgarium/issues/220][#220]]).

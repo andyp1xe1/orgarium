@@ -1,0 +1,9 @@
+#+title: Watcher
+
+In [[file:./map.org][the ownership map]].
+
+Owner: each ~Notebook~ (~_watch_task~, ~Watches~). notify's thread, one per notebook; ~debounce_loop~ and ~collect~ run on the UI thread behind a fixed ~WATCH_DEBOUNCE~. It sends ~WatchEvent~ to its notebook, which passes it to the store (~DocumentStore::notify_watch_event~). Lost events (an overflowed queue, a watcher error) send ~WatchEvent::Rescan~.
+
+* Today
+
+Today it stats files on the UI thread ([[https://github.com/andyp1xe1/orgarium/issues/223][#223]]), ~Watches~ wraps notify's watcher in a ~std::sync::Mutex~ (item 8's tree service), a watch that fails on one folder is dropped without a word ([[https://github.com/andyp1xe1/orgarium/issues/252][#252]]), and a mount whose changes come from elsewhere (~sshfs~ and other network file systems) sends no events and leaves the notebook unwatched without a word ([[https://github.com/andyp1xe1/orgarium/issues/265][#265]]).

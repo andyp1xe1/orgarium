@@ -1,0 +1,5 @@
+#+title: Path change
+
+In [[file:./map.org][the ownership map]].
+
+Today it has no owner: ~shell/files.rs~ tells each reader by hand, and a move made outside the app reaches only the index and the store ([[https://github.com/andyp1xe1/orgarium/issues/218][#218]]).

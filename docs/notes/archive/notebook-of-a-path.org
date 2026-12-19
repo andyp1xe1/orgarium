@@ -1,0 +1,90 @@
+#+title: One owner of which notebook holds a path
+
+Built in #231 (item 1). Built, archived 2026-12-19: its lasting rules are in [[file:../../architecture/map.org][the map]]; what follows is the note as signed off, kept for why the code has its shape.
+
+Covers [[https://github.com/andyp1xe1/orgarium/issues/217][#217]]. Item 1 of the index plan.
+
+* Problem
+
+The ownership map names ~Scope::for_note~ as the owner of a note's scope. The places below answer "which notebook holds this path" with their own ~starts_with~, and they disagree:
+
+| Place | Rule today | Disagrees how |
+|---+---+---|
+| ~Scope::for_note~ (~notes/src/scope.rs~) | outermost listed root, else an unlisted repository holding no listed root, else the note alone | the rule |
+| ~Places::of~ (~dashboard.rs~) | longest listed root, else the note's folder | no repository: Home names the folder of a note whose window treats its repository as the notebook |
+| ~spine::notebook_of~ | first notebook tab whose root holds the folder | its own copy of the listed-root rule |
+| ~NotebookTree::holding~, ~name_check~ (~naming.rs~) | ~roots(cx).find(starts_with)~; ~dir.starts_with(&h.root)~ | own copies |
+| ~files.rs~: ~create_folder~, ~move_path_async~ (~lands_in~), ~copy_path~, ~refresh_indexed~ | live notebooks with ~path.starts_with(nb.root())~ | a loose notebook's ~root()~ is its note's folder, so it is told of every folder and file made beside its note |
+| ~LiveIndex~ (~add_folder~, ~mark_other~, ~moved~, ~remap_files~) | ~starts_with(&self.root)~, built from ~scope.root()~ | same: a loose notebook's index records folders and other files beside its note, and a loose note renamed within its folder stays in the old loose notebook's index instead of leaving it |
+| ~Filter::holds~, ~Filter::is_rule~ | their own ~Loose~ / ~Folder~ match; ~starts_with(scope.root())~ | copies of the scope's extent |
+| ~snapshot_for_rewrite~ (~move_links.rs~) | open shells with ~path.starts_with(root)~, the notebook by ~root() == root~ | own copy |
+| ~Config::inbox_folder~ | ~tracked~: any root holds the inbox | own copy |
+| ~under_real_root~ (~notebooks.rs~) | first written root the folder starts with, re-rooted on the real root | the config already matched and resolved the folder in ~locate~; the app matches it against the roots a second time |
+
+The config refuses nested notebooks (~nest::left_out~), so "outermost" and "longest" agree on every config the app loads. The difference that shows is the repository rule.
+
+* Owner
+
+~Scope~ (~crates/notes/src/scope.rs~) owns the rule, in two pure parts and one that reads the disk:
+
+#+begin_src rust
+/// The listed notebook that holds `path`: the outermost of `roots` at or above it.
+pub fn listed_root<'a>(path: &Path, roots: impl IntoIterator<Item = &'a Path>) -> Option<&'a Path>;
+
+impl Scope {
+    /// `listed_root`, else an unlisted repository holding no listed root, else the note alone.
+    pub fn for_note<'a>(file: &Path, roots: impl IntoIterator<Item = &'a Path>) -> Scope;
+    /// The scope's extent: under its root, or the loose note itself.
+    pub fn holds(&self, path: &Path) -> bool;
+}
+#+end_src
+
+~roots~ is the config's notebook roots, taken as an iterator so the spine and the config pass theirs without collecting them, in whatever form that config holds them: as written from ~ConfigFile::load~, real once the app has resolved them. A path is compared with roots of the same form, as today. No root lies inside another; ~left_out~ makes it so.
+
+What each caller then asks:
+- ~load_note~ (blocking pool) and ~Shell::on_path_moved~: ~Scope::for_note~, unchanged.
+- ~spine~ (~put~, ~reach~, ~borrows~): ~listed_root~ over the spine's notebook tabs. ~notebook_of~ goes.
+- ~Config::inbox_folder~: ~listed_root(inbox, …).is_some()~.
+- ~NotebookTree::holding~: ~own.scope.holds(inbox)~, else ~listed_root(inbox, &roots(cx))~. ~Held~ keeps its notebook's ~Scope~ instead of a root, and ~name_check~ asks ~h.scope.holds(dir)~.
+- ~files.rs~: a registry function, ~notebooks_holding(path, cx)~, the live notebooks whose scope holds the path, for the four loops. Every live index that holds a path is told, stale ones included, so they stay consistent until #219 retires them. The ~nb.root() == root~ disjunct in ~create_folder~ and ~refresh_indexed~ goes: the index already drops a path outside it, and ~refresh_indexed~ stops waiting on a notebook that holds none of the paths.
+- ~snapshot_for_rewrite~: the notebook whose scope is ~Scope::Folder(root)~, found by key in ~by_scope~ (~registry::live_notebook(&scope)~), not by searching; open shells whose path that scope holds.
+- ~LiveIndex~: built with its ~Scope~, asks ~scope.holds~ in ~add_folder~, ~mark_other~, ~moved~ and ~remap_files~; a loose scope records no folders.
+- ~Filter::holds~: ~scope.holds~ first, then hidden and ignored, for a folder scope only, so a loose note named ~.scratch.org~ still holds. ~Filter::is_rule~: ~scope.holds~.
+- Home: ~Places::of(path)~ becomes ~Places::name(&Scope)~. A note a listed root holds gets it at once, from ~listed_root~. For any other note, the step off the UI thread that reads unread notes (~read_missing~) also calls ~Scope::for_note~, whether the note was read or not; it reads the file only for a note no notebook has read, so an indexed note keeps the index's title, tags and time. Until it answers the cell is empty. Home sorts only rows it has finished: a sort picked while the step runs is applied when it answers, and a resize redraws the rows in their order without sorting. Home takes no scope from a live notebook, which may be stale after a config change.
+- ~read_config_in~: ~locate~ has already matched each folder to its root and resolved it, so ~under_real_root~ goes and the app calls ~resolve_folder~, the config's one resolver. A tab whose root is missing is still dropped.
+
+* Data flow
+
+Nothing new: each caller asks when it needs the answer, from the config it reads then. Reaching open notes and live notebooks when the config changes is #219, item 2.
+
+* Threads
+
+~listed_root~ and ~Scope::holds~ are pure. ~Scope::for_note~ looks for ~.git~ on the disk: it runs on the blocking pool from ~load_note~ and Home's ~read_missing~. ~Shell::on_path_moved~ still calls it on the UI thread; that call is under #223 and leaves in item 8.
+
+* States
+
+A notebook made before a config change may hold a path the new config gives another scope. Nothing here takes a live notebook's scope as the answer for a path: Home asks ~for_note~, ~snapshot_for_rewrite~ looks up its scope by key, and ~files.rs~ tells every live index that holds the path. Retiring stale notebooks is #219.
+
+* Alternatives
+
+- A ~Roots~ type for the configured roots. It could not keep the promise it would make: ~notebook~ sits below ~runtime~, so its constructor is public, and the config holds roots as written until the app resolves them.
+- One ~notebook_of(path) -> Scope~ for every caller. The repository rule reads the disk, so the UI-thread callers could not call it; they ask about listed roots or a scope they hold, which the pure parts answer.
+- Home takes the scope of the live notebook that read the note. Stale after unlisting a notebook or listing a folder inside a repository.
+- Home calls ~Scope::for_note~ on the UI thread: a disk call per recent note.
+- Keep each recent note's scope in ~recent.toml~: derived data on disk, stale when the config changes.
+
+* Out of scope
+
+- The config file checking its own entries while it is parsed or edited: ~locate~, ~inside~ and ~left_out~ resolve each folder and compare it with the roots' real paths; ~narrow~ compares the parsed forms. They work before the app's config exists and need the written root back, and ~left_out~ is the rule that roots do not nest.
+- Whether a notebook is listed (~paste::keep_if_tracked~, ~Frame::leave_removed~): equality with a root, not which notebook holds a path.
+- Which files a notebook indexes inside its extent, ignored and hidden ones: ~Filter~'s (#67).
+
+* Deleted
+
+~spine::notebook_of~; ~Places::of~'s rule; ~under_real_root~; the root search in ~NotebookTree::holding~ and ~name_check~; the four loops in ~files.rs~ and the two searches in ~snapshot_for_rewrite~; ~Filter::holds~' and ~is_rule~'s copies of the extent; ~LiveIndex~'s ~root~ prefix checks; ~Config::inbox_folder~'s ~tracked~.
+
+* Tests
+
+- ~notes/tests/scope.rs~: the ~for_note~ table gains ~holds~ and ~listed_root~ columns, and a check over its rows that a note's scope holds the note, and that a root ~listed_root~ returns is the scope ~for_note~ returns. A loose note whose name starts with a dot holds; a root itself is held by its root.
+- ~dashboard_tests.rs~: a note in an unlisted repository is named by the repository in Home's Notebook column; after its notebook is unlisted, a note is named by its folder.
+- ~files_tests.rs~: a folder made beside a loose note does not enter the loose notebook's index; a loose note renamed in its folder leaves the old loose notebook's index.

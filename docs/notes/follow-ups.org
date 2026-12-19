@@ -1,0 +1,21 @@
+#+title: Follow-ups
+
+Follow-ups with no issue yet: moved from the plan on 2026-12-19. Each has a heading in the plan; filing an issue replaces its section here.
+
+
+
+* The drawer reads the shell's rescope state
+
+From #260's architecture review. ~drawer.awaiting_rescope~ is a frame-side copy of the shell's ~pending_rescope~, written in three places (~on_config~, ~sync_drawer~, ~on_rescoped~): two sources of truth for one fact, the shape #256 came from. Cleaner: ~lit()~, ~view_of~ and ~back_to_lit~ read ~Shell::rescoping~ directly, and the frame keeps its own flag only for the moment after a roots change before the shell has heard of it. Not done in #260 because it reworks the drawer's state; settle it with the value-and-state note, which may give the rescope's state one published shape.
+
+* Nothing drops a pending rescope without answering
+
+From #260's architecture review. The drawer waits for ~Rescoped~, so every place that drops ~Shell::pending_rescope~ must emit ~Rescoped~ or retire the shell (today ~rescope~, ~commit_open~, ~on_path_moved~, ~retire~; written down in ~config-owner.org~), and the wait relies on GPUI handing events over after the update that emits them. Nothing enforces the first: a new place that drops the task without answering leaves a window waiting for ever. Wanted: one door (T4), e.g. the pending rescope as a value whose drop or completion is the answer, so the rule cannot be broken, or at least a test that fails when it is. Belongs with the value-and-state note.
+
+* Navigation intent as data
+
+- *Navigation intent as data.* ~Shell~ keeps per-navigation intent in fields set just before an operation and read during it: ~keys_stay~ (the keys stay with a drawer's row) and ~chosen~ (the note moves up the recent notes). Two resets of them turned out to be dead code that only reading every caller proved. ~NavKind~ and ~Move~ should carry the intent to ~commit_open~ and ~mount_page~ as arguments, so nothing outlives the navigation it belongs to. Done when ~Shell~ has no field that only means something during one navigation.
+
+* One Home, two views
+
+- *One Home, two views.* The page's Home and the drawer's Home are two ~Dashboard~s with their own sort, rows and menu, and several findings were one going stale beside the other. One Home model per window with two views of it, the drawer narrower, as #58 asks of a note shown twice. Done when a sort or a removal on one shows on the other without a refresh.

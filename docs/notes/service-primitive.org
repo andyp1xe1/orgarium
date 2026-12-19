@@ -1,0 +1,160 @@
+#+title: The service primitive (item 8)
+
+Brief and target, not a design note yet: moved from the plan on 2026-12-19. Item 8's spikes and design notes (the primitive, the tree service, the indexer) replace it; the merge of outside changes is [[https://github.com/andyp1xe1/orgarium/issues/56][#56]].
+
+
+
+* The item
+
+
+
+* A value and its state, mirrors included
+
+Noted 2026-12-19, before item 8's notes: *a value and its state* (T1, #257). A short spike first (does a library or GPUI pattern cover it?), then a design note on publishing a derived value with what it was derived from and whether it is settled, pending, or has lost track, so readers wait, do without, or show the last good value the same way. The tree service, the indexer and the rescope use it (~awaiting_rescope~ #256, ~LoadedNote~'s config, ~covers~, ~FirstScan~, ~pending_refresh~). Widened 2026-12-19 by [[id:three-moves][the three moves]] (move 1): a mirror of an outside source (the disk, the config) is such a value, pending or having lost track (#250), so this note covers both. Its spike tries the shape on #256 and #250 first.
+
+** The drawer reads the shell's rescope state
+
+From #260's architecture review. ~drawer.awaiting_rescope~ is a frame-side copy of the shell's ~pending_rescope~, written in three places (~on_config~, ~sync_drawer~, ~on_rescoped~): two sources of truth for one fact, the shape #256 came from. Cleaner: ~lit()~, ~view_of~ and ~back_to_lit~ read ~Shell::rescoping~ directly, and the frame keeps its own flag only for the moment after a roots change before the shell has heard of it. Not done in #260 because it reworks the drawer's state; settle it with the value-and-state note, which may give the rescope's state one published shape.
+
+** Nothing drops a pending rescope without answering
+
+From #260's architecture review. The drawer waits for ~Rescoped~, so every place that drops ~Shell::pending_rescope~ must emit ~Rescoped~ or retire the shell (today ~rescope~, ~commit_open~, ~on_path_moved~, ~retire~; written down in ~config-owner.org~), and the wait relies on GPUI handing events over after the update that emits them. Nothing enforces the first: a new place that drops the task without answering leaves a window waiting for ever. Wanted: one door (T4), e.g. the pending rescope as a value whose drop or completion is the answer, so the rule cannot be broken, or at least a test that fails when it is. Belongs with the value-and-state note.
+
+* The mirror stance
+
+Noted 2026-12-19, *the mirror stance* (TB), which item 8's notes are designed against: the outside source is the truth and the index a mirror reconciled with it; a report of a change is a hint to look again, not a fact to apply. The app works on notes, notebooks, rules and settings; that they live in files on a disk is a happenstance of today's source, read and watched through ~runtime~ (item 7 puts it behind an ~Fs~ capability), so nothing above the code that reads and watches the source should care where they live. (1) The mirror tracks what is dirty, by path or folder, and a notebook is complete only when nothing in it is dirty: an outside creation dirties its path #251, a folder event its folder, an overflow or a failed watch the notebook #250, #252. (2) Losing events is a signal of its own, like Watchman's "fresh instance" #250, #258. (3) The app's own echoes are harmless by design: the job owner (item 6) already applied them, and a check by file identity finds nothing new. (4) The app's rules are enforced on what it writes and tolerated on what it reads (~consistency.org~). (5) A source the app cannot watch says so in the window #252, #265. With walks per folder (line "A new folder: walks just that folder"), a dirty folder is partial for milliseconds, which answers the objection that a partial rescan stalls moves. Spike first: what ~notify-debouncer-full~ and Watchman each give for lost events and file identity.
+
+* Git-aware bursts, an optional speed-up
+
+Optional, after the mirror stance works without it. A ~git switch~, ~pull~ or ~checkout~ changes many files at once; Watchman lets tools announce such a state (~state-enter~ / ~state-leave~), and the tree service could watch ~.git/HEAD~ and ~.git/index.lock~ to treat a checkout as one burst: hold reconciling while it runs, then resync once when it ends. It rides on the mirror stance and never replaces it; a burst from a sync tool or another program must work the same without it. Decided in item 8's spike, if wanted. Git itself needs no service: it touches the app as a source of ignore rules, as the ~.git~ marker that makes a notebook, and as one more outside writer.
+
+* Notebooks on mounts that send no events
+
+The decision is in [[https://github.com/andyp1xe1/orgarium/issues/265][#265]]. From the plan:
+
+Some file systems deliver no change events for edits made elsewhere: an ~sshfs~ mount does not see changes made on the server, and other FUSE and network mounts behave the same way. A notebook there is walked once and then only sees the app's own changes. Nothing tells the user that edits made elsewhere will not appear.
+
+Map: /Watcher/ ("a copy of an outside source says when it has lost track"). The plan (item 8) leaves polling for "only if someone needs it".
+
+Done when the app either detects such a mount and says the notebook is not watched (and how to refresh it), or polls it; a decision first on which.
+
+Decided 2026-12-19 by the owner: the app notices such a mount and lets the user choose. Why the system watcher is not enough: inotify, FSEvents and (except over SMB) ReadDirectoryChangesW report only changes made through the local kernel, so a watch on ~sshfs~, NFS or CIFS is added without error and never reports an edit made on the server. Polling (notify's ~PollWatcher~) is cheap to build but costs a round trip per file and folder on every poll there, and ~sshfs~'s attribute cache can hide a change until it expires.
+- *Notice:* detect a mount whose changes can come from elsewhere, from its file system type, when a notebook opens: on Linux a network-backed FUSE file system (~fuse.sshfs~, ~fuse.rclone~ and the like), NFS, CIFS, and 9p or virtiofs (a virtual machine's shared folder); macOS and Windows have their own. Never FUSE as such: a ~fuseblk~ disk (ntfs-3g, exFAT) is local, its changes go through this machine's kernel and the watcher hears them (checked 2026-12-19 on the owner's ~/mnt/shared~).
+- *Show:* a remote notebook's tab carries a corner icon, ssh or network, blue while polled and gray while not.
+- *Ask once:* the first time such a notebook opens, a modal tells the user its outside edits will not arrive by themselves and asks: poll it, or check and reconcile on save. Saving already refuses to overwrite a note changed on disk (~expected_base~, ~note_state.rs~); reconciling on save also catches the notebook's index up from the source, and an open note with unsaved edits is merged rather than offered only Reload or Keep mine (#56, in [[id:item-8][item 8]]'s buffers note).
+- *Poll cheaply, after saving* (the owner, the same day): a poll waits while the user types and runs once typing has stopped and the autosave is done, so it never races an edit.
+- *Edit later:* the choice is kept per notebook in the config, and in a settings screen once one exists ([[https://github.com/andyp1xe1/orgarium/issues/266][#266]], a feature not yet in the order of work).
+Item 8's spike confirms the detection, local FUSE disks included, and measures a poll on a real ~sshfs~ mount before its design note picks the interval and the reconcile; the icon and the modal follow the mirror stance (a copy of an outside source says when it has lost track).
+
+* Target design
+
+Three layers, each with one job. Ownership instead of locks still holds; only the owner of the index changes.
+
+** Tree service (background, one for the app)
+A GPUI task, like every layer here, not a thread of our own: its blocking calls go through ~unblock~, whose test hook keeps the tests deterministic. The system watcher keeps the thread notify gives it: one watcher for the app, so one thread, where today each notebook has its own. That thread waits on the system for the app's whole life, which is no job for a pool; tests feed events through ~WatchSource::Channel~ and never start it.
+
+Owns the file system side of every notebook: the walk, the ignore rules, the watches, and settled events.
+
+- Walks once per notebook, skipping ignored folders, and stats each file as it goes.
+- The backend in use decides, by ~RecommendedWatcher::kind()~, not the OS: inotify gets one non-recursive watch per folder the walk kept, added before the folder and its rule files are read. Every other backend, polling included, gets notify's recursive watch on the root, ignored paths dropped as they arrive: kqueue's non-recursive watch does not see the files in a folder, and the poll watcher never forgets a deleted folder.
+- Settles: on Linux a file's content is reported on ~CLOSE_WRITE~; elsewhere a path is reported once it has been quiet for 30–50 ms. No batch timer: it drains what is queued and sends it.
+- Pairs renames into one move by the file's identity, on every system: the walk records each file's id, a remove and an add of the same id within one settle are a move. Linux has the inotify cookie as well; macOS gives the inode in FSEvents' extended data; Windows gives the file id in ~ReadDirectoryChangesExW~'s extended information, and reports a move between folders only as a remove and an add, so the id is the only way to pair it.
+- Uses each system's own settling where it has one: FSEvents' stream latency instead of a timer on top, and its item flags instead of a stat to tell a file from a folder.
+- Rescans only what the system says it lost: FSEvents' "must scan subdirectories" names a folder to walk again; an inotify queue overflow or a Windows buffer overflow walks the notebook again.
+- Treats only "not found" as gone. Anything else, such as a Windows sharing violation while a writer holds the file, or a permission error, is retried after the next settle, never reported as a removal.
+- A watcher that cannot start (no inotify watches left, a file system without events) says so in the window instead of watching nothing; polling the kept folders comes only if someone needs it.
+- A new folder: walks just that folder and adds its watches. A changed ~.gitignore~: rebuilds the rules and walks again.
+- Watches come after the first listing, off the path to the first draw: the walk lists without watching, the notebook publishes, then each kept folder gets its watch and its listing is read once more; any difference is sent as a change. On FUSE a watch costs about 0.1 ms a folder.
+- Events that arrive during a walk wait for it, and are filtered with the rules it ends with; a rule file changed during the walk starts it again.
+- Its logic is a pure state machine, as ~NoteState~ is: notify events and timer ticks in, ~TreeEvent~s out, tested with synthetic events. A GPUI test cannot hold a real watcher, since its scheduler rejects wakeups from notify's thread; each backend gets a plain ~#[test]~ against the real system, and the code between the two stays one small function, as ~walk_watched~ is today.
+- Sends each notebook:
+
+#+begin_src rust
+enum TreeEvent {
+    Listed { notes: Vec<(PathBuf, Stat)>, folders: Vec<PathBuf>, others: Vec<PathBuf> },
+    Written(PathBuf),
+    Removed(PathBuf),
+    Moved { from: PathBuf, to: PathBuf },
+    Rescan,
+}
+#+end_src
+
+** Indexer (background, one per notebook)
+The only writer of the index. A task looping on a channel.
+
+- Owns the ~LiveIndex~, the cache writer's input, and parsing, spread over the background pool.
+- Splits work by kind, as the runtime does now: file calls through ~unblock~ on the ~blocking~ pool, parsing on GPUI's background pool. Reads run a few at a time, not one per file: a FUSE driver such as ~ntfs-3g~ serves requests largely one at a time, so more only queue.
+- Takes ~TreeEvent~s straight from the tree service, and commands from the app.
+- Keeps generations only so that parses finishing out of order never overwrite a newer result.
+- Sends the UI thread ~(delta, Arc<Index>)~ at most once a frame.
+
+** Notebook and views (UI thread)
+- ~Notebook~ holds the latest snapshot, turns app commands into indexer messages, and emits
+
+#+begin_src rust
+struct IndexChanged { added: Vec<PathBuf>, removed: Vec<PathBuf>, updated: Vec<PathBuf>, snapshot: Arc<Index> }
+#+end_src
+
+- Readers read the snapshot by what they need: lists and Home work on partial data (~read_so_far()~, ~listed()~); what needs the whole notebook (a move's checks, an ~id:~ lookup, a paste across notebooks) takes a ~Complete~, or waits for one.
+- The open note feeds the index from its own parse as it is edited: at mount, and after a pause in typing, it sends ~notes_in(doc)~ with the time it was read, not the file, and the indexer does not read it back. So the index learns an open note's ids, links and tags as you edit, not when it is saved, and another window following an ~id:~ just typed finds it. ~notes_in~ runs on the UI thread off the per-key path, borrowing the document: a background task holding the parsed document would make the next key copy all of it (~Arc::make_mut~ in ~Note::splice~). Whether a title change stays immediate or shares the pause is the indexer's design note's call; one mechanism either way (#222).
+
+** Rules the lists keep
+- *First draw:* a list draws once every note's key for its current sort is known. Modified, folder, and title in the tree view are known from the walk. Title in a flat list and tags need content: from the cache, or by reading the notes not in it. With no cache at all, such a list stays blank until those keys are known and then draws in order, with no progress text (#240). Other cells may fill in after the first draw, in place.
+- *While shown:* a list applies a delta in place. An updated row changes its cells where it is; a removed row goes. A list sorts again only when it opens, when you pick a sort, or when the filter changes. A new note goes where it sorts: the rows below it shift down by one, and none changes order. The scroll stays anchored to the first visible row, so a note added above the view does not push it.
+
+* Details
+
+** Done
+
+- *Watch only kept folders* (#212). The scan starts at once; on inotify the walk adds a non-recursive watch to each folder it keeps before reading it (~walk_watched~, ~Watches~). Every other backend keeps one recursive watch on the root.
+- *List every note from the walk* (#213). The walk records each note's modified time (~Listed~). ~LiveIndex~ keeps one entry per path, ~State::Listed~, ~Read~ or ~Gone~, so a path can never be read and unread at once; the index exposes the unread notes apart from ~notes()~, and ~note_files()~ for every note file. ~NotebookTree~ draws once the keys it sorts and filters by are known; Copy link and Rename title read a note first; every move into another notebook waits in ~put~ until the one it leaves is read.
+  Measured: over 3,060 folders and 3,000 notes the watches double the walk, 32 → 73 ms in a temp folder and 324 → 629 ms on a FUSE mount, about 0.1 ms a folder, mostly ~inotify_add_watch~ through FUSE; a few ms for notebooks of tens of folders.
+- *Home drawn from the index* (#214, #216). One Home per window keeps its rows and sort; it draws title, tags and modified time from the index and reads the disk only for notes no notebook has read; it shows the twelve newest notes and names a loose note's folder; a note a tab brings back keeps its place among the recent notes. ~load_note~ records the file's modified time and the index takes it when the note opens.
+- *Cheap snapshots* (#215). Notes as ~Arc<Note>~, so a snapshot shares every note a change left alone; the id and link maps are built on first use. Deferred until measured: link completion built only when its popup opens, one publish per frame.
+- *Partial and complete* (#239, #240). A view's Paste and New note go where ~Tab::put~ says (#239). ~Index~ is partial-safe and whole-notebook queries live only on ~Complete~; ~Progress~ is ~Walking~, ~Listed~, ~CatchingUp~, ~Read~, and a rescan of a read notebook stays ~Complete~. No "Reading…" text: lists stay blank until ordered, name checks use the walked paths (~Index::taken~), and an empty name cancels a prompt. Names are unique ignoring case in the index and in one runtime disk guard for every create, rename, move and copy. The first squash-merged PR. Design notes: ~docs/notes/archive/inbox-notebook.org~, ~partial-and-complete.org~.
+
+** The tree service
+Move the walk, the ignore rules and the watches out of ~Notebook~ into one app-wide service. The service walks and watches in one owner, so ~Watches~ and its ~Mutex~ (a stopgap from #212, ~watch.rs~) go. Settle by close-write on Linux and per-path quiet elsewhere; drop ~WATCH_DEBOUNCE~; pair renames. ~collect~'s and ~mark_others~' stats leave the UI thread. The store gets ~Written~, ~Removed~ and ~Moved~ for its open notes.
+Today a failed read of any kind removes the note (~read_and_parse~: ~Err(_) => removed~) and a watcher that fails to start leaves the notebook unwatched without a word (~Notebook::open~: ~Err(_) => None~); both go.
+Two gaps found in review of #212, both older than it: a folder that becomes ignored keeps its watches, and a ~.gitignore~ edit during the first walk is dropped because the notebook's filter is set only when the walk ends. The service owns the rules and the watches, so it removes watches a new rule skips and applies a rule change that lands mid-walk.
+Check ~notify-debouncer-full~ first: it already pairs renames by file id on every system. Its default id cache walks the whole tree, ignored folders included, so it would need a cache fed by our walk.
+Windows is run on a Windows machine as well as in CI; macOS follows what Apple documents for FSEvents, untested until there is a release to test.
+Test: the existing watcher cases through ~WatchSource::Channel~; a plain ~#[test]~ against the real watcher that a file still being written is never read (Linux); a table of read errors where only "not found" removes the note; a remove and an add with one file id become one move.
+
+** The indexer
+~LiveIndex~ moves into a background task; ~Notebook~ keeps the snapshot. The app calls that change the index (~files.rs~, ~doc.rs~: ~record_moved~, ~record_folder~, ~record_removed~, ~update_from_doc~, ~update_from_read~, ~refresh_paths~) become messages. ~record_moved~'s ~Arrivals~ come from the snapshot before the move is sent. Parsing runs on several cores. The registry holds every configured notebook for the app's life, so closing its last view keeps the index and its watches.
+One read per file: today a note opened in a window is read by the document store (~load_note~) and again by the index (scan, refresh, the read after a save), and the time on the open note's index entry depends on which came last (#216 passes ~LoadedNote~'s time along). The indexer takes the store's read of an open note, text and modified time, as its entry, and the store takes the indexer's read when it opens a note the index has just read, so the two never disagree. Done when opening, saving and reloading a note each read its file once.
+Test: the notebook oracle and the move cases, unchanged, pass through the indexer.
+
+** Docs
+~docs/architecture/~: the threads paragraph says where the index lives, not only where it parses; the notebook paragraph describes the three layers; the per-key rule says it covers the open note, which feeds the index. ~README.org~'s line about background indexing becomes true as written.
+
+* Where it started (2026-12-14)
+
+Measured on the owner's machine, warm cache, on a FUSE mount (NTFS):
+
+| Tab                        | Watcher setup             | Ignore-aware walk   |
+|----------------------------+---------------------------+---------------------|
+| this repo                  | 5443 folders, 1383 ms     | 62 folders, 9 ms    |
+| another code repo          | 3411 folders, 1027 ms     | 17 folders, 3 ms    |
+
+- Done (#212): the scan waited for the watcher, and notify's recursive inotify watch walked every folder, ignored ones included, before the scan could start.
+- Done (#213): a note's sort key existed only once its file was read; the walk now records each note's modified time, and the index keeps notes listed but not read apart from those read.
+- Done (#215): every change deep-copied every note into the snapshot and rebuilt the id and link maps.
+- Partly (#213): one ready flag became listed, read and ready; the proper partial and complete types are order 3.
+- Open, order 4: the event is the whole ~Arc<Index>~ with no delta, so every ~NotebookTree~ reloads, re-sorts and rebuilds every row through ~TreeState::set_items~, and every open note rebuilds its link completions (~doc.rs~, ~offer~).
+- Open, order 8: the index lives on the UI thread (~Notebook~ is a gpui entity, ~LiveIndex~ its field; ~apply_changes~, ~snapshot~ and ~publish~ run there), and only reading and parsing go to the background, one batch of 32 at a time on one core.
+- Open, order 8: the UI thread stats files (~watch.rs~: ~debounce_loop~ runs on the foreground executor, ~collect~ calls ~is_dir()~ per event, ~mark_others~ calls ~exists()~ and ~is_file()~).
+- Open, order 8: a fixed 100 ms wait (~WATCH_DEBOUNCE~) covers half-written files, because ~collect~ drops ~Close(Write)~ and acts on ~Modify~.
+- Open, order 8: the app's own saves are read back from disk (~Notebook::on_store~), though the editor holds the parsed document.
+- Open, order 9: nothing is kept between launches; every launch reads and parses every note again.
+
+* Keeping it small
+
+The code grows; these keep it from growing more than it must.
+
+- The link and id maps are built on first use, not kept up to date.
+- Lists keep their order but still rebuild their rows.
+- Settling and rename pairing come from ~notify-debouncer-full~ if a cache fed by our walk fits it.
+- A watcher that cannot start says so in the window; polling comes only if someone needs it.
+- Code that goes: ~debounce_loop~ and ~collect~, ~WATCH_DEBOUNCE~, the scan and refresh driving in ~Notebook~ (~start_scan_at~, ~launch_refresh~, the waiters), reading back the app's own saves, rebuilding every note's link completions on each change.

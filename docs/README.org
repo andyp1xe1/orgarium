@@ -1,12 +1,30 @@
 #+title: Documentation
 
-- [[file:./development.org][Development setup]] — build, test, and Emacs parity checks.
-- [[file:./architecture.org][Architecture]] — crate layout, design principles, runtime, and performance.
-- [[file:./editing.org][Editing]] — keyboard shortcuts, selection, links, and date picker behavior.
-- [[file:./rendering.org][Rendering]] — layout, blocks, fonts, and UI controls.
-- [[file:./org-parity.org][Org parity]] — how closely Orgarium matches Emacs Org.
-- [[file:./org-rules.org][Org rules]] — documented differences from Emacs Org.
-- [[file:./notebooks.org][Notebooks]] — what a notebook and a tab are, where new notes go, where settings live, and what spans notebooks.
-- [[file:./testing.org][Testing]] — reference checks, fuzzing, and private note corpora.
-- [[file:./vision.org][Vision]] — planned features for a complete product.
-- Planned work is tracked as GitHub issues.
+- [[file:./vision.org][Vision]]: the features a complete product has.
+- [[file:./plan.org][Plan]]: the order of work and the state of each step.
+
+* Architecture
+
+- [[file:./architecture/principles.org][Principles]]: the design principles and the lasting decisions.
+- [[file:./architecture/map.org][Ownership map]]: the crates, and the one owner of each concept, with a page per concept.
+- [[file:./architecture/runtime.org][Runtime]]: threads, saving, leaving, and the speed gates.
+
+* Notes
+
+[[file:./notes/README.org][Notes]] holds design notes, spike notes and briefs for work in progress, and in ~archive/~ the notes of work that is built.
+
+* Guide
+
+How the app behaves.
+
+- [[file:./guide/notebooks.org][Notebooks]]: notebooks, tabs, where new notes go, where settings live, and what spans notebooks.
+- [[file:./guide/editing.org][Editing]]: keys, selection, links, and the date picker.
+- [[file:./guide/rendering.org][Rendering]]: layout, blocks, fonts, and controls.
+- [[file:./guide/org-parity.org][Org parity]]: how closely the app matches Emacs Org.
+- [[file:./guide/org-rules.org][Org rules]]: where the app differs from Emacs Org.
+
+* Development
+
+- [[file:./dev/development.org][Development setup]]: building, the checks, and releases.
+- [[file:./dev/testing.org][Testing]]: what each test target runs and when.
+- [[file:./dev/packaging.org][Packaging]]: how the app is packaged for each system.

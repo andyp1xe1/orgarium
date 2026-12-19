@@ -1,0 +1,70 @@
+#+title: Navigation on gpui-base's primitives: spike
+
+Spike, done: its findings are in [[file:./view-state.org][view-state.org]]. The spike's code stays on the local branch ~spike/navstack~.
+
+Asks whether a window's navigation (what it shows, its tabs, Back and Forward) should sit on gpui-base 0.6.6's ~NavStackState~, its dock tab groups, or its ~Tab~ element, instead of ~Frame~'s ~Shown~ and ~Trail~ and item 4's kept pages ([[file:./live-list.org][live-list.org]]). Throwaway branch ~spike/navstack~. Evidence: ~crates/kit/tests/navstack_spike.rs~ (three shapes, stub views, one session) and ~crates/app/src/shell/navstack_spike_tests.rs~ (the real ~Frame~).
+
+* Answer
+
+No. NavStack is the wrong shape for the window, and the dock is the wrong type for the spine. The app already stands on the right primitive: ~Trail~ is gpui-base's ~History<T>~ of data, which is Zed's model (an entry holds a path and a caret; a closed item is reopened from its path). Two parts of today's design are artifacts, though, and item 4 should fix them, not extend them.
+
+- *NavStack* is a stack of views whose life is their place on the stack: a drill-down, as in SwiftUI's ~NavigationStack~. In Orgarium nothing lives that way. A tab's page and drawer tree live per window and per tab. A note's view lives while the window shows it, and later its buffer lives by item 8's rules. History is a trail across both.
+- *A dock tab group* keeps its panels alive, which is what tab pages need, but it holds its own order and one active tab. The spine's order is the config's, and a window has three current tabs: the lit one, the drawer's, and the preview.
+- *What fits the spine* is the shape of a tab group, not its type. Keep one record per tab (its drawer tree, its page, the note left on it), keyed by the spine's ~Key~, kept for the window's life, and pruned when the config changes. History stays a separate trail of data across those records and the notes. The docs already say this: "Every tab stands for a book with a drawer and a page".
+
+| Situation (same session for each)          | A: NavStack of views                                | B: trail of data + a book per tab                     | C: dock tab group                    |
+|-------------------------------------------+-----------------------------------------------------+-------------------------------------------------------+--------------------------------------|
+| Tab visited twice                          | Two pages that disagree, or a map to reuse one      | One page                                              | One panel                            |
+| Note visited twice (a, b, a)               | Two live views, so two buffers of a in one window   | One open note; each entry keeps its own caret         | Not a tab                            |
+| One view per note instead (A2)             | Back to the first visit lands at the second's caret | –                                                     | –                                    |
+| Note deleted while in history              | No retain: clear, 6 pushes, 3 pops (10 events)      | One ~retain~, no events                               | –                                    |
+| Config removes a tab in history            | Same rebuild                                        | One ~retain~ and the book goes                        | Remove the panel; its order to sync  |
+| Note moved while in history                | Every kept view follows it itself (no retiring)     | ~Trail::changed~ maps the data, as today              | –                                    |
+| Leaving a tab and coming back              | Kept only if the stack still holds it               | Book keeps order, scroll, selection, filter, folders  | Kept                                 |
+| Sweep: page expands or contracts           | Both are ~Pop~; the kinds decide anyway             | Unchanged                                             | –                                    |
+| Back to a note costs                       | Nothing: the view is alive                          | A read and a parse (6 loads for 3 notes here)         | –                                    |
+| Notes open                                 | Every note in history                               | Only the shown one (~open_notes~, #227 hold)          | –                                    |
+| Two windows                                | Views are bound to a window; a note on two stacks   | Each window has its trail and books; a note is in one | One area per window                  |
+| Persisted                                  | Nothing                                             | ~ui_state~ as today                                   | ~DockAreaState~, a second copy       |
+
+* What surprised
+
+- *Back reopens a tab the config removed.* With two notebooks listed, showing the second's page, then the first's, then unlisting the second and pressing Back: the window shows a page of the removed notebook, and the notebook is made again with its walk and watcher (~navstack_spike_tests.rs~: "released after removal: true; Back shows page of Notebook(…/second); removed notebook live again: true"). ~runtime::spine::find~ turns an off-spine key into a notebook tab, and ~Trail~ never hears ~ConfigChanged~. Item 4's kept pages, pruned on ~ConfigChanged~, would be built again the same way. No issue covers it.
+- *NavStack cannot remove one entry.* It has ~push~, ~pop~, ~pop_to_root~, ~forward~, ~replace~ and ~clear~, but no ~retain~. ~History~ underneath has one; NavStack does not expose it. Dropping a gone note costs clearing the stack and pushing every entry again (test ~a_a_note_deleted…~).
+- *An entry holds a view and nothing else.* A1 (a view per visit) keeps three note views alive after a, b, a, two of them for note a. A2 (one view per note) loses the caret of the first visit (tests ~a1_…~, ~a2_…~). Zed avoids both by keeping data in each entry beside a weak handle, which is what ~Visit { path, caret }~ already is.
+- *Transitions follow push and pop; the sweep does not.* Back from a page to its note contracts the page; Back from a note to a page expands it. Both are a ~Pop~ (test ~a_the_operation…~). The sweep also depends on the lit tab and the drawer's width, which a stack does not know.
+- *~Shell~ already navigates note to note inside one entity* (~Shell::navigate~, ~commit_open~). A stack at the frame would never see those steps unless each note became its own view.
+- *The one thing NavStack wins is Back to a note without a reload.* That is about keeping a note's buffer and undo, which is item 8's question (buffers by path, kept until closed). A buffer kept by path serves Back, a second window and a, b, a without duplicates. A view kept by history serves only Back.
+- *The leaves do reinvent a little.* ~sweep.rs~ runs its own clock (~Instant~, ~request_animation_frame~, an ease by hand), while ~columns.rs~ uses gpui-base's ~presence~ for the drawer. The spine draws each tab as a ~gpui_base::Button~ with ~Role::Tab~, but has no ~Role::TabList~ around them and no "tab 2 of 5". ~gpui_base::Tabs~ and ~Tab~ give both.
+- *The dock is a full workspace engine.* It brings splits, drag between groups, zoom, a ~Panel~ trait (focus, events, name) and its own persisted layout. The spine needs none of these, and the drawer's width is already ~ui_state~'s.
+
+* Wrong assumptions in the plan
+
+- *~Screen::Notebook(Listing { tab, filter, selected })~ is data for rebuilding a page.* Pages were rebuilt on every visit, so the entry carried the filter and the selection. With kept pages (item 4) the page owns both, and the entry becomes a second owner. The draft does not say which one wins when Back reaches a kept page. Nothing in ~docs/guide/notebooks.org~ asks Back to bring back an older filter ("Back and Forward change neither"). The entry should be the tab's ~Key~. The test that a page keeps its filter and selection across a note (~notebook_page_tests.rs:220~) still holds, because the kept page holds them.
+- *"The frame keeps each tab's page, as the drawer does"* would add a third map keyed by tab, beside ~Drawer::trees~ and ~Drawer::left_on_note~, each pruned by hand in ~drop_changed~ and ~light_tab~ with the same rule. Item 4's ~Frame::pages~ repeats that rule a third time. One map of books, with one prune rule, removes the repetition.
+- *History is left out of the config's readers.* Item 2 made every window, open note and ~ui_state~ hear ~ConfigChanged~, but the history did not. Item 6 makes it hear ~PathChanged~; it also needs to hear when a tab leaves.
+- *Not wrong: a note is open only while a window shows it.* Keeping left notes alive in history would make every visited note open, and ~focus_open_note~'s rule of one note in one window would then send a note to whichever window has it anywhere in its history. The user would see that.
+
+* Owners in the ownership map touched
+
+- *Page and shell:* ~Frame~ owns the books (per tab: drawer tree, page, note left on) and the trail. Trail entries are data: ~Note(Visit)~, ~Home~, ~Tab(Key)~.
+- *Drawer:* its trees and ~left_on_note~ move into the books. The drawer keeps its open, pinned, chosen and preview state.
+- *Home:* both ~Dashboard~s become Home's book, its drawer and its page. That is where the follow-up "One Home, two views" puts one model.
+- *Config:* the frame's ~on_config~ also drops trail entries of tabs that left. The frame already hears the config, so this is not a new subscription.
+- *Tabs, UI state, Recent notes:* unchanged.
+
+* Suggested design
+
+1. Keep ~Trail~ on ~History<Screen>~. Make ~Screen::Notebook~ hold only the ~Key~. On ~ConfigChanged~, drop entries whose tab left (~retain~), as ~Drawer::drop_changed~ does. This fixes Back to a removed tab.
+2. For item 4, replace the draft's ~Frame::pages~ with ~Frame::books: HashMap<Key, Book>~, where ~Book { drawer: Option<tree>, page: Option<page>, left_on: Option<PathBuf> }~. Home gets a book too. The books have one prune: on ~ConfigChanged~, and when a tab is off the spine and not lit. ~page_of~ reuses the book's page and builds one only when there is none.
+3. Notes stay out of the books. History keeps ~Visit { path, caret }~, and Back reopens from the path, as Zed reopens a closed item. Whether Back finds the note's buffer still alive, undo and all, is for item 8's buffers note, keyed by path, not by a history entry.
+4. Optional leaf PRs, outside item 4: put the sweep's clock on ~presence~, which also reverses an interrupted sweep from where it is; wrap the spine in ~gpui_base::Tabs~ and give each tab its position.
+5. NavStack fits drill-downs inside a card: About to Licenses today, and later the steps of the "+" card. It does not fit the window.
+
+What it would delete: ~Listing~'s ~filter~ and ~selected~ and ~Listing::of~; ~Drawer::trees~ and ~left_on_note~ as separate maps, with their two separate ~retain~s in ~light_tab~ and ~drop_changed~; ~Frame::home~ beside ~Drawer::home~. What it would add: ~Book~ and one prune, and one ~retain~ in ~on_config~. That is about as many lines as it deletes. The gain is one owner instead of three, not less code. Moving to NavStack would delete ~Trail~'s 92 lines and add per-view move following, a way to forget entries by rebuilding the stack, a map to reuse pages, and duplicate-buffer handling.
+
+* Not settled
+
+- Whether a tab's drawer and page should share one model (order, selection, expansion) with two views, as the "One Home, two views" follow-up asks of Home. ~docs/guide/notebooks.org~ keeps their sorts apart, so today they cannot share an order.
+- Whether undo should survive Back to a note. That is item 8's call; the spike only shows that history is the wrong owner for it.
+- The tests used stub views, so the costs above count entities and events, not memory or time.

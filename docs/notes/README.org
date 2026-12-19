@@ -1,0 +1,13 @@
+#+title: Notes
+
+A design note settles one change before it is built; a spike note records what throwaway code found; a brief holds an item's direction until its design note replaces it. Each note's first line says which it is and its status: Draft (not yet signed off), Signed off, Built (its rules are in [[file:../architecture/map.org][the map]]), or Brief. The plan's heading for the item links it. Once a note's change is built and its lasting rules are in [[file:../architecture/][the architecture]], it moves to [[file:./archive/][archive/]], which explains why the code has its shape; git keeps its history.
+
+* Checks for every design note
+
+Every design note for items 4 to 9 checks: does each owner it adds or changes publish its state as a snapshot and a change in the common shape, so a query can read it later (item 5's direction)? Every design note for items 6 to 9 also checks the mirror stance: does each copy of an outside source say when it has lost track (the map's principle), and does each value worked out asynchronously use the one shape for its state (#257)?
+
+Every design note for items 5, 6 and 8 checks: does anything other than the buffer own an open note's text, undo or parsed document? Does per-view state hold anything that belongs to the model? Is an open note's content read from disk a second time?
+
+Every design note names the tensions on its heading (~:TENSIONS:~) and says, for each, whether it resolves it, defers it (to which step), or only patches it here.
+
+A spike is a throwaway on a ~spike/...~ branch, never opened as a PR; its deliverable is a findings note, and the real build starts in a fresh session from the design note, not the spike's code (~spike~ skill). macOS FSEvents stays implemented from the documentation and untested until a release.

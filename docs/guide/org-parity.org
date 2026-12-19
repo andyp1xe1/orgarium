@@ -1,0 +1,32 @@
+#+title: About Org parity
+
+The app matches Org exactly where it touches the file. It designs everything else for how people use their notes.
+
+* Four levels
+
+1. *File fidelity.* The app reads everything Org can write and writes it back byte for byte, unknown syntax included.
+2. *Writes.* When an action changes the file, the result is what Org would write, and the tests check it against Emacs. The agenda reads dates as ~org-agenda~ does.
+3. *Workflows.* Capture, refile, search, agenda views, and the index are our own design.
+4. *Out of scope.* The app runs no Elisp and no code blocks, and does not use Org's export engine.
+
+* Which Org
+
+The app matches one pinned Org release, which [[file:../dev/development.org][Set up a development machine]] names. Worg's Org Syntax gives the shape of each element, the release's ~org-element.el~ gives the exact rules, and the Emacs tests decide. To move the pin, update every expected result in one commit.
+
+* When Org reads text oddly
+
+1. *Never lose a byte.* The app writes any input back exactly, without exception.
+2. *Read real notes as Org reads them.* Where Org contradicts itself, pick the consistent reading and record it in [[file:./org-rules.org][Org rules]].
+3. *Give odd input one defined reading.* For text nobody writes on purpose, the app need not match Org. The Emacs comparison lists each such case as a named exception.
+
+To pick a reading for odd input, take the first of these that decides:
+
+1. The reading the general rules give. Odd input gets no code path of its own.
+2. Plain text. A wrong state, date, or tag is worse, because commands act on it.
+3. Org's reading, when it is just as simple.
+
+Every reading loses nothing and is the same on the page and in commands. No command writes odd input.
+
+* The index
+
+The index is a cache that the app rebuilds from the files. The app does not use ~org-roam.db~, but it writes ~:ID:~ properties and ~id:~ links as org-roam does. For each note it holds the title, tags, ~:ID:~s, the file's modified time, and the links the file holds: each ~id:~ link, and each ~file:~ link resolved from where the note is, marked when it was written relative. Links in code, comments and properties are not links. A move re-reads a relative link from the note's new place, as the file says until the move's rewrite reaches it.

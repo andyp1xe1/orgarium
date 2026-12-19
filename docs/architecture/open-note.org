@@ -1,0 +1,9 @@
+#+title: Open note
+
+In [[file:./map.org][the ownership map]].
+
+Its text: the page's ~Note~ in ~TextPage~, on the UI thread, on the per-key path. Its disk state and save cycle: ~NoteState~ decides, and the one ~DocumentStore~ (a global) runs its effects on ~blocking~. The store reads the page through ~NoteReader~ and tells readers by ~StoreEvent~ (~Saved~, ~Reload~, ~PhaseChanged~). Derived: the header's saving and conflict state, the open note's index entry.
+
+* Today
+
+Today the store hears of disk changes only through a notebook ([[https://github.com/andyp1xe1/orgarium/issues/218][#218]]).

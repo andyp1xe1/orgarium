@@ -1,0 +1,9 @@
+#+title: Live index
+
+In [[file:./map.org][the ownership map]].
+
+Owner: the notebook's ~LiveIndex~ (~runtime/src/live_index.rs~), the only writer of index entries. Generations order its writes. Fed by the scan and refresh tasks, by the open note's parse, and by the app's file commands (~record_*~, ~update_from_*~, ~refresh_paths~). Files are read on ~blocking~ and parsed on GPUI's background pool.
+
+* Today
+
+Today the index itself lives on the UI thread and stats files there ([[https://github.com/andyp1xe1/orgarium/issues/223][#223]]), and the open note feeds it three ways ([[https://github.com/andyp1xe1/orgarium/issues/222][#222]]).

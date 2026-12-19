@@ -6,7 +6,7 @@ expedition crates/testkit/fixed/expedition.org
 lists crates/page/look/lists.org
 wraps crates/page/look/wraps.org
 wraps-selected crates/page/look/wraps.org Each_kind arrows_could
-development docs/development.org
+development docs/dev/development.org
 vision docs/vision.org
 lists-caret-bold crates/page/look/lists.org @*bold*_start_item
 lists-caret-number crates/page/look/lists.org @*bold*_start_ordered

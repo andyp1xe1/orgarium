@@ -1,0 +1,9 @@
+#+title: Tabs
+
+In [[file:./map.org][the ownership map]].
+
+Derived, not owned: ~runtime::spine::spine~ computes them from the config each time someone asks (~spine_tabs::spine~), and a tab's ~Reach~ and ~Put~ from them. Where a tab's new notes and pastes go is ~Tab::put~, for Ctrl+N, a drop on a tab, and a view's New note and Paste alike.
+
+* Today
+
+Today a note in an unlisted repository lights a tab the spine does not draw, made up by ~find~ and ~lit~, instead of the session tab ~docs/guide/notebooks.org~ describes ([[https://github.com/andyp1xe1/orgarium/issues/236][#236]]).

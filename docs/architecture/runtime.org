@@ -1,0 +1,23 @@
+#+title: The runtime
+
+~crates/runtime~ does the work that touches the disk, and ~crates/app~ drives it from the UI thread.
+
+- *Threads.* The UI thread handles keys, parses after an edit, lays out, and paints. It never calls the disk. File calls run on the ~blocking~ crate's pool, because GPUI's pool cannot grow on Linux. The index parses on GPUI's background pool at low priority. The watcher and the socket listener have a thread each; signals arrive through ~async-signal~ with no thread of ours. Dropping a task cancels it.
+- *Events.* An owner tells its readers by a typed event. Each reader subscribes once, where it is made. GPUI runs them in the order they subscribed, once the update that emitted the event has ended, and an event a reader emits while handling one reaches its own readers after every reader of the first has run. Waits such as the frame's for ~Rescoped~ rest on this order.
+- *One decider per note.* ~NoteState~ is a pure state machine. It takes an input, such as an edit, a timer, a finished read or write, or a lease, and returns effects. ~DocumentStore~ runs the effects and decides nothing itself.
+- *Leases.* An open menu, date picker, or link field holds a lease on its note. The store does not reload a leased note, and checks the disk again when the lease ends.
+- *Saving.* A save writes a temporary file and renames it over the note, only if the file still has the hash the note was read with. Otherwise the header offers Reload and Keep mine. A deleted note is a state of its own, not an empty file.
+- *The notebook.* One ~Notebook~ per scope owns the watcher, the scan, and a pure ~LiveIndex~. Each file's entry carries a generation, so an older read never replaces a newer one and a deleted note stays deleted. The app reads immutable snapshots. A snapshot shares with the one before it every note a change left alone, and builds its maps of ids and links the first time something asks.
+- *One process.* The first launch holds a file lock and listens on a local socket. A later launch hands its notes over and exits. A note that is already open gets its window focused.
+- *Leaving.* Close, quit, and Unix signals flush through one path, and check again in the same turn that they act. The recent notes keep each note's caret, so a note opens again where it was left.
+
+The live index must equal one read fresh after random file changes, and ~NoteState~ must keep its promises over random steps, such as answering every save. Merging external changes into unsaved edits ([[https://github.com/andyp1xe1/orgarium/issues/56][#56]], item 8) and caching the index in SQLite ([[https://github.com/andyp1xe1/orgarium/issues/57][#57]], item 9) are planned.
+
+
+* Speed
+
+A key, from input to the painted page, fits in a frame and leaves room for the renderer. Two gates hold this.
+
+- ~make check~ holds the work a key does: counters of rows looked at, blocks laid out, and scans must not grow with the note. They give the same answer on every machine.
+- ~make bench~ holds time, in a release build on a quiet machine: a key takes at most half a frame on average and never more than a frame, and a key in a long case costs a bounded multiple of one in a short case of the same shape.
+- A unit test in ~crates/org/src/closers.rs~ holds the parser's look-ahead linear. It counts the bytes every look-ahead reads and fails when the count grows faster than the text.

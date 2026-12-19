@@ -1,0 +1,58 @@
+#+title: Tensions and the three moves
+
+Direction, signed off by the owner on 2026-12-19: moved from the plan. Each move is tried by a spike before a design note takes its shape; a move's rules join [[file:../architecture/principles.org][the principles]] once its note is signed off.
+
+Noted 2026-12-19: the findings of the 18 Dec review session and of #248's reviews group into five tensions and the outside-world boundary (T1 "is this still true?" has no shape; T2 outside changes are guesses, the app's own exact; T3 holders of a key don't hear when it goes; T4 a rule without a single door; T5 no atomic step across disk and memory; TB outside sources are mirrored, wherever they live). Each lands on a step below (queue 4 and 5, items 4a, 6, 7, 8), with issue drafts #250–#259 under [[id:issue-drafts][Issue drafts]] (not posted).
+
+* T1: "Is this still true?" has no shape
+:PROPERTIES:
+:ID: tension-t1
+:END:
+
+Values worked out asynchronously (a note's scope, the lit tab, the rules, the index, a mirror of the disk) each tell whether they are current in their own way, usually a bool; item 3 gave only the index one shape (partial, complete). Asks for one way to publish a derived value with what it came from and whether it is settled, pending or has lost track. Not designed for until 2026-12-19.
+
+* T2: Two ways to describe a change
+:PROPERTIES:
+:ID: tension-t2
+:END:
+
+The app tells its own changes precisely (~record_*~); outside changes arrive as ~Changed(paths)~ or ~Rescan~, which do not say what happened, and ~Rescan~ means three things. Asks for outside reports as the same typed changes plus an explicit "events were lost".
+
+* T3: Work and references outlive what holds them
+:PROPERTIES:
+:ID: tension-t3
+:END:
+
+A pending paste held by a tree that navigation drops, a drag dropped on a tab dying with its tree, Back to a removed tab, a held clip and a shell disagreeing on whether a notebook lives. Asks that whatever holds a key hears when it goes, and that work in progress belongs to an owner, not a view.
+
+* T4: A rule without a single door
+:PROPERTIES:
+:ID: tension-t4
+:END:
+
+Names unique ignoring case took three passes, each finding creators that skipped the check; "is this a note" is answered differently by ~Scope::walk~ and ~Filter::covers~. Asks for one door every write goes through (item 6's jobs, item 7's ~Fs~), stated as the goal.
+
+* T5: No atomic step across a source and memory
+:PROPERTIES:
+:ID: tension-t5
+:END:
+
+A move cannot wait after its rename, since disk and memory disagree until it commits; a name can be taken between the check and the rename (#187). Asks that item 6's note says where they disagree; the disk guard stays the real defence.
+
+* TB: The outside-world boundary
+:PROPERTIES:
+:ID: tension-tb
+:END:
+
+An outside source (today a folder on disk, read through ~runtime~) reports its changes badly: events merge, arrive late or are lost; a watch can fail silently; some mounts send nothing; the app's writes come back as echoes; what a report means depends on other outside state; git and sync tools break the app's rules. Asks for [[id:stance-mirror][the mirror stance]].
+
+* The three moves
+:PROPERTIES:
+:ID: three-moves-direction
+:END:
+
+Proposed 2026-12-19 and taken by the owner the same day: the six tensions collapse into three moves, each designed by a step already in the order of work.
+1. *One shape for state* (T1, TB): a mirror of an outside source is a derived value that can be pending or have lost track, so one design note covers both. Designed by [[id:step-value-state][a value and its state]], widened to mirrors, before [[id:item-8][item 8]].
+2. *One change vocabulary over stable identities* (T2, T3): typed changes from every source (created, written, removed, moved, events lost), keyed by a node's identity rather than its path. Designed by [[id:item-6][item 6]]'s note, with [[id:question-node-identity][a node's identity]].
+3. *One door for writes* (T4, T5): ~Fs~ and the job owner as the only writers, each enforcing the app's rules, with the window between a source and memory stated. Designed by [[id:item-7][item 7]] and item 6's queue.
+Taken: [[id:step-value-state][a value and its state]] now covers mirrors, and item 6's note names T2 and T3 as its goals. The owner's condition: before a design note takes a move's shape, a spike tries it in throwaway code on the cases that showed its tension and shows they come out better (move 1: ~awaiting_rescope~ #256 and a rescan after lost events #250; move 2: an outside move #258 and a paste whose tree goes #259; move 3: the case twins #255 and "is this a note" #253). If it does not, the move is reworked or dropped, not built.

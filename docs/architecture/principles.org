@@ -1,0 +1,24 @@
+#+title: Principles
+
+* Principles
+
+- *The text is the document.* The note's Org text is the only model. The page draws it, every edit replaces a range of it, and a save writes it. The rules for the caret, clicks, and selection exist once, and the app never rewrites a byte you did not change.
+- *One mechanism per job.* Two mechanisms for one job drift apart, and each difference between them is a bug. Fix such a bug by removing one of them, not by making them agree in one more case.
+- *Fix at the cause.* Prefer a structure that the compiler or the data enforces to a convention that each caller must remember.
+- *Decorations are the only way the page draws Org.* The page never reads a block's kind or text to decide what to draw.
+- *The per-key path stays on the UI thread.* Keys, parsing after an edit, layout, and paint run synchronously, so every frame draws the current text. Each step is incremental instead. The note parses again only the blocks an edit touches, and the page lays out again only the blocks that changed.
+- *The same behavior everywhere.* The app behaves the same on every OS and file system where it can. Names in a folder are unique ignoring case (~notebook::same_name~), and OS and disk calls go through ~runtime~ instead of per-OS branches in the logic.
+- *Ownership instead of locks.* The UI thread owns the open notes. A background job gets a read-only copy and returns a result tagged with a version, and the UI drops a result older than what it holds.
+- *A control with rules keeps one state and one function.* An ~apply~ function on a plain state holds all of the control's rules, and the view only draws the state. The date picker's ~PickState~ works this way.
+- *Outside sources are mirrored; where they live does not matter.* The app works on notes, notebooks, ignore rules and settings. Each comes from a source outside the app that people and other programs change too: today a folder on disk and a config file, read and watched through ~runtime~, later perhaps something that is not a file at all. That notes live in files is a happenstance of today's source, and nothing above the code that reads and watches a source should depend on it. The app keeps a mirror of each source and reconciles it with the source: a report of a change is a hint to look again, not a fact to apply. A mirror is stale for as long as a change takes to reach it and settle, and readers accept that. It has lost track only when reports are known to be missing (a queue overflowed, a watch failed, a source sends none) or when the source has not been fully seen yet (the first walk, items that arrived and are not read). Until it has looked again, it is partial, and readers treat it as partial data.
+- *View state.* Views hold the owner's snapshot plus their own keys, order, and cursor, never copies of model fields or mutable config labels. Navigation intent travels as call arguments, never sticky fields.
+
+
+* Decisions
+
+- The app matches one pinned Org release, as [[file:../guide/org-parity.org][About Org parity]] explains.
+- The parser is our own. We tried orgize. It loses nothing, but it does not parse incrementally, it reads some Org differently from Emacs, and it is an unmaintained alpha.
+- The app saves the text exactly as the page holds it, half a second after the last edit and before it leaves a note. It writes a temporary file and renames it over the note.
+- The app names a note by its path with symbolic links resolved, so an alias and its note are one note.
+- The app does not use Tokio. A second runtime beside GPUI's would need a bridge, and no work needs it.
+

@@ -1,0 +1,9 @@
+#+title: Drawer
+
+In [[file:./map.org][the ownership map]].
+
+Owned by ~Frame~ (~Drawer~): open, peeking, stay, preview, and drag interaction, plus window-local ~pinned~ and widths initialized from ~ui_state~. Its trees, Home view, and ~left_on~ note live in ~Frame~'s ~TabViews~.
+
+* Today
+
+Today ~Drawer~ still holds ~trees~, ~home~ and ~left_on_note~ itself ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]).

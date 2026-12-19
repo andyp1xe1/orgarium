@@ -6,7 +6,7 @@ This page lists the features planned for a complete product that are not built y
 
 * Notebooks and storage
 
-- Notebooks and tabs as [[file:./notebooks.org][About notebooks]] describes: a notebook is a folder with a tab, notebooks never nest, and other tabs are views into them, each with an inbox for new notes: its own, or else the app's Inbox. Nothing is written into a notebook.
+- Notebooks and tabs as [[file:./guide/notebooks.org][About notebooks]] describes: a notebook is a folder with a tab, notebooks never nest, and other tabs are views into them, each with an inbox for new notes: its own, or else the app's Inbox. Nothing is written into a notebook.
 - Views whose query is any query over the index, not only a folder or a filter, and Home itself as a view the user can edit. A view could later read from outside the notes too, as a browser's tab folder can follow a feed.
 - Open a folder of ~.org~ files or a ~.orgarium~ ZIP archive (notes, boards, and assets) through one storage interface.
 - Keep file formats behind a trait so Markdown support can come later.
@@ -14,7 +14,7 @@ This page lists the features planned for a complete product that are not built y
 
 * Editor
 
-- Inline formatting shortcuts (~Ctrl+B~, ~Ctrl+I~, ~Ctrl+U~, ~Ctrl+E~) and typing at a mark's edge staying inside the mark.
+- Typing at a mark's edge staying inside the mark.
 - Foldable headings with hover chevrons and per-level margin bullets.
 - Syntax highlighting for source blocks and progress rendering for statistics cookies.
 - Notebook-wide tag completion, faded inherited tags, ~#+filetags~ chips, and dimmed ~:ARCHIVE:~ subtrees.
@@ -35,7 +35,7 @@ This page lists the features planned for a complete product that are not built y
 
 - Everything in one window: splits show notes side by side, each pane with its own note, Back and Forward, and theme, and the spine lights the focused pane's tab. One note can show in two panes or two windows at once. A second window is a split moved to another screen, with nothing only it can do.
 - Header with note switcher and calendar toggle.
-- Quick switchers and search: ~Ctrl+P~ (notes), ~Ctrl+Shift+O~ (outline), ~Ctrl+F~ (find in note), ~Ctrl+N~ (new note).
+- Quick switchers and search: ~Ctrl+P~ (notes), ~Ctrl+Shift+O~ (outline), ~Ctrl+F~ (find in note).
 - Fuzzy command palette (~Ctrl+Shift+P~) for running commands and changing settings.
 - Optional Emacs and Vim keybinding modes.
 - One model for commands and keys, designed later as a whole: every command has a name in the palette, and a key is a way to run a named command. Leader keys, as in Emacs and Vim, sit on top of that. Until then, the window's keys are placeholders, chosen along the way and not a design: F6 between the note and the header, F2 to rename a row, Shift+F10 for a row's menu, Ctrl+\ for the drawer, Alt+Home for the dashboard, Alt+Left and Alt+Right for Back and Forward, and their macOS counterparts. New window features get only the obvious keys, such as Enter, Escape, and the arrows.

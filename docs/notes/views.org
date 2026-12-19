@@ -1,0 +1,5 @@
+#+title: Views and the opening modal (item 5)
+
+Brief, not a design note yet: moved from the plan on 2026-12-19. Item 5's design note replaces it.
+
+

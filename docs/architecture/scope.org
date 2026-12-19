@@ -1,0 +1,5 @@
+#+title: Scope
+
+In [[file:./map.org][the ownership map]].
+
+Owner: ~Scope~ (~notes/src/scope.rs~), from the configured roots and the note's path. The scope is a configured root, an unlisted git repository that holds the note and no configured root, or the loose note alone (~Scope::for_note~, which reads the disk for the repository). Its pure parts answer the UI thread: ~listed_root~, the configured root that holds a path, and ~Scope::holds~, a scope's extent. A path is compared only with roots of the same form, as written or resolved, and no root lies inside another. A loose scope records no folders or other files, and hidden and ignored apply to a folder scope only, so a loose ~.scratch.org~ still holds. Nothing takes a live notebook's scope as the answer for a path: a reader asks ~Scope::for_note~ or ~listed_root~. Derived: which notebook a note belongs to, what a notebook's index records, and the walk's ~Filter~.

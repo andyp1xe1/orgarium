@@ -1,0 +1,5 @@
+#+title: Held clip and drag
+
+In [[file:./map.org][the ownership map]].
+
+Owners: the ~paste::Held~ and ~notebook_moves::Dragging~ globals, each holding a ~Clip~. Trees observe ~Held~ to mark a cut row. The held clip is let go when ~ConfigChanged::root_removed~ names its notebook's root.

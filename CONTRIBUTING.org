@@ -2,7 +2,7 @@
 * Checks
 Run ~make check~ before opening a pull request. It runs ~rustfmt~, ~clippy~ (~-D warnings~), all workspace tests, the line-limit checks, and the check that no path is made from a relative literal holding ~/~.
 
-If your change affects Org parsing or writing, also run ~make test-org~, and ~make test-corpus~ against a folder of real notes if you have one. See [[file:./docs/development.org][Development setup]].
+If your change affects Org parsing or writing, also run ~make test-org~, and ~make test-corpus~ against a folder of real notes if you have one. See [[file:./docs/dev/development.org][Development setup]].
 * Code
 
 - Keep functions under 80 lines and source files under 500 lines.
@@ -14,13 +14,13 @@ If your change affects Org parsing or writing, also run ~make test-org~, and ~ma
 - Use plain crate/module names in code (~org-text~, ~note-page~); keep the product name to the binary and window title.
 * UI
 
-- Every control and icon lives in ~ui-kit~ (~crates/kit~). App code builds no clickable element of its own; ~crates/page/tests/controls.rs~ enforces it, and only ~crates/app/src/shell/chrome.rs~ may handle the mouse.
+- Every control and icon lives in ~ui-kit~ (~crates/kit~). App code builds no clickable element of its own; ~crates/page/tests/controls.rs~ enforces it, and only the text surface (~crates/page/src/element.rs~, ~crates/page/src/text/element.rs~) and the window frame (~crates/app/src/shell/chrome.rs~) may handle the mouse.
 - New features get only obvious keys (Escape, Enter, arrows, Ctrl+\), no F-keys. The key design is tracked in #101.
 - No progress sentences such as "Reading…" or "Loading…": while data is partial, show what is known (a list stays blank until it can draw in order, and cells fill in place) or wait quietly.
-- Tooltips only where a control has no words: an icon alone gets its name and its key (~docs/rendering.org~).
+- Tooltips only where a control has no words: an icon alone gets its name and its key (~docs/guide/rendering.org~).
 - Before reporting UI work, check zoomed screenshots of the real app, not only the tests.
 * Tests
-Cover every behavior you add or fix, preferably as a case in an existing table, property, or reference check rather than a new test (see [[file:./docs/testing.org][Testing]]). A new test belongs in ~make test~ only if it guards something nothing there catches: an invariant, data safety, or a bug that came back. Don't test pixel values, colours, or a library's own behavior; don't measure time outside ~make bench~.
+Cover every behavior you add or fix, preferably as a case in an existing table, property, or reference check rather than a new test (see [[file:./docs/dev/testing.org][Testing]]). A new test belongs in ~make test~ only if it guards something nothing there catches: an invariant, data safety, or a bug that came back. Don't test pixel values, colours, or a library's own behavior; don't measure time outside ~make bench~.
 * Commits and pull requests
 
 - One pull request per step, from a branch off ~main~. Merge only when the owner says so.
@@ -28,7 +28,7 @@ Cover every behavior you add or fix, preferably as a case in an existing table, 
 - Label a pull request ~skip-changelog~ if a user won't notice it; the release notes list the titles of all others. Every release is published as a draft first, so its notes are read before anyone sees them.
 - Link issues in the body, not the title: "Fixes #N" when the pull request resolves the issue, "Part of #N" when it does not.
 - Keep commits within a branch small, with one-line messages.
-- Commit a design note (~docs/design/~) in the branch you work on, from its first draft; it starts with "Draft" until the owner signs it off. A note with no branch yet goes wherever is convenient, such as an open pull request.
+- Commit a design note (~docs/notes/~) in the branch you work on, from its first draft; it starts with "Draft" until the owner signs it off. A note with no branch yet goes wherever is convenient, such as an open pull request.
 - A pull request that changes the UI includes screenshots of the real app, pushed to the orphan ~screenshots~ branch and linked by their raw.githubusercontent.com URLs.
 - Leave out co-author lines and notes about the tools that helped write the change.
 - Never commit private notes.

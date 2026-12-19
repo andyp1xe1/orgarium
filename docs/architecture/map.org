@@ -1,0 +1,44 @@
+#+title: The ownership map
+
+* Concept map
+
+| Concept | Crate | What it does |
+|---+---+---|
+| Parser | ~org-syntax~ (~crates/org~) | Reads Org into blocks and inline objects, each with its byte range. |
+| Model | ~org-model~ (~crates/doc~) | Holds what the parser returns: blocks, rich text, and dates. |
+| Note | ~org-text~ (~crates/text~) | Holds the text and its blocks, and parses again after each edit. |
+| Editor | ~org-text~ | Keeps the selection as byte offsets and turns every command into a text replacement. |
+| Decoration | ~org-text~ (~deco.rs~) | Says what the page shows over a range and how the caret treats it. |
+| Page | ~note-page~ (~crates/page~) | ~TextPage~ lays out and draws the decorations, and maps input back to offsets. |
+| Controls | ~ui-kit~ (~crates/kit~) | Provides every control, the calendar and the clock included. |
+| Notebook | ~notebook~ (~crates/notes~) | Indexes notes by title and ~:ID:~, and resolves links. |
+| Runtime | ~runtime~ (~crates/runtime~) | Saves and reloads notes off the UI thread, keeps the index live, and hands a second launch to the running app. |
+| App | ~app~ (~crates/app~) | Opens a note in a window, saves it, and follows links back and forward. |
+
+The parser feeds the note, the note feeds the decorations, and the page draws the decorations with kit controls.
+
+A decoration styles a range, hides it until the caret enters, hangs it left of the text, or draws it as a widget. A position is an offset and a side, because the offset at a soft wrap belongs to two rows.
+
+
+* Ownership map
+
+Each concept has one owner. Other parts derive from it or read it. A change reaches its readers from the owner, by an event or by a snapshot they read, never by a call someone placed by hand. A change to who owns or derives what starts here. The principles behind it are in [[file:./principles.org][the principles]], and how work runs in [[file:./runtime.org][the runtime]]. Each concept's doc holds what derives from it, who reads it, its rules, and, under "Today", where the code still differs, with the issue that tracks it.
+
+- [[file:./note-file.org][Note file]]: the disk; the app changes it only through ~runtime~ on the ~blocking~ pool.
+- [[file:./scope.org][Scope]]: ~Scope~ (~notes/src/scope.rs~), from the configured roots and the note's path.
+- [[file:./notebook.org][Notebook]]: ~Notebook~, one per scope, held in ~NotebookRegistry~.
+- [[file:./live-index.org][Live index]]: the notebook's ~LiveIndex~, the only writer of index entries.
+- [[file:./index-snapshot.org][Index snapshot]]: ~Notebook::snapshot~, an immutable ~Arc<Index>~, partial or ~Complete~.
+- [[file:./ignore-rules.org][Ignore rules]]: each ~Notebook~'s ~Filter~.
+- [[file:./live-list.org][Live list]]: ~LiveOrder<K>~ and anchored ~ListState~ in ~ui-kit~.
+- [[file:./open-note.org][Open note]]: its text, the page's ~Note~; its disk state and saves, ~NoteState~ run by the ~DocumentStore~.
+- [[file:./page-and-shell.org][Page and shell]]: ~Frame~, one per window, and ~Shell~, one per open note.
+- [[file:./path-change.org][Path change]]: no owner yet (item 6).
+- [[file:./tabs.org][Tabs]]: derived from the config by ~runtime::spine::spine~, not owned.
+- [[file:./drawer.org][Drawer]]: ~Frame~ (~Drawer~).
+- [[file:./ui-state.org][UI state]]: ~ui_state~ (the ~Kept~ global), the app's own persistence.
+- [[file:./home.org][Home]]: ~Dashboard~, from ~Recent~'s snapshot.
+- [[file:./recent-notes.org][Recent notes]]: the ~Recent~ entity.
+- [[file:./config.org][Config]]: ~Settings~.
+- [[file:./held-clip-and-drag.org][Held clip and drag]]: the ~paste::Held~ and ~notebook_moves::Dragging~ globals.
+- [[file:./watcher.org][Watcher]]: each ~Notebook~; later item 8's tree service.

@@ -1,0 +1,9 @@
+#+title: Config
+
+In [[file:./map.org][the ownership map]].
+
+Owner: ~Settings~ (~shell/settings.rs~), made at launch with the config read then, set by ~Settings::set~ after ~list_folder~ or ~unlist~ write ~config.toml~ on ~blocking~, and updated live when ~config.toml~ changes on disk (a file that does not parse keeps the last good config, and the window says so until it parses). It emits ~ConfigChanged~ with the config before and after, a typed event from the entity, not ~observe_global~; the questions readers ask of a change (~roots_changed~, ~root_removed~, ~left~, ~changed~) are methods on it, so no reader works out a diff on its own. Derived: tabs, roots, names, scopes, which ~ui_state~ entries are kept. Readers: each ~Frame~ (and its ~Trail~ and kept pages), each ~Shell~, ~Recent~, ~ui_state~, the held clip.
+
+* Today
+
+Today ~config.toml~ is not watched ([[https://github.com/andyp1xe1/orgarium/issues/245][#245]]), ~Dashboard~ still subscribes instead of ~Recent~ ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]), and two edits in flight can lose one ([[https://github.com/andyp1xe1/orgarium/issues/220][#220]]).

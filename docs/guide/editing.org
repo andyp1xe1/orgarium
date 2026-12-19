@@ -1,0 +1,67 @@
+#+title: Editing behavior
+
+These rules define what the caret, keys, and commands do.
+
+* Reveal
+
+- Syntax opens as Org text while the caret is in it or beside it. This covers emphasis marks, links, date pills, a heading's stars, state, priority, and tags, a list marker, a property drawer, and the whole settings block.
+- The arrow keys move through open syntax like text. They stop on every setting and on a quote's fences.
+- A widget that does not open, such as a checkbox in the margin, takes one arrow key and one Backspace.
+- A keyboard selection opens only the element its head is in. A mouse selection opens everything in its range.
+- A layout change never moves the end of a selection that is under a pointer that has not moved, also through a resize.
+
+* Deleting at edges
+
+- At a link's edge, Backspace and Delete take one character of the label. The key that takes the last character takes the whole link. They never cut into a bracket.
+- Backspace and Delete never change where a link starts or ends. A key whose cut would break a link takes the nearest cut that keeps every link, and deletes nothing only when there is none.
+- At a date's edge, Backspace and Delete take the whole date.
+- At the start of a list item's text, Backspace deletes the marker.
+- At the start of a heading's title, Backspace deletes one star. The last star goes with its space.
+- At the start of the first line in a quote, center, or special block, Backspace removes the block's fences.
+
+* Mouse
+
+- One click places the caret, two select a word, three select the paragraph, and four select the block. In code and tables, three clicks select a line.
+- A click on a date pill opens the date picker and does nothing else.
+- A click outside the text lands on the nearest row.
+
+* Keys
+
+- Home and End go to the ends of the row as drawn.
+- Enter continues the line's kind. It adds a list marker, an unticked box in a checklist, or the indentation in code.
+- Undo takes back one word of typing at a time. A run of typing, Backspace, or Delete is one step until the caret moves, a space starts a new word, or you pause for a second. Every other command is one step.
+- Ctrl+B, Ctrl+I, Ctrl+U and Ctrl+E mark text bold, italic, underlined or as code, and Ctrl+Shift+X strikes it through.
+- While a menu or the date picker is open, keys that would edit the text do nothing.
+
+* Org commands
+
+Each command is one undo step. On macOS, Ctrl replaces Alt.
+
+- ~Alt+T~ sets the next state and ~Alt+P~ the next priority. Shift goes the other way. Both pass through none.
+- ~Alt+Q~ opens the heading's tags as text.
+- ~Alt+S~ and ~Alt+D~ open the scheduled date and the deadline. ~Alt+.~ opens the date at the caret, or between two dates the one that starts there. Where there is no such date, each key inserts one.
+- ~Alt+X~ ticks or unticks the item's box.
+- ~Tab~ and ~Shift+Tab~ demote and promote a heading. ~Alt+Shift+Right~ and ~Alt+Shift+Left~ do the same to its subtree.
+
+[[file:./org-rules.org][Org rules]] gives the text each command writes.
+
+* Links
+
+- Typing ~[[~ or editing a bracket link's target offers the notes whose titles match. Escape dismisses the list and keeps the text as typed.
+- Ctrl+K edits a link's target in place by selecting it, wraps a selection in ~[[][label]]~ with the caret in the target, or inserts ~[[]]~ with the caret inside.
+- Ctrl+Enter opens the link at the caret. Ctrl+Shift+C copies a link. Ctrl+Shift+K removes a link and keeps its label.
+- With the caret in a link, or after resting the pointer on a closed link, a bar names where the link leads and offers Open, Copy, Change target, and Remove. Moving onto the bar keeps it open, and it never takes the focus unless you choose Change target.
+
+* Back and forward
+
+Alt+Left and Alt+Right go back and forward, or Cmd+[ and Cmd+] on macOS. The app never leaves a note while a menu or the date picker is open.
+
+* Date picker
+
+- The picker writes only on Done or Enter. It writes a new date even when you keep the suggestion.
+- You pick a range the way you do on a booking site.
+- A click moves the nearer end. A drag sets both ends, or moves only the end it started on. A press becomes a drag after the pointer moves 4 px.
+- An end dragged past the other end swaps with it, and each end keeps its time. A drop on a day the end cannot take changes nothing.
+- The picker disables exactly the days that the next pick cannot take.
+- Shift with an arrow moves the end, and Enter moves the chosen end. The keys never swap the ends.
+- The picker warns about an end before its start, or a deadline at 00:00, and keeps the text as written.
