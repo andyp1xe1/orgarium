@@ -204,8 +204,8 @@ fn the_dial_reads_hours_on_two_rings_and_minutes_round_it() {
 }
 
 #[test]
-fn turned_text_runs_down_as_long_as_its_letters_and_is_cut_short_to_its_room() {
-    use ui_kit::sideways::{Reading, turn};
+fn turned_text_runs_down_as_long_as_its_letters_and_is_cut_in_the_middle_to_its_room() {
+    use ui_kit::sideways::{Reading, cut, turn};
     let font: &[u8] = include_bytes!("../../page/fonts/NotoSans-Medium.ttf");
     let turn = |text: &str, room: f32| turn(font, text, 11., room, Reading::Down);
     let work = turn("work", 200.).unwrap();
@@ -223,9 +223,17 @@ fn turned_text_runs_down_as_long_as_its_letters_and_is_cut_short_to_its_room() {
         "one line wide, whatever its length"
     );
     assert!(workbook.height > work.height * 1.5);
-    let cut = turn("a very long notebook name", 60.).unwrap();
-    assert!(cut.height <= 60., "{}", cut.height);
-    assert!(std::str::from_utf8(&cut.svg).unwrap().starts_with("<svg"));
+    let short = turn("a very long notebook name", 60.).unwrap();
+    assert!(short.height <= 60., "{}", short.height);
+    assert!(std::str::from_utf8(&short.svg).unwrap().starts_with("<svg"));
+    let name: Vec<_> = "Meeting notes 2026-12".chars().map(|c| (c, 1.)).collect();
+    let kept: String = cut(name, ('…', 1.), 11.).iter().map(|g| g.0).collect();
+    assert_eq!(
+        kept, "Meetin…-12",
+        "both ends kept, two thirds before the cut"
+    );
+    assert_eq!(cut(vec![('a', 1.)], ('…', 1.), 10.), vec![('a', 1.)]);
+    assert_eq!(cut(vec![('a', 5.)], ('…', 5.), 4.), vec![('…', 5.)]);
     assert_eq!(turn("", 60.), None);
     let bad = ui_kit::sideways::turn(b"not a font", "work", 11., 60., Reading::Down);
     assert_eq!(bad, None);
