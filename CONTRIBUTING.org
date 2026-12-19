@@ -1,12 +1,13 @@
 #+title: Contributing
 * Checks
-Run ~make check~ before opening a pull request. It runs ~rustfmt~, ~clippy~ (~-D warnings~), all workspace tests, and the line-limit checks.
+Run ~make check~ before opening a pull request. It runs ~rustfmt~, ~clippy~ (~-D warnings~), all workspace tests, the line-limit checks, and the check that no path is made from a relative literal holding ~/~.
 
 If your change affects Org parsing or writing, also run ~make test-org~, and ~make test-corpus~ against a folder of real notes if you have one. See [[file:./docs/development.org][Development setup]].
 * Code
 
 - Keep functions under 80 lines and source files under 500 lines.
 - Fix bugs at the root cause rather than adding parallel code paths.
+- Build a path by joining each part (in tests, ~testkit::under(root, "a/b")~), never from a relative literal holding ~/~: on Windows the ~/~ stays, and the path no longer compares equal to one the app built.
 - Write no comments that explain or justify behavior; the why goes in the pull request or the docs.
 - New block visuals belong in ~crates/text/src/deco.rs~, not in caret/input handling.
 - Build interactive controls from ~ui-kit~ (~crates/kit~) rather than ad-hoc clickable elements in ~note-page~ or ~app~.
