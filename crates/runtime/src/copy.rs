@@ -1,5 +1,4 @@
 use crate::files::first_free;
-use org_model::{BlockKind, DrawerBody, Property};
 use std::fs::{self, FileType, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -197,30 +196,11 @@ fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 pub fn new_ids(text: &str) -> String {
     let doc = org_syntax::parse(text);
-    let mut edits = Vec::new();
-    let mut pos = doc.leading.len();
-    for block in &doc.blocks {
-        let mut lines = block.source.split_inclusive('\n');
-        let mut at = pos + lines.next().map_or(0, str::len);
-        for (line, prop) in lines.zip(properties(&block.kind)) {
-            if prop.key.eq_ignore_ascii_case("id") {
-                edits.push((at..at + line.len(), with_new_id(line, &prop.key)));
-            }
-            at += line.len();
-        }
-        pos += block.source.len() + block.trailing.len();
-    }
+    let edits: Vec<_> = notebook::id_lines(&doc)
+        .into_iter()
+        .map(|(at, prop)| (at.clone(), with_new_id(&text[at], &prop.key)))
+        .collect();
     notebook::apply_edits(text, &edits)
-}
-
-fn properties(kind: &BlockKind) -> &[Property] {
-    let BlockKind::Drawer(d) = kind else {
-        return &[];
-    };
-    match &d.body {
-        DrawerBody::Properties(props) => props,
-        DrawerBody::Lines(_) => &[],
-    }
 }
 
 fn with_new_id(line: &str, name: &str) -> String {

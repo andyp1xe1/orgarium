@@ -1,6 +1,6 @@
 use notebook::{
-    Complete, Index, Link, LinkTarget, Listed, Place, Progress, Scope, file_tags, locate, notes_in,
-    parse_link,
+    Complete, Index, Link, LinkTarget, Listed, Place, Progress, Scope, file_tags, id_lines, locate,
+    notes_in, parse_link,
 };
 use std::path::{Path, PathBuf};
 use testkit::under;
@@ -14,6 +14,22 @@ fn a_note_has_the_tags_of_all_its_filetags_lines_once_each_and_a_heading_none() 
     assert_eq!(notes[0].tags, ["work", "plans", "q1"]);
     assert!(notes[1].heading && notes[1].tags.is_empty());
     assert!(file_tags(&org_syntax::parse("#+title: T\n* H :tag:\n")).is_empty());
+}
+
+#[test]
+fn the_id_lines_are_the_ids_the_index_reads_and_no_other_line() {
+    let text = concat!(
+        ":PROPERTIES:\n:ID: a\n:END:\n#+title: T\nThe :ID: here is text.\n",
+        "* H\n  :properties:\n  :CUSTOM_ID: k\n\t:id:   b\r\n  :END:\n",
+        ":LOGBOOK:\n:ID: f\n:END:\n#+begin_src org\n:PROPERTIES:\n:ID: d\n:END:\n#+end_src\n",
+    );
+    let doc = org_syntax::parse(text);
+    let lines: Vec<_> = (id_lines(&doc).into_iter())
+        .map(|(at, p)| (&text[at], p.value.as_str()))
+        .collect();
+    assert_eq!(lines, [(":ID: a\n", "a"), ("\t:id:   b\r\n", "b")]);
+    let ids: Vec<_> = notes_in(&doc, Path::new("n.org")).into_iter().map(|n| n.id).collect();
+    assert_eq!(ids, [Some("a".to_owned()), Some("b".to_owned())]);
 }
 
 #[test]

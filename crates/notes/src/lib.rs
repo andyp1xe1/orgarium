@@ -4,11 +4,12 @@ mod rewrite;
 mod scope;
 mod title;
 pub use index::{Complete, Entry, Index, Progress};
-use org_model::{BlockKind, Document, DrawerBody};
+use org_model::{BlockKind, Document, DrawerBody, Property};
 use paths::{Style, file_link, relative, resolve_file};
 pub use paths::{expand_home, home_dir, normalize, tilde, under_home};
 pub use rewrite::{PathChange, file_target, remap_path, rewrite_links_edits};
 pub use scope::{Filter, Listed, Scan, Scope, listed_root};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 pub use title::{
@@ -93,17 +94,39 @@ pub fn parse_link(target: &str, from: &Path) -> Option<LinkTarget> {
 }
 
 fn id_of(drawer: &BlockKind) -> Option<String> {
-    let BlockKind::Drawer(d) = drawer else {
-        return None;
-    };
-    let DrawerBody::Properties(props) = &d.body else {
-        return None;
-    };
-    props
-        .iter()
-        .find(|p| p.key.eq_ignore_ascii_case("id"))
-        .map(|p| p.value.trim().to_owned())
+    id_properties(drawer)
+        .next()
+        .map(|(_, p)| p.value.trim().to_owned())
         .filter(|v| !v.is_empty())
+}
+
+/// Each `ID` property of a property drawer, with its line in the block's source.
+fn id_properties(kind: &BlockKind) -> impl Iterator<Item = (usize, &Property)> {
+    let props = match kind {
+        BlockKind::Drawer(d) => match &d.body {
+            DrawerBody::Properties(props) => props.as_slice(),
+            DrawerBody::Lines(_) => &[],
+        },
+        _ => &[],
+    };
+    (1..)
+        .zip(props)
+        .filter(|(_, p)| p.key.eq_ignore_ascii_case("id"))
+}
+
+/// Where each `ID` property the index reads sits in the text `doc` was parsed from.
+pub fn id_lines(doc: &Document) -> Vec<(Range<usize>, &Property)> {
+    let mut out = Vec::new();
+    let mut pos = doc.leading.len();
+    for block in &doc.blocks {
+        let lines: Vec<&str> = block.source.split_inclusive('\n').collect();
+        for (i, prop) in id_properties(&block.kind) {
+            let at = pos + lines[..i].iter().map(|l| l.len()).sum::<usize>();
+            out.push((at..at + lines[i].len(), prop));
+        }
+        pos += block.source.len() + block.trailing.len();
+    }
+    out
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
