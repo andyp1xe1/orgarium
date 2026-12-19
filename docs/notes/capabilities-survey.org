@@ -77,7 +77,7 @@ Only `notify::recommended_watcher` (watch.rs:52). PollWatcher and the notify deb
 
 | Seam | What it abstracts | What it doesn't |
 |---+---+---|
-| ~spawn_io~/~unblock~ (io.rs:14-33) | Where the work runs. In tests (test_support ~run_io~) it runs on GPUI's deterministic background executor, so the order is fixed. | What runs: the closure still hits the real disk. Callers can reach ~std::fs~ with no handle. |
+| ~spawn_io~/~unblock~ (io.rs:14-33) | Where the work runs. In tests (test_support ~run_io~) it runs on GPUI's deterministic background executor, so the order is fixed. | What runs. The closure still uses the real disk. Callers can reach ~std::fs~ with no handle. |
 | ~IoPause~ (tests/support/mod.rs) | Pauses every I/O before or after it commits, via a thread-local hook. | Which path, or fault injection (ENOSPC, EACCES, a sharing violation). |
 | ~WatchSource::Channel~ | Delivery of notify events. | ~Watches~ (a Mutex around the real watcher), the stats inside ~collect~, the event vocabulary (it is notify's). |
 | ~CanonicalPath~ | A type that says "resolved". | Resolution itself (dunce on the real FS). ~from_resolved~ takes the caller's word. |
@@ -97,7 +97,7 @@ I'd use 4, not 6.
 - *Instance, signals and the launcher stay outside.* They run before GPUI or on their own thread and are already parameterised by folder.
 - *Reveal, URLs and the clipboard stay with GPUI's Platform*, which already has a fake.
 
-The minimal ~Fs~, covering what the app actually does:
+The minimal ~Fs~ covers what the app does:
 #+begin_src rust
 pub trait Fs: Send + Sync + 'static {
     fn read(&self, p: &Path) -> io::Result<(Vec<u8>, Stat)>;      // read_text, read_note, summary
@@ -132,25 +132,25 @@ pub struct Stat { pub kind: Kind, pub len: u64, pub modified: Option<SystemTime>
 ** 3.2 Shape, without a framework
 - *A new leaf crate ~disk~* holds the trait, ~Stat~, ~RealFs~ (a zero-size struct; io.rs's staging and commit move there) and ~FakeFs~ behind a ~fake~ feature. It has to sit below ~notes~, because ~Scope::walk~, ~for_note~, ~read_summary~ and ~read_text~ take ~&dyn Fs~. This settles item 7's "where Io lives".
 - *~Io~ follows item 7:* ~pub struct Io(Arc<dyn Fs>)~, not ~Clone~. ~spawn_io(cx, |io: &Io| ...)~ and ~unblock(bg, |io| ...)~ take ~for<'a> FnOnce(&'a Io) -> T~ with ~T: 'static~, so the reference cannot leave the closure. ~spawn_io~ takes the ~Arc~ from a GPUI global ~Disk~ that UI code cannot name, because it is private to runtime.
-- *The constructor stays out of reach:* ~Io::new~ is ~#[doc(hidden)] pub~ and banned in ~clippy.toml~, except under an ~expect~ in runtime/io.rs. That matches how the repo already polices ~std::fs~.
+- *The constructor stays out of reach.* ~Io::new~ is ~#[doc(hidden)] pub~ and banned in ~clippy.toml~, except under an ~expect~ in runtime/io.rs. That matches how the repo already polices ~std::fs~.
 - *Trait objects, not generics.* Disk calls cost a syscall, so dynamic dispatch is free. Generics would put a type parameter on ~Notebook~, ~DocumentStore~ and every entity.
-- *~Clock~ is a GPUI global*: ~now() -> SystemTime~ and ~local(t) -> NaiveDateTime~, read on the UI thread at the 5 sites. ~Clock~ is UI-side; the background never needs the wall time except as ~Fs~ mtimes.
+- *~Clock~ is a GPUI global* with ~now() -> SystemTime~ and ~local(t) -> NaiveDateTime~, read on the UI thread at the 5 sites. ~Clock~ is UI-side; the background never needs the wall time except as ~Fs~ mtimes.
 - *~Env~* is a struct ~{ home, config_file, state_dir, runtime_dir, cwd, git_excludes }~ built in ~main~ and set as a global. It replaces the test setters and ~ConfigFile::user~. A name other than ~Places~ is needed, because ~Places~ exists already.
 - *Swapping fakes in a test:* ~init_runtime(cx, Caps { fs: FakeFs::new(..), clock: TestClock::new(cx), env })~ replaces ~use_os_watcher~.
 
 ** 3.3 Determinism
 - *~TestClock~ follows GPUI's clock:* ~base_wall + (bg.now() - base_instant)~, so ~advance_clock~ moves wall time too. It sets a fixed timezone.
 - *~FakeFs~* is an in-memory tree with inode ids, and stamps mtimes from the same ~TestClock~. It has switches for case-insensitivity, mtime step, symlinks, hard links and injected errors per path, which goes beyond IoPause.
-- *Its events are sent synchronously during the change that causes them.* The change runs inside ~run_io~ on the test scheduler, so there are no wakeups from a foreign thread, which GPUI's test scheduler rejects. App tests would see changes made outside the app for the first time.
-- *~FakeFs~ may hold a Mutex.* It is test-support code, as ~test_support~ already does with ~#[allow]~.
-- *The walk and the ignore rules go through ~Fs~.* Use the ~ignore~ crate's ~GitignoreBuilder::add_line~ with text read through ~Fs~, instead of ~add(file)~. Drop ~build_global()~: ~Env.git_excludes~ is resolved once in ~main~ (~gitconfig_excludes_path~) and read through ~Fs~. The walker is already our own, not the ~ignore~ crate's.
+- *~FakeFs~ sends its events synchronously during the change that causes them.* The change runs inside ~run_io~ on the test scheduler, so there are no wakeups from a foreign thread, which GPUI's test scheduler rejects. App tests would see changes made outside the app for the first time.
+- *~FakeFs~ may hold a Mutex.* It is test-support code, and ~test_support~ already does the same under ~#[allow]~.
+- *The walk and the ignore rules go through ~Fs~.* Use the ~ignore~ crate's ~GitignoreBuilder::add_line~ with text read through ~Fs~, instead of ~add(file)~. Drop ~build_global()~. Instead, ~main~ resolves ~Env.git_excludes~ once (~gitconfig_excludes_path~), and the file is read through ~Fs~. The walker is already our own, not the ~ignore~ crate's.
 - *Copied ~:ID:~s:* ~new_ids~ takes an id source, so copies are reproducible in tests.
-- *One table run against three file systems:* a conformance table runs against ~RealFs~ on a tempdir (Linux and Windows CI) and against ~FakeFs~ configured both case-sensitive and case-insensitive. Aim (b) is tested there and nowhere else.
+- *One conformance table runs against three file systems:* ~RealFs~ on a tempdir (Linux and Windows CI), and ~FakeFs~ configured both case-sensitive and case-insensitive. Aim (b) is tested there and nowhere else.
 
 ** 3.4 Portability
 - GPUI 0.3.6 does not target the web (unsure about upstream plans). The web case is hypothetical for now.
 - *What breaks on wasm:* the ~blocking~ pool (threads), sync ~std::fs~, notify, the socket and lock, signals, trash, process spawning, and ~SystemTime::now~, which panics on wasm32-unknown-unknown.
-- *What the seam needs:* after item 7, ~spawn_io~/~unblock~ is the only async boundary. A web backend can then either run ~Io~ closures in a worker with OPFS sync access handles, or later make ~Fs~ async. Making it async would touch the bodies of about 29 closures plus runtime's internals, not the UI.
+- *What the seam needs.* After item 7, ~spawn_io~/~unblock~ is the only async boundary. A web backend can then either run ~Io~ closures in a worker with OPFS sync access handles, or later make ~Fs~ async. Making it async would touch the bodies of about 29 closures plus runtime's internals, not the UI.
 - *SQLite or a network FS fit the sync trait on ~blocking~ as they are.* Their watcher is their own ~Watch~ (polling or server push), and their ~Props~ say case-insensitive, no symlinks, coarse mtime.
 - *Mixed backends* (one notebook remote, the rest local) need ~Io~ to pick a backend by root. Design for it, build it later.
 
@@ -168,7 +168,7 @@ pub struct Stat { pub kind: Kind, pub len: u64, pub modified: Option<SystemTime>
 | 8+ | Behaviour fixes, one PR each with a table case: atomic ~rename_new~, case-only rename by file id, coarse-mtime stamp. | S each |
 
 - *Before item 8:* PRs 0-5. Otherwise the tree service and the indexer get written against ~std::fs~ and moved again.
-- *Part of item 8:* ~Watch~/~RawEvent~ are defined in the tree service's design note; its "pure state machine plus ~WatchSource::Channel~" fits ~FakeFs~ events directly.
+- *Part of item 8:* the tree service's design note defines ~Watch~/~RawEvent~; its "pure state machine plus ~WatchSource::Channel~" fits ~FakeFs~ events directly.
 - *Item 7 cannot fix all 5 UI-thread disk calls on its own.* It can fix doc.rs:223 (wrap it in ~spawn_io~, as rescope.rs does) and ui_state.rs:172 (read it before GPUI starts, as recent and config are). watch.rs:126 and notebook.rs:274/278 wait for item 8.
 
 *Crates that change:* a new ~disk~, plus notes, runtime and app. page gets ~Clock~ only. kit, text, org and doc are untouched.
@@ -176,10 +176,10 @@ pub struct Stat { pub kind: Kind, pub len: u64, pub modified: Option<SystemTime>
 *Rough total:* 8-10 PRs, about 1.5-2k lines changed, mostly mechanical.
 
 *Risks*
-- Conflicts with items 3-6, which are in flight in files.rs, notebook.rs and doc.rs. Land PR 2 between items.
-- The fake can drift from real systems; the shared conformance table is the guard, and the real-watcher ~#[test]~s stay.
+- Conflicts with items 3-6, which are in progress in files.rs, notebook.rs and doc.rs. Land PR 2 between items.
+- The fake can drift from real systems. The shared conformance table guards against that, and the real-watcher ~#[test]~s stay.
 - Losing coverage of real disks; keep a subset of tests parameterised over ~RealFs~.
-- The ~ignore~ crate's global rules silently reading env and disk; this has to be caught in PR 3.
+- The ~ignore~ crate's global rules read env and disk on their own; PR 3 has to catch this.
 
 * 5. Open questions
 1. Should ~FakeFs~ replace the tempdirs in all 47 test files, or only in new and app-level tests?
@@ -188,7 +188,7 @@ pub struct Stat { pub kind: Kind, pub len: u64, pub modified: Option<SystemTime>
 4. Should ~Watch~ emit our own ~RawEvent~ or keep ~notify::Event~ as the vocabulary? Our own is needed for (c).
 5. Is the case-only rename overwrite in ~check_free~ real? It needs a test on Linux before any fix; I haven't verified it.
 6. Should ~InstanceGuard::drop~ (socket connect, join, unlink on the UI thread at exit) be counted as a UI-thread disk call?
-7. Paths for virtual backends: do ~CanonicalPath::resolve~ and ~path::absolute~, which use the current dir, move into ~Fs::canonicalize~ and ~Env.cwd~ completely?
+7. For virtual backends, do ~CanonicalPath::resolve~ and ~path::absolute~, which use the current dir, move completely into ~Fs::canonicalize~ and ~Env.cwd~?
 
 ** Critical files
 - ~crates/runtime/src/io.rs~

@@ -8,7 +8,7 @@ These rules define what the caret, keys, and commands do.
 - The arrow keys move through open syntax like text. They stop on every setting and on a quote's fences.
 - A widget that does not open, such as a checkbox in the margin, takes one arrow key and one Backspace.
 - A keyboard selection opens only the element its head is in. A mouse selection opens everything in its range.
-- A layout change never moves the end of a selection that is under a pointer that has not moved, also through a resize.
+- A layout change, a resize included, never moves the end of a selection under a pointer that has not moved.
 
 * Deleting at edges
 

@@ -23,7 +23,7 @@ To pick a reading for odd input, take the first of these that decides:
 
 1. The reading the general rules give. Odd input gets no code path of its own.
 2. Plain text. A wrong state, date, or tag is worse, because commands act on it.
-3. Org's reading, when it is just as simple.
+3. Org's reading, when it is as simple.
 
 Every reading loses nothing and is the same on the page and in commands. No command writes odd input.
 

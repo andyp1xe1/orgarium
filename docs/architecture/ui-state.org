@@ -2,7 +2,7 @@
 
 In [[file:./map.org][the ownership map]].
 
-Owner: ~ui_state~ (the ~Kept~ global): app-owned persistence (never edited by hand, never synced between instances or windows) holding default preferences for the drawer's pinning and widths and each tab's page and drawer sort and tree-or-list. Read when a new window, drawer, or tab view is built; written one field at a time by ~ui_state::update~ and ~keep~ on ~blocking~.
+Owner: ~ui_state~ (the ~Kept~ global). It is app-owned persistence, never edited by hand and never synced between instances or windows. It holds default preferences for the drawer's pinning and widths, and for each tab's page and drawer sort and tree-or-list. It is read when a new window, drawer, or tab view is built. ~ui_state::update~ and ~keep~ write it one field at a time on ~blocking~.
 
 * Today
 

@@ -2,8 +2,8 @@
 
 In [[file:./map.org][the ownership map]].
 
-Owner: each ~Notebook~'s ~Filter~, from ~Scope::filter~ and the rules its walk reads (~Scope::walk~: each kept folder's ~.gitignore~, ~.git/info/exclude~, the global ignore file), replaced when a walk ends. Derived: what the walk lists and watches, which arrivals a notebook takes, and ~Notebook::covers~. It has lost track until the first walk has read the rules (~covers~ answers ~None~ for a path only a rule could exclude). A changed rule file starts a rescan.
+Owner: each ~Notebook~'s ~Filter~. It comes from ~Scope::filter~ and the rules its walk reads. The walk (~Scope::walk~) reads each kept folder's ~.gitignore~, ~.git/info/exclude~, and the global ignore file. The ~Filter~ is replaced when a walk ends. Derived: what the walk lists and watches, which arrivals a notebook takes, and ~Notebook::covers~. It has lost track until the first walk has read the rules. Until then ~covers~ answers ~None~ for a path only a rule could exclude. A changed rule file starts a rescan.
 
 * Today
 
-Today the new rules take effect only when that walk ends, and with no event of their own, so in between ~covers~ and the index snapshot can disagree ([[https://github.com/andyp1xe1/orgarium/issues/254][#254]]; 4a's last PR makes the rules travel with the snapshot), and the walk and ~covers~ disagree on what a note is ([[https://github.com/andyp1xe1/orgarium/issues/253][#253]]).
+Today the new rules take effect only when that walk ends, and with no event of their own, so in between ~covers~ and the index snapshot can disagree ([[https://github.com/andyp1xe1/orgarium/issues/254][#254]]). 4a's last PR makes the rules travel with the snapshot. The walk and ~covers~ also disagree on what a note is ([[https://github.com/andyp1xe1/orgarium/issues/253][#253]]).

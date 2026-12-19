@@ -2,7 +2,7 @@
 
 In [[file:./map.org][the ownership map]].
 
-Owner: keys-only ~LiveOrder<K>~ and anchored ~ListState~ in ~ui-kit~ (~crates/kit/src/list/~), UI thread. Held beside the owner's ~Arc~ snapshot by each ~NotebookTree~, each ~Dashboard~, and (item 5) views.
+Owner: keys-only ~LiveOrder<K>~ and anchored ~ListState~ in ~ui-kit~ (~crates/kit/src/list/~). It lives on the UI thread. Each ~NotebookTree~, each ~Dashboard~, and views (item 5) hold it beside the owner's ~Arc~ snapshot.
 
 * Today
 

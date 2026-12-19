@@ -4,18 +4,18 @@ Draft, not reviewed. Opened 2026-12-17; placed in item 7 and item 8. Item 7 has 
 
 * Problem
 
-The app keeps some rules about a notebook: names in a folder are unique ignoring case, and so on. These are written in several places that drift apart:
+The app keeps rules about a notebook, such as that names in a folder are unique ignoring case. The code states each rule in several places that drift apart:
 
 - The name prompt asks ~Index::taken~, the move check asks ~Complete::clash~, and the disk guard in ~runtime~ (~require_free~) encodes the case rule a third time.
-- Nothing checks ~:ID:~s. ~lookup_id~ silently picks one of two notes that share an id.
-- Breaks that come from outside (git, a sync tool, another editor) are listed and never merged, but nothing finds or names them. A pair of names differing only in case, or a duplicate id, sits unseen until something behaves oddly: a Replace offers the wrong twin, or an ~id:~ link opens the wrong note.
+- Nothing checks ~:ID:~s. ~lookup_id~ picks one of two notes that share an id, with no warning.
+- The app lists breaks that come from outside (git, a sync tool, another editor) and never merges them, but nothing finds or names them. A pair of names differing only in case, or a duplicate id, sits unseen until something behaves oddly: a Replace offers the wrong twin, or an ~id:~ link opens the wrong note.
 
 * Idea
 
 One set of rules defines "consistent". The app asks it two ways:
 
-1. *What breaks the rules here?* Asked when a notebook is indexed and reindexed, and when a note arrives (a new file, a copy, or a change from outside).
-2. *Would this add a break?* Asked before every operation acts (create, rename, retitle, move, copy, trash) and live while a name is typed in a prompt.
+1. *What breaks the rules here?* The app asks this when it indexes or reindexes a notebook, and when a note arrives (a new file, a copy, or a change from outside).
+2. *Would this add a break?* The app asks this before every operation acts (create, rename, retitle, move, copy, trash), and live while the user types a name in a prompt.
 
 The same rules answer both questions, so a check made before acting and a check made on reading can't disagree.
 
@@ -30,14 +30,14 @@ The same rules answer both questions, so a check made before acting and a check 
 
 Two options; this draft leans to the first.
 
-- *Pure functions over the index, in ~notes~:* ~breaks(&Complete) -> Vec<Break>~, computed lazily like the id and link maps, and ~breaks_added(&Complete, &Change) -> Vec<Break>~, which applies the change to the snapshot in memory and compares. Name rules for one folder need only that folder's entries, so they can answer from ~Listed~ on (~Index::taken~ becomes a caller). Rules that span the notebook (ids) need ~Complete~. The disk guard stays as the last net for what the index has not seen yet, asking the same name rule.
-- *A layer over the ~Fs~ capability (item 7):* name-level rules (case, reserved names, file identity) would sit where the disk is normalised, and every listing would report collisions. But content rules (ids, links) need the parsed notes, which ~Fs~ never sees, so this would split the rules in two again.
+- *Pure functions over the index, in ~notes~:* ~breaks(&Complete) -> Vec<Break>~, computed lazily like the id and link maps, and ~breaks_added(&Complete, &Change) -> Vec<Break>~, which applies the change to the snapshot in memory and compares. Name rules for one folder need only that folder's entries, so they can answer from ~Listed~ on (~Index::taken~ becomes a caller). Rules that span the notebook (ids) need ~Complete~. The disk guard stays as the last check for what the index has not seen yet, and it asks the same name rule.
+- *A layer over the ~Fs~ capability (item 7):* name-level rules (case, reserved names, file identity) would sit where ~Fs~ normalises the disk, and every listing would report collisions. But content rules (ids, links) need the parsed notes, which ~Fs~ never sees, so this would split the rules in two again.
 
 Either way, ~Index::taken~, ~Complete::clash~ and the case logic in ~require_free~ become callers of the one rule set, so this replaces code rather than adding a mechanism beside them.
 
 * When something breaks the rules
 
-An operation that would *add* a break is refused, and the prompt or message names the rule. An operation that keeps or removes existing breaks is allowed, so the user can always fix things, and existing breaks never block unrelated work.
+The app refuses an operation that would *add* a break, and the prompt or message names the rule. An operation that keeps or removes existing breaks is allowed, so the user can always fix things, and existing breaks never block unrelated work.
 
 For breaks found on reading, either:
 
@@ -49,6 +49,6 @@ For breaks found on reading, either:
 - Repair, warn, or both, per rule; what each repair looks like.
 - When the warning shows: once per notebook per launch, on each new break, or only when an operation would touch the broken notes.
 - Whether existing breaks change how operations behave meanwhile (for example, ~id:~ links to a duplicated id ask which note).
-- How ~breaks_added~ stays cheap: checking only the folders and ids a change touches.
+- How ~breaks_added~ stays cheap. It would check only the folders and ids a change touches.
 - Placement: probably with item 7 (the ~Fs~ name rules) and item 6 (the job runner asking ~breaks_added~ at the head of the queue); the plan's order is not decided.
 - Property tests: a named rule in testkit, "no operation the app makes adds a break", run over random steps.

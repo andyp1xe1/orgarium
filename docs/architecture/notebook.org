@@ -2,8 +2,8 @@
 
 In [[file:./map.org][the ownership map]].
 
-Owner: ~Notebook~ (~runtime/src/notebook.rs~), one per scope, made by ~acquire_notebook~ and held in ~NotebookRegistry~ (~shell/registry.rs~), which observes notebook release and emits ~NotebooksChanged~ (~Changed<Scope, Arc<BTreeSet<Scope>>>~) over public ~Scope~s. UI thread.
+Owner: ~Notebook~ (~runtime/src/notebook.rs~), one per scope. ~acquire_notebook~ makes it, and ~NotebookRegistry~ (~shell/registry.rs~) holds it. The registry observes notebook release and emits ~NotebooksChanged~ (~Changed<Scope, Arc<BTreeSet<Scope>>>~) over public ~Scope~s. Both live on the UI thread.
 
 * Today
 
-Today ~by_scope~ still lives on ~Notebooks~ with no change event ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]), and the registry holds notebooks weakly, so one lives only while a shell, a tree, a name check (~name_check~'s ~Check~ holds the tree's ~Entity<Notebook>~ while a prompt is open), a held clip, a put, a drag, or ~files::move_path_async~ (from its wait on ~complete()~ until it has read the snapshot after the disk rename) holds it ([[https://github.com/andyp1xe1/orgarium/issues/225][#225]]).
+Today ~by_scope~ still lives on ~Notebooks~ with no change event ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]). The registry holds notebooks weakly, so a notebook lives only while one of these holds it: a shell, a tree, a name check, a held clip, a put, a drag, or ~files::move_path_async~. A name check holds it through ~name_check~'s ~Check~, which holds the tree's ~Entity<Notebook>~ while a prompt is open. ~files::move_path_async~ holds it from its wait on ~complete()~ until it has read the snapshot after the disk rename ([[https://github.com/andyp1xe1/orgarium/issues/225][#225]]).

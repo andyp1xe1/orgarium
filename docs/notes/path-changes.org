@@ -1,20 +1,20 @@
 #+title: Path changes and file commands
 
-Draft: reviewed, not yet signed off.
+Draft. Reviewed, not yet signed off.
 
-Covers the app's side of [[https://github.com/andyp1xe1/orgarium/issues/218][#218]]. Item 6 of the index plan; builds on item 3 ([[file:./archive/partial-and-complete.org][partial-and-complete.org]]: ~Notebook::complete~, ~check_move_path~) and item 4 (Home follows ~RecentChanged~ from ~Recent~, which follows live notebooks' ~IndexChanged~).
+Covers the app's side of [[https://github.com/andyp1xe1/orgarium/issues/218][#218]]. This is item 6 of the index plan. It builds on item 3 ([[file:./archive/partial-and-complete.org][partial-and-complete.org]], for ~Notebook::complete~ and ~check_move_path~) and item 4, where Home follows ~RecentChanged~ from ~Recent~, which follows live notebooks' ~IndexChanged~.
 
 * Problem
 
-- *No owner.* ~shell/files.rs~ tells each reader of a move or removal by hand: the store (~rebind_under~, ~discard_under~), every notebook (~record_moved~, ~record_removed~, ~record_folder~), ~paths_changed~ to the recent notes, the held clip and each ~Frame~, which passes it on to its history, drawer, shell and trees. ~Drawer.from~ and ~Dragging~ are never told. A cross-notebook move hands the source's departed files to the destination by hand (~record_moved~ returns ~Arrivals~ for ~record_arrived~, ~files.rs:238~).
-- *Commands run at once and can be cut off.* Paste and drag moves are detached (~paste.rs:271~) and run side by side. Two moves rewriting links in one note read the same hash; the second write fails the hash check and ~rewrite_closed_links~ skips it without a word (~runtime/src/files.rs:137~), leaving a broken link. A rename's task sits in ~NotebookTree::_naming~, so leaving the page or closing the window mid-rename drops it after the disk rename and before the index, store and link updates. Trash, new folder and discarding a new folder share ~NotebookTree::_work~, so a second one cancels the first.
-- *Replace trashes first.* ~paste.rs:245~ trashes the destination before saving the source's open notes; if that save fails, the move fails and the destination is already in the trash.
+- *No owner.* ~shell/files.rs~ tells each reader of a move or removal by hand: the store (~rebind_under~, ~discard_under~), every notebook (~record_moved~, ~record_removed~, ~record_folder~), ~paths_changed~ to the recent notes, the held clip and each ~Frame~, which passes it on to its history, drawer, shell and trees. Nothing tells ~Drawer.from~ and ~Dragging~. A cross-notebook move hands the source's departed files to the destination by hand (~record_moved~ returns ~Arrivals~ for ~record_arrived~, ~files.rs:238~).
+- *Commands run at once and can be cut off.* Paste and drag moves are detached (~paste.rs:271~) and run side by side. Two moves rewriting links in one note read the same hash. The second write fails the hash check, and ~rewrite_closed_links~ skips it without a word (~runtime/src/files.rs:137~), which leaves a broken link. A rename's task sits in ~NotebookTree::_naming~, so leaving the page or closing the window mid-rename drops it after the disk rename and before the index, store and link updates. Trash, new folder and discarding a new folder share ~NotebookTree::_work~, so a second one cancels the first.
+- *Replace trashes first.* ~paste.rs:245~ trashes the destination before saving the source's open notes. If that save fails, the move fails and the destination is already in the trash.
 - *A cut pasted twice* starts two moves of one file, since the clip is released only when the move ends (~paste.rs:285~).
 - *Quit* flushes the store and the recent notes and quits, cutting off a running move or link rewrite (~quit.rs:143~).
 
 * Owner
 
-~Files~, a new owner (~shell/files/~), one GPUI entity for the app, made at launch and kept until quit. UI thread. It owns two things:
+~Files~ is a new owner (~shell/files/~), one GPUI entity for the app, made at launch and kept until quit. It runs on the UI thread. It owns two things:
 
 1. *Every file command*, as jobs run one at a time in the order asked.
 2. *The ~PathChanged~ event*, emitted once a change is on disk.
@@ -49,30 +49,30 @@ impl Files {
 }
 #+end_src
 
-A view answers any prompt first (name clash, cross-notebook), then submits the job with the notebooks it touches, which the view already holds. The job keeps them alive while it waits, and nothing resolves a scope on the UI thread. The view's follow-up (reveal the row, show an error, end the naming prompt) is a detached task holding the view weakly; dropping the view never drops the job. ~Done~ carries the final path and the notes whose links could not be rewritten; Every ~Failed~ carries the job's current source and folder, so a clash prompt retries from where the file is now.
+A view answers any prompt first (name clash, cross-notebook), then submits the job with the notebooks it touches, which the view already holds. The job keeps them alive while it waits, and nothing resolves a scope on the UI thread. The view's follow-up (reveal the row, show an error, end the naming prompt) is a detached task holding the view weakly. Dropping the view never drops the job. ~Done~ carries the final path and the notes whose links could not be rewritten. Every ~Failed~ carries the job's current source and folder, so a clash prompt retries from where the file is now.
 
 * Running a job
 
 The owner holds a queue and one running task. When a job reaches the head:
 
-1. *Check again.* A ~Move~ or ~Rename~ waits for the source notebook's ~Complete~ (item 3), which its links and its ~listing~ need; other jobs do not wait. ~submit~ records which held notebook holds the source and which the destination folder; a job whose source or folder has since left its notebook fails, since it may not hold the one it would now need, and a move would change between same-notebook and cross-notebook without the prompt that choice needs. ~Into~ takes the name from the current ~from~, so a rename that ran first keeps its new name. ~check_move_path~ on the current paths fails the job if it is now impossible (a folder into itself). A ~Replace~ fails if the source's name is no longer the name it was to take. A move that has become a no-op succeeds with the current path. A leased note under the source, under ~Replace~'s ~dir/name~, or at ~Retitle~'s path fails the job before anything changes.
-2. *Save.* ~save_open_under~ the source; a failed save fails the job. Open notes under a path about to be trashed (~Trash~, ~Replace~'s target) are flushed and their failure ignored, as ~trash_path~ does today.
+1. *Check again.* A ~Move~ or ~Rename~ waits for the source notebook's ~Complete~ (item 3), which its links and its ~listing~ need. Other jobs do not wait. ~submit~ records which held notebook holds the source and which holds the destination folder. A job whose source or folder has since left its notebook fails. It may not hold the notebook it would now need, and a move would change between same-notebook and cross-notebook without the prompt that choice needs. ~Into~ takes the name from the current ~from~, so a rename that ran first keeps its new name. ~check_move_path~ on the current paths fails the job if it is now impossible (a folder into itself). A ~Replace~ fails if the source's name is no longer the name it was to take. A move that has become a no-op succeeds with the current path. A leased note under the source, under ~Replace~'s ~dir/name~, or at ~Retitle~'s path fails the job before anything changes.
+2. *Save.* The job runs ~save_open_under~ on the source. A failed save fails the job. The job flushes open notes under a path about to be trashed (~Trash~, ~Replace~'s target) and ignores their failure, as ~trash_path~ does today.
 3. *Replace's target.* Trashed on ~blocking~, then committed as ~Removed { trashed: true }~ (step 5), even if the move then fails.
-4. *Disk.* The change on ~blocking~ (~rename_no_overwrite~, ~move_free~, ~copy_as~, ~to_trash~, ...). A destination taken since the prompt fails with ~Failed::Taken~; nothing is overwritten. ~runtime~'s copy and create calls return ~Arrivals~ (notes, folders, others).
+4. *Disk.* The job makes the change on ~blocking~ (~rename_no_overwrite~, ~move_free~, ~copy_as~, ~to_trash~, ...). A destination taken since the prompt fails with ~Failed::Taken~; nothing is overwritten. ~runtime~'s copy and create calls return ~Arrivals~ (notes, folders, others).
 5. *Commit, in one UI turn.* Takes the rewrite snapshot (open notes with their old paths; closed notes from the ~Complete~, less any replaced target), updates the waiting jobs, then emits ~PathChanged~.
 6. *Links.* Rewrites open notes' text, then closed notes on ~blocking~; ~rewrite_closed_links~ returns the notes it could not rewrite (hash conflict or error) for ~Done~. The job ends when the touched notebooks have re-read the rewritten notes.
 
-~Rename~ resolves its destination at the head (~renamed_path~ beside the current ~from~). ~Retitle~ of an open note edits the page in its turn; of a closed note, writes on ~blocking~. ~NewNote~ resolves its canonical path on ~blocking~, records its caret in the recent notes (~registry::opened~), and its ~Arrived~ lists the note and any folder made for it (an inbox folder not yet made; goes with #238).
+~Rename~ resolves its destination at the head (~renamed_path~ beside the current ~from~). ~Retitle~ of an open note edits the page in its turn; of a closed note, writes on ~blocking~. ~NewNote~ resolves its canonical path on ~blocking~ and records its caret in the recent notes (~registry::opened~). Its ~Arrived~ lists the note and any folder made for it (an inbox folder not yet made, which goes with #238).
 
 * Waiting jobs follow changes
 
 In step 5, before emitting, each waiting job runs ~PathChange::follow~ (~notes/src/rewrite.rs~, as ~paste::follow~ does for the held clip) on the paths it holds that name something existing: ~from~, ~path~, a ~Dest~'s folder. A name the job means to take (~Replace~'s ~name~, ~Rename~'s ~name~) is not followed. A job whose source or folder was removed fails at once. A ~Replace~ fails at once if any change, a creation or copy included, overlaps its target (either path under the other). Otherwise copies and creations move nothing, so nothing follows them.
 
-A put that waits for ~Complete~ before its prompt (~NotebookTree::pending_put~, item 3) has not reached the queue, but holds a source and a folder as a waiting job does. It follows ~PathChanged~ the same way and fails if either is removed. Today only its clip's source follows, through the clip's identity (~still_held~); a destination folder moved while it waits is not followed, and the put lands at the old path or fails on disk.
+A put that waits for ~Complete~ before its prompt (~NotebookTree::pending_put~, item 3) has not reached the queue, but holds a source and a folder as a waiting job does. It follows ~PathChanged~ the same way and fails if either is removed. Today only its clip's source follows, through the clip's identity (~still_held~). Nothing follows a destination folder moved while it waits, so the put lands at the old path or fails on disk.
 
 * Data flow
 
-Readers subscribe to ~PathChanged~. The app subscribes the store and each notebook when it makes them, each calling the reader's own ~on_path_changed~; the store's subscription is detached (it lives for the app), and each notebook keeps its own ~Subscription~ so it still dies when the registry's last holder drops it; ~Frame~, ~Shell~ and ~NotebookTree~ subscribe themselves, and a retired ~Shell~ drops its subscription. One event reaches every reader before any event a reader emits in response, since GPUI runs effects in order, so a tree remaps its expanded folders before its notebook's ~IndexChanged~ rebuilds the rows.
+Readers subscribe to ~PathChanged~. The app subscribes the store and each notebook when it makes them, and each subscription calls the reader's own ~on_path_changed~. The store's subscription is detached, since the store lives for the app. Each notebook keeps its own ~Subscription~, so the notebook still dies when the registry's last holder drops it. ~Frame~, ~Shell~ and ~NotebookTree~ subscribe themselves, and a retired ~Shell~ drops its subscription. GPUI runs effects in order, so one event reaches every reader before any event a reader emits in response. So a tree remaps its expanded folders before its notebook's ~IndexChanged~ rebuilds the rows.
 
 | Reader | Moved | Removed | Arrived |
 |---+---+---+---|
@@ -83,26 +83,26 @@ Readers subscribe to ~PathChanged~. The app subscribes the store and each notebo
 | each ~Frame~ | history, ~left_on_note~, ~Drawer.from~ | same; ~leave_removed~ only if ~trashed~, its root from ~listed_root~ or the shell's notebook | - |
 | each ~Shell~, ~NotebookTree~ | ~on_path_moved~ | - | - |
 
-~listing~ is what the change put on disk: from the source's ~Complete~ for a move, from ~runtime~'s result for a copy or creation. A notebook that gains ~to~ lists it unread and reads it, so the hand-off from ~record_moved~ to ~record_arrived~ goes. A cut clip is released when its paste is submitted, so a second paste has nothing to place; if the job fails with its source still there (not ~Failed::Gone~), the view puts the clip back at the source ~Failed~ carries if the clip's notebook still holds it, unless something else is held.
+~listing~ is what the change put on disk. It comes from the source's ~Complete~ for a move, and from ~runtime~'s result for a copy or creation. A notebook that gains ~to~ lists it unread and reads it, so the hand-off from ~record_moved~ to ~record_arrived~ goes away. A cut clip is released when its paste is submitted, so a second paste has nothing to place. If the job fails with its source still there (not ~Failed::Gone~), the view puts the clip back at the source ~Failed~ carries if the clip's notebook still holds it, unless something else is held.
 
 * Threads
 
-The owner, the queue and each job's steps between awaits run on the UI thread; disk calls on ~blocking~ through ~spawn_io~, as today. No ~Mutex~, no thread: the queue is the owner's state, and its one running task is held by the owner. ~submit~ and ~follow~ are pure.
+The owner, the queue and each job's steps between awaits run on the UI thread. Disk calls run on ~blocking~ through ~spawn_io~, as today. There is no ~Mutex~ and no thread. The queue is the owner's state, and the owner holds its one running task. ~submit~ and ~follow~ are pure.
 
 * States
 
-A job is waiting, running or done; only its handle sees which. While a job runs, the index of a notebook it touches is stale for that turn, not partial: ~PathChanged~ arrives in the same turn as the commit.
+A job is waiting, running or done, and only its handle sees which. While a job runs, the index of a notebook it touches is stale for that turn, not partial, because ~PathChanged~ arrives in the same turn as the commit.
 
-*Quit.* ~start_quit~ first pauses the owner, so no waiting job starts, and waits for the running job. Only then does it collect the open notes and save them. Pausing is idempotent: a second quit while one asks (a signal during a quit prompt) waits on the same running job. If the user cancels the quit, the owner resumes; if the app quits, waiting jobs are dropped, having changed nothing on disk. A forced quit (a second Ctrl-C, ~finish_quit~) does not wait, as it does not wait for saves today.
+*Quit.* ~start_quit~ first pauses the owner, so no waiting job starts, and waits for the running job. Only then does it collect the open notes and save them. Pausing is idempotent. A second quit while one asks (a signal during a quit prompt) waits on the same running job. If the user cancels the quit, the owner resumes. If the app quits, waiting jobs are dropped; they have changed nothing on disk. A forced quit (a second Ctrl-C, ~finish_quit~) does not wait, as it does not wait for saves today.
 
 * Alternatives
 
-- *A queue per notebook, or a lock per path.* Moves across notebooks, Replace's two steps and overlapping scopes need lock ordering. The commands are rare and quick: a note move takes milliseconds, and a large folder copy delays a rename by moments while its prompt shows waiting.
-- *Keep each command in a view's task slot that is not replaced.* Still cut off when the view goes, and commands still run side by side.
+- *A queue per notebook, or a lock per path.* Moves across notebooks, Replace's two steps and overlapping scopes need lock ordering. The commands are rare and quick. A note move takes milliseconds, and a large folder copy delays a rename by moments while its prompt shows waiting.
+- *Keep each command in a view's task slot that is not replaced.* A command is still cut off when the view goes, and commands still run side by side.
 - *Fail a waiting job whose paths changed.* Moving a folder and then a note in it would fail the second for no reason the user can see.
 - *Fix the destination's full path at submit.* A rename that ran first would be undone, and a job would follow its target name into the folder that name was moved to.
-- *The destination walks what arrived.* A walk per move, and the index is partial until it lands; the source's ~Complete~ already has the listing.
-- *~Files~ in ~runtime~, so the store and notebooks subscribe themselves.* Jobs edit open notes' pages and read the app's registry; the app already wires runtime readers to app owners.
+- *The destination walks what arrived.* This costs a walk per move, and the index is partial until it lands. The source's ~Complete~ already has the listing.
+- *~Files~ in ~runtime~, so the store and notebooks subscribe themselves.* Jobs edit open notes' pages and read the app's registry. The app already wires runtime readers to app owners.
 
 * Map
 
@@ -119,9 +119,9 @@ In ~docs/architecture/~:
 
 * Not covered
 
-- Moves and removals made outside the app feeding the owner: item 8's tree service sends them, and an echo of the app's own move must be recognised as already done.
+- Moves and removals made outside the app feeding the owner. Item 8's tree service sends them, and an echo of the app's own move must be recognised as already done.
 - Opening a path that does not exist creates an empty note there (~load_note~, ~shell/doc.rs~), outside the queue. It creates a note, and each folder it makes for it, so it passes the same case check as every other creator (~require_free~), and its error reaches the caller.
-- Outside facts whose case differs from the app's path on Windows and macOS, and symlinks inside a notebook: not followed, as today; the job fails safely.
+- Outside facts whose case differs from the app's path on Windows and macOS, and symlinks inside a notebook. These are not followed, as today, and the job fails safely.
 - A closed note's content written by a job (link rewrite, retitle) still reaches its notebook by ~refresh_paths~, and an open note's retitle by ~update_from_doc~ (item 8). An open note's link rewrite still edits the page (the buffer, after #148).
 - ~Shell::on_path_moved~ still calls ~Scope::for_note~ on the UI thread (item 8).
 
@@ -135,16 +135,16 @@ In ~docs/architecture/~:
 
 * Goals and questions added 2026-12-19
 
-Moved from the plan; the note is revised for them before it is signed off.
+Moved from the plan. The note is revised for them before it is signed off.
 
 
 
 ** A node's identity
 
-Open question for item 6's design note, raised 2026-12-19; recorded, not designed. If where notes live is a happenstance of their source, a note is not its path. Yet today the path is the key everywhere: in ~IndexChanged~ and the live list's ~LiveOrder<PathBuf>~, in the recent notes, the history, a held clip and a drag. So every move is one key dying and another being born, and every reader has to follow it, which is item 6's reason to exist and where T3 keeps showing up.
+An open question for item 6's design note, raised 2026-12-19. It is recorded here, not designed. If where notes live is a happenstance of their source, a note is not its path. Yet today the path is the key everywhere: in ~IndexChanged~ and the live list's ~LiveOrder<PathBuf>~, in the recent notes, the history, a held clip and a drag. So every move removes one key and adds another, and every reader has to follow it. That is item 6's reason to exist, and where T3 keeps showing up.
 
 Two candidate identities:
 - *The source's identity for the file*, from ~Fs~ (an inode or a file id; item 7), which item 8's tree service already needs to pair renames. It survives a move, but not a copy, and not an editor that saves by writing a temporary file and renaming it over the note.
-- *The Org ~:ID:~ property.* It identifies a node, not only a note: as in org-roam, a node is any file or heading that carries an ~:ID:~, so a heading inside a note is addressable on its own (~id:~ links already resolve to headings, ~Place::Heading~), and a node keeps its identity across moves, renames, and a heading refiled into another file. Not every note or heading has one, so the app would mint them where it needs them, or fall back to the source's identity.
+- *The Org ~:ID:~ property.* It identifies a node, not only a note. As in org-roam, a node is any file or heading that carries an ~:ID:~, so a heading inside a note is addressable on its own (~id:~ links already resolve to headings, ~Place::Heading~). A node keeps its identity across moves, renames, and a heading refiled into another file. Not every note or heading has one, so the app would mint them where it needs them, or fall back to the source's identity.
 
-Item 6's note decides which identity readers hold, and whether a path becomes an attribute of a node rather than its key; what that means for the index's keys, ~LiveOrder~, history and the recent notes; and how an ~:ID:~ added, changed or duplicated outside the app is followed. This plan's own headings already work this way: stable ~:ID:~s, linked by ~id:~.
+Item 6's note decides which identity readers hold, and whether a path becomes an attribute of a node rather than its key; what that means for the index's keys, ~LiveOrder~, history and the recent notes; and how an ~:ID:~ added, changed or duplicated outside the app is followed. This plan's own headings already work this way, with stable ~:ID:~s linked by ~id:~.

@@ -22,16 +22,16 @@ A decoration styles a range, hides it until the caret enters, hangs it left of t
 
 * Ownership map
 
-Each concept has one owner. Other parts derive from it or read it. A change reaches its readers from the owner, by an event or by a snapshot they read, never by a call someone placed by hand. A change to who owns or derives what starts here. The principles behind it are in [[file:./principles.org][the principles]], and how work runs in [[file:./runtime.org][the runtime]]. Each concept's doc holds what derives from it, who reads it, its rules, and, under "Today", where the code still differs, with the issue that tracks it.
+Each concept has one owner. Other parts derive from it or read it. A change reaches its readers from the owner, by an event or by a snapshot they read, never by a call someone placed by hand. A change to who owns or derives what starts here. The principles behind it are in [[file:./principles.org][the principles]], and how work runs is in [[file:./runtime.org][the runtime]]. Each concept's doc holds what derives from it, who reads it, its rules, and, under "Today", where the code still differs, with the issue that tracks it.
 
-- [[file:./note-file.org][Note file]]: the disk; the app changes it only through ~runtime~ on the ~blocking~ pool.
+- [[file:./note-file.org][Note file]]: the disk. The app changes it only through ~runtime~ on the ~blocking~ pool.
 - [[file:./scope.org][Scope]]: ~Scope~ (~notes/src/scope.rs~), from the configured roots and the note's path.
 - [[file:./notebook.org][Notebook]]: ~Notebook~, one per scope, held in ~NotebookRegistry~.
 - [[file:./live-index.org][Live index]]: the notebook's ~LiveIndex~, the only writer of index entries.
 - [[file:./index-snapshot.org][Index snapshot]]: ~Notebook::snapshot~, an immutable ~Arc<Index>~, partial or ~Complete~.
 - [[file:./ignore-rules.org][Ignore rules]]: each ~Notebook~'s ~Filter~.
 - [[file:./live-list.org][Live list]]: ~LiveOrder<K>~ and anchored ~ListState~ in ~ui-kit~.
-- [[file:./open-note.org][Open note]]: its text, the page's ~Note~; its disk state and saves, ~NoteState~ run by the ~DocumentStore~.
+- [[file:./open-note.org][Open note]]: its text is the page's ~Note~. Its disk state and saves are ~NoteState~, which the ~DocumentStore~ runs.
 - [[file:./page-and-shell.org][Page and shell]]: ~Frame~, one per window, and ~Shell~, one per open note.
 - [[file:./path-change.org][Path change]]: no owner yet (item 6).
 - [[file:./tabs.org][Tabs]]: derived from the config by ~runtime::spine::spine~, not owned.
@@ -41,4 +41,4 @@ Each concept has one owner. Other parts derive from it or read it. A change reac
 - [[file:./recent-notes.org][Recent notes]]: the ~Recent~ entity.
 - [[file:./config.org][Config]]: ~Settings~.
 - [[file:./held-clip-and-drag.org][Held clip and drag]]: the ~paste::Held~ and ~notebook_moves::Dragging~ globals.
-- [[file:./watcher.org][Watcher]]: each ~Notebook~; later item 8's tree service.
+- [[file:./watcher.org][Watcher]]: each ~Notebook~, later item 8's tree service.

@@ -1,6 +1,6 @@
 #+title: Testing
 
-Orgarium's test suite focuses on invariants and reference comparisons rather than isolated snapshots.
+Orgarium's tests check invariants and compare results with references, instead of matching isolated snapshots.
 
 * What runs when
 
@@ -12,7 +12,7 @@ Orgarium's test suite focuses on invariants and reference comparisons rather tha
 | ~make test-corpus~ | Checks over private notes | On purpose, with ~NOTES_CORPUS~ |
 | ~make bench~ | Wall-clock budgets and growth (~bench_*~ tests), release build | On purpose, on a quiet machine |
 
-A test earns its place in ~make test~ by guarding an invariant, a reference, data safety, or a bug that came back or could. Speed is held there by counting work (rows looked at, blocks laid out, scans), which gives the same answer on every machine; time is measured only in ~make bench~.
+A test belongs in ~make test~ if it guards an invariant, a reference, data safety, or a bug that came back or could. ~make test~ checks speed by counting work (rows looked at, blocks laid out, scans), which gives the same answer on every machine. Only ~make bench~ measures time.
 
 * Reference checks
 
@@ -28,17 +28,17 @@ A test earns its place in ~make test~ by guarding an invariant, a reference, dat
 
 * Rules over random steps
 
-Where nothing independent can answer, a test states what the code promises, never a second copy of the code: a copy makes the same mistakes. ~testkit::Machine~ runs random steps through the real code. ~choose~ picks a step from what can happen now, ~apply~ runs it, and named rules see the state before, the step's effects, and the state after. A failure shrinks to the fewest steps that break the same rule, and ~replay~ pins them as a test. Each rule has a case in which it fails, so a rule that cannot fail is noticed.
+Where nothing independent can answer, a test states what the code promises, never a second copy of the code. A copy makes the same mistakes. ~testkit::Machine~ runs random steps through the real code. ~choose~ picks a step from what can happen now, ~apply~ runs it, and named rules see the state before, the step's effects, and the state after. A failure shrinks to the fewest steps that break the same rule, and ~replay~ pins them as a test. Each rule has a case in which it fails, so a rule that cannot fail is noticed.
 
-~NoteState~ is tested this way: every save is answered, or waits for the page; nothing waits on a task that was dropped; one operation at a time, and only a read is replaced; a stale answer changes nothing; and no reload while the page holds the note, or over edits nobody asked to drop. The spine is too, over random edits of ~config.toml~ run through its real writer: a key stays with its tab. Where a tab puts things, and which tabs the spine lists, rows pin.
+~NoteState~ is tested this way: every save is answered, or waits for the page; nothing waits on a task that was dropped; one operation at a time, and only a read is replaced; a stale answer changes nothing; and no reload while the page holds the note, or over edits nobody asked to drop. The spine is tested this way too, over random edits of ~config.toml~ run through its real writer: a key stays with its tab. Rows pin where a tab puts things and which tabs the spine lists.
 
 * Inputs and privacy
 
-- ~make check~ runs parser checks over ~crates/testkit/fixed~ and seeded random documents cut from them. The docs are not test input: they change too often to be a stable one, and ~docs-excerpt.org~ keeps what they covered.
-- ~make test-corpus~ runs checks over private notes from ~NOTES_CORPUS~. Failures report note numbers only—never file names or note contents.
-- Tests that require Emacs or ~NOTES_CORPUS~ are ignored in ~make test~ and run by their own targets, which refuse to start without what they need.
-- Random tests print their seed and are reproducible via ~FUZZ_SEED~.
+- ~make check~ runs parser checks over ~crates/testkit/fixed~ and seeded random documents cut from them. The docs are not test input, because they change too often to be stable input. ~docs-excerpt.org~ keeps what they covered.
+- ~make test-corpus~ runs checks over private notes from ~NOTES_CORPUS~. Failures report note numbers only, never file names or note contents.
+- Tests that need Emacs or ~NOTES_CORPUS~ are ignored in ~make test~ and run by their own targets, which refuse to start without what they need.
+- Random tests print their seed, and ~FUZZ_SEED~ reproduces a run from it.
 
 * UI probes
 
-Because GPUI's test windows do not expose rendered pixels, ~ui-kit~ and ~note-page~ have a ~probes~ Cargo feature (enabled only in tests, never in the app binary) that records painted geometry, contrast, focus marks, and controls for assertions.
+GPUI's test windows do not expose rendered pixels, so ~ui-kit~ and ~note-page~ have a ~probes~ Cargo feature that records painted geometry, contrast, focus marks, and controls for assertions. Only tests enable it, never the app binary.

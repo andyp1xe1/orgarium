@@ -1,16 +1,16 @@
 #+title: Follow-ups
 
-Follow-ups with no issue yet: moved from the plan on 2026-12-19. Each has a heading in the plan; filing an issue replaces its section here.
+Follow-ups with no issue yet, moved from the plan on 2026-12-19. Each has a heading in the plan; filing an issue replaces its section here.
 
 
 
 * The drawer reads the shell's rescope state
 
-From #260's architecture review. ~drawer.awaiting_rescope~ is a frame-side copy of the shell's ~pending_rescope~, written in three places (~on_config~, ~sync_drawer~, ~on_rescoped~): two sources of truth for one fact, the shape #256 came from. Cleaner: ~lit()~, ~view_of~ and ~back_to_lit~ read ~Shell::rescoping~ directly, and the frame keeps its own flag only for the moment after a roots change before the shell has heard of it. Not done in #260 because it reworks the drawer's state; settle it with the value-and-state note, which may give the rescope's state one published shape.
+From #260's architecture review. ~drawer.awaiting_rescope~ is a frame-side copy of the shell's ~pending_rescope~, written in three places (~on_config~, ~sync_drawer~, ~on_rescoped~). That makes two sources of truth for one fact, the shape #256 came from. Cleaner would be for ~lit()~, ~view_of~ and ~back_to_lit~ to read ~Shell::rescoping~ directly. The frame would keep its own flag only for the moment after a roots change, before the shell has heard of it. Not done in #260, because it reworks the drawer's state. Settle it with the value-and-state note, which may give the rescope's state one published shape.
 
 * Nothing drops a pending rescope without answering
 
-From #260's architecture review. The drawer waits for ~Rescoped~, so every place that drops ~Shell::pending_rescope~ must emit ~Rescoped~ or retire the shell (today ~rescope~, ~commit_open~, ~on_path_moved~, ~retire~; written down in ~config-owner.org~), and the wait relies on GPUI handing events over after the update that emits them. Nothing enforces the first: a new place that drops the task without answering leaves a window waiting for ever. Wanted: one door (T4), e.g. the pending rescope as a value whose drop or completion is the answer, so the rule cannot be broken, or at least a test that fails when it is. Belongs with the value-and-state note.
+From #260's architecture review. The drawer waits for ~Rescoped~. So every place that drops ~Shell::pending_rescope~ must emit ~Rescoped~ or retire the shell. Today those places are ~rescope~, ~commit_open~, ~on_path_moved~ and ~retire~, written down in ~config-owner.org~. The wait also relies on GPUI handing events over after the update that emits them. Nothing enforces the first rule. A new place that drops the task without answering leaves a window waiting for ever. Wanted is one door (T4), so that the rule cannot be broken, for example the pending rescope as a value whose drop or completion is the answer. Failing that, a test should fail when the rule is broken. This belongs with the value-and-state note.
 
 * Navigation intent as data
 

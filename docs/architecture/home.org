@@ -2,8 +2,8 @@
 
 In [[file:./map.org][the ownership map]].
 
-~Dashboard~, two per window (the page's and the drawer's, inside Home's ~TabViews~). Subscribes only to ~RecentChanged~, holds ~Arc<RecentSnapshot>~ and ~LiveOrder<PathBuf>~, and never reads the disk.
+Home is ~Dashboard~, two per window, one for the page and one for the drawer, both inside Home's ~TabViews~. It subscribes only to ~RecentChanged~, holds ~Arc<RecentSnapshot>~ and ~LiveOrder<PathBuf>~, and never reads the disk.
 
 * Today
 
-Today it hears of changes only from hand-placed calls (~refresh_dashboards~) and a refresh on each visit, subscribes to ~ConfigChanged~, copies ~entries~, and reads the disk itself for notes no notebook has read ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]).
+Today it hears of changes only from hand-placed calls (~refresh_dashboards~) and a refresh on each visit. It subscribes to ~ConfigChanged~, copies ~entries~, and reads the disk itself for notes no notebook has read ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]).

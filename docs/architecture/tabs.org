@@ -2,7 +2,7 @@
 
 In [[file:./map.org][the ownership map]].
 
-Derived, not owned: ~runtime::spine::spine~ computes them from the config each time someone asks (~spine_tabs::spine~), and a tab's ~Reach~ and ~Put~ from them. Where a tab's new notes and pastes go is ~Tab::put~, for Ctrl+N, a drop on a tab, and a view's New note and Paste alike.
+Tabs are derived, not owned. ~runtime::spine::spine~ computes them from the config each time someone asks (~spine_tabs::spine~). A tab's ~Reach~ and ~Put~ derive from them. Where a tab's new notes and pastes go is ~Tab::put~, for Ctrl+N, a drop on a tab, and a view's New note and Paste alike.
 
 * Today
 

@@ -1,5 +1,5 @@
 #+title: The config followed live (4c)
 
-Brief, not a design note yet: moved from the plan on 2026-12-19. Item 4c's design note replaces it ([[https://github.com/andyp1xe1/orgarium/issues/245][#245]]).
+A brief, not a design note yet, moved from the plan on 2026-12-19. Item 4c's design note replaces it ([[https://github.com/andyp1xe1/orgarium/issues/245][#245]]).
 
 

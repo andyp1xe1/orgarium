@@ -4,7 +4,7 @@ This brief says how Orgarium gets from a tag to an installed app on Linux and Wi
 
 * A tag builds the release on GitHub
 
-A ~vX.Y.Z~ tag runs ~.github/workflows/release.yml~, and ~docs/dev/development.org~ says how to release.
+A ~vX.Y.Z~ tag runs ~.github/workflows/release.yml~. ~docs/dev/development.org~ says how to release.
 
 - Linux builds on the oldest Ubuntu runner, so the binary runs on older glibc.
 - Windows builds natively on a Windows runner. GPUI needs ~llvm-rc~ and the MSVC toolchain, so a native build is simpler than a cross build.
@@ -23,7 +23,7 @@ A launcher that runs ~orgarium file.org~ hands the file to the running app or st
 The formats, in order:
 
 1. A tarball with ~install.sh~. The script copies the binary to =~/.local/bin=, the desktop file to =~/.local/share/applications=, and the icons to =~/.local/share/icons=. The desktop file runs the binary by its full path, since the session's ~PATH~ may lack =~/.local/bin=. It works on any distribution. Each release also carries ~get.sh~, so ~curl … /releases/latest/download/get.sh | sh~ downloads the latest tarball, checks it against ~SHA256SUMS~, and runs its ~install.sh~.
-2. A Nix flake, so ~nix run~ works and NixOS can install it. ~flake.nix~ builds ~packaging/nix/package.nix~ from source, with the same desktop file, icons and MIME type. The tag is the release: users pin ~github:andyp1xe1/orgarium/vX.Y.Z~, so nothing is uploaded. The binary carries the path to the graphics libraries GPUI loads while it runs, rather than a wrapper that sets ~LD_LIBRARY_PATH~ for every program the app starts. The release workflow builds each tag for x86_64 and aarch64 and pushes it to the ~andyp1xe1~ Cachix cache, which ~flake.nix~ offers through ~nixConfig~, so users download it instead of building it. ~nix.yml~ pushes builds of ~main~ there too. Once releases settle, the same package can go to nixpkgs.
+2. A Nix flake, so ~nix run~ works and NixOS can install it. ~flake.nix~ builds ~packaging/nix/package.nix~ from source, with the same desktop file, icons and MIME type. The tag is the release. Users pin ~github:andyp1xe1/orgarium/vX.Y.Z~, so nothing is uploaded. The binary carries the path to the graphics libraries GPUI loads while it runs, rather than a wrapper that sets ~LD_LIBRARY_PATH~ for every program the app starts. The release workflow builds each tag for x86_64 and aarch64 and pushes the builds to the ~andyp1xe1~ Cachix cache. ~flake.nix~ offers that cache through ~nixConfig~, so users download the build instead of building it. ~nix.yml~ pushes builds of ~main~ there too. Once releases settle, the same package can go to nixpkgs.
 3. An AppImage, as one portable file. The user adds it to the menu.
 4. ~.deb~ and ~.rpm~ packages, from ~cargo-deb~ and ~cargo-generate-rpm~.
 5. Flatpak, later. The sandbox needs extra permissions to open notes anywhere, and ~flatpak run~ makes command-line use awkward.
@@ -46,7 +46,7 @@ An Inno Setup installer installs for the current user, with no administrator rig
 
 An MSI from WiX, through ~cargo-wix~, is the alternative for managed company installs.
 
-Without a signature, SmartScreen warns about an unknown publisher on the first run. Early releases can live with that. Azure Trusted Signing is the cheap way to sign later. A ~winget~ manifest then lets users run ~winget install orgarium~.
+Without a signature, SmartScreen warns about an unknown publisher on the first run. Early releases can accept that. Azure Trusted Signing is the cheap way to sign later. A ~winget~ manifest then lets users run ~winget install orgarium~.
 
 * macOS waits until someone asks
 

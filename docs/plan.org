@@ -1,23 +1,25 @@
 #+title: Plan
-#+tags: item pr spike note issue followup queue
+#+todo: TODO NEXT DOING REVIEW WAIT | DONE DROPPED
+#+tags: item pr spike note issue followup queue ui runtime map config
+#+startup: overview
 
 * Start here
 :PROPERTIES:
 :ID: start-here
 :END:
 
-The first task for a new session: read this plan, [[file:./architecture/map.org][the ownership map]] and ~AGENTS.md~, then take the [[id:queue][queue]]. Item 4 is claimed and split into 4a, 4c and 4b; its notes are signed off and in [[file:./notes/][docs/notes/]].
+The first task for a new session: read this plan, [[file:./architecture/map.org][the ownership map]] and ~AGENTS.md~, then take the [[id:queue][queue]]. Item 4 is claimed and split into 4a, 4c and 4b. Its notes are signed off and in [[file:./notes/][docs/notes/]].
 
 Claimed: item 4, 2026-12-17.
 
 One session works one item of the order of work:
-- *Claim it.* On starting, write the item on the "Claimed" line above with the date. If another item is already claimed and not marked done, ask the owner before taking it or anything else; the claim may be stale.
-- *Work it* through its spike, design note and PRs. Start a fresh session within the item after a spike, or when the session has grown long or been summarised; the new one picks up from the claim and the item's notes.
-- *Finish it.* Once the owner has merged the item's last PR: mark the item done with its PRs, clear the "Claimed" line, rewrite the first paragraph above with the next item's first task, and tell the owner it is time for a new session.
+- *Claim it.* On starting, write the item on the "Claimed" line above with the date. If another item is already claimed and not marked done, ask the owner before taking it or anything else, since the claim may be stale.
+- *Work it* through its spike, design note and PRs. Start a fresh session within the item after a spike, or when the session has grown long or been summarised. The new one picks up from the claim and the item's notes.
+- *Finish it.* Once the owner has merged the item's last PR, mark the item done with its PRs, clear the "Claimed" line, rewrite the first paragraph above with the next item's first task, and tell the owner it is time for a new session.
 
-*Issues.* Before filing one, search the existing issues, open and closed, and link one that fits. List what you would open, link or comment on for the owner, and post nothing until they approve. Each PR names the issues it closes; finishing an item checks that its issues are closed or updated.
+*Issues.* Before filing one, search the existing issues, open and closed, and link one that fits. List what you would open, link or comment on for the owner, and post nothing until they approve. Each PR names the issues it closes. When you finish an item, check that its issues are closed or updated.
 
-*How this file is kept.* It tracks the work and nothing else. Every item, PR, spike, note, issue and follow-up is a heading with a state, a priority, tags and an ~:ID:~, linked by ~id:~; its issues, PRs, notes and branch go in ~ISSUES~, ~PRS~, ~NOTES~ and ~BRANCH~, and its text is a line or two: what it is and what comes next. States: ~TODO~, ~NEXT~ (the next to take), ~DOING~ (claimed), ~REVIEW~ (waiting for the owner), ~WAIT~ (blocked) | ~DONE~, ~DROPPED~. Priority ~A~ is the queue, ~B~ planned after it, ~C~ when wanted. Design, direction and decisions go in [[file:./notes/][the notes]], lasting rules in [[file:./architecture/map.org][the architecture]], a problem's description in its GitHub issue. When work moves, change the heading.
+*How this file is kept.* It tracks the work and nothing else. Every item, PR, spike, note, issue and follow-up is a heading with a state, a priority, tags and an ~:ID:~, linked by ~id:~. Its issues, PRs, notes and branch go in ~ISSUES~, ~PRS~, ~NOTES~ and ~BRANCH~. Its text is a line or two that says what it is and what comes next. States: ~TODO~, ~NEXT~ (the next to take), ~DOING~ (claimed), ~REVIEW~ (waiting for the owner), ~WAIT~ (blocked) | ~DONE~, ~DROPPED~. Priority ~A~ is the queue, ~B~ is planned after it, and ~C~ is for when wanted. Design, direction and decisions go in [[file:./notes/][the notes]], lasting rules in [[file:./architecture/map.org][the architecture]], a problem's description in its GitHub issue. When work moves, change the heading.
 
 * Queue
 :PROPERTIES:
@@ -29,7 +31,7 @@ One session works one item of the order of work:
 :ID: queue-4a
 :END:
 
-PR 2 next ([[id:pr-4a-2][PR 2]]), then [[id:pr-4a-3][PR 3]] and [[id:pr-4a-4][PR 4]]. Claude implements, Neon reviews.
+PR 2 is next ([[id:pr-4a-2][PR 2]]), then [[id:pr-4a-3][PR 3]] and [[id:pr-4a-4][PR 4]]. Claude implements and Neon reviews.
 
 ** TODO [#A] 4c's design note                                          :queue:
 :PROPERTIES:
@@ -52,7 +54,7 @@ Write [[id:item-4b][4b]]'s design note from ~view-state.org~ after 4a lands. It 
 :BRANCH: docs-tidy
 :END:
 
-The docs in four folders, this plan as a tracker, the ownership map split into one doc per concept, built notes archived. Next: the owner merges the PR.
+It puts the docs in four folders, makes this plan a tracker, splits the ownership map into one doc per concept, and archives built notes. Next, the owner merges the PR.
 
 * Order of work
 :PROPERTIES:
@@ -136,7 +138,7 @@ After PR 2.
 :ISSUES: [[https://github.com/andyp1xe1/orgarium/issues/253][#253]] [[https://github.com/andyp1xe1/orgarium/issues/254][#254]]
 :END:
 
-Starts by amending the note and the map for #253 and #254, decided 2026-12-19 (the note's "Decided after sign-off"), signed off before code.
+It starts by amending the note and the map for #253 and #254, decided 2026-12-19 (the note's "Decided after sign-off"). The amendment is signed off before code.
 
 *** TODO [#A] 4b, kept pages and navigation                            :item:ui:
 :PROPERTIES:
@@ -145,7 +147,7 @@ Starts by amending the note and the map for #253 and #254, decided 2026-12-19 (t
 :NOTES: docs/notes/view-state.org
 :END:
 
-One ~TabViews~ per tab per window, ~Trail~ on data; its note comes after 4a.
+One ~TabViews~ per tab per window, and ~Trail~ on data. Its note comes after 4a.
 
 *** TODO [#A] 4c, the config followed live                             :item:config:
 :PROPERTIES:
@@ -162,7 +164,7 @@ After 4a, before 4b. The brief becomes its design note.
 :NOTES: docs/notes/navstack-spike.org
 :END:
 
-The page sweep on gpui-base's presence animation; the spine in gpui-base ~Tabs~. Optional.
+The page sweep on gpui-base's presence animation, and the spine in gpui-base ~Tabs~. Both are optional.
 
 ** TODO [#B] 5. Views and the opening modal                            :item:ui:
 :PROPERTIES:
@@ -181,7 +183,7 @@ Starts with #238, the Inbox as a notebook of its own. The brief becomes its desi
 :NOTES: docs/notes/path-changes.org
 :END:
 
-A spike tries move 2 on #258 and #259 first; then the draft note is revised for its 19 Dec goals and signed off.
+A spike tries move 2 on #258 and #259 first. Then the draft note is revised for its 19 Dec goals and signed off.
 
 *** TODO [#B] A node's identity                                         :note:
 :PROPERTIES:
@@ -222,7 +224,7 @@ Move 1: a spike tries the shape on #256 and #250, then a note.
 :ID: stance-mirror
 :END:
 
-Item 8's notes are designed against it; its spike compares ~notify-debouncer-full~ with Watchman.
+Item 8's notes are designed against it. Its spike compares ~notify-debouncer-full~ with Watchman.
 
 ** TODO [#C] 9. The cache                                              :item:runtime:
 :PROPERTIES:
@@ -248,14 +250,14 @@ After items 6 to 8: a survey of today's behaviour, then a design note.
 :NOTES: docs/notes/three-moves.org
 :END:
 
-Taken 2026-12-19: each move is tried by a spike before a note takes its shape.
+Taken 2026-12-19. A spike tries each move before a note takes its shape.
 
 * Issues
 :PROPERTIES:
 :ID: issue-drafts
 :END:
 
-The issues from the 19 Dec reviews; each is described on GitHub and lands in the step it names.
+These are the issues from the 19 Dec reviews. Each is described on GitHub and lands in the step it names.
 
 ** TODO [#B] #250 After the watcher loses events, a read notebook still counts as complete :issue:
 :PROPERTIES:
@@ -263,7 +265,7 @@ The issues from the 19 Dec reviews; each is described on GitHub and lands in the
 :ISSUE: [[https://github.com/andyp1xe1/orgarium/issues/250][#250]]
 :END:
 
-In [[id:item-8][item 8]]; move 1's spike tries it.
+In [[id:item-8][item 8]]. Move 1's spike tries it.
 
 ** TODO [#B] #251 A note created outside the app is missing from a complete index until it is read :issue:
 :PROPERTIES:
@@ -287,7 +289,7 @@ In [[id:item-8][item 8]].
 :ISSUE: [[https://github.com/andyp1xe1/orgarium/issues/253][#253]]
 :END:
 
-Decided; in [[id:pr-4a-4][4a PR 4]], the loose case in [[id:item-cli][item 10]].
+Decided. It lands in [[id:pr-4a-4][4a PR 4]], and its loose case in [[id:item-cli][item 10]].
 
 ** TODO [#A] #254 The ignore rules change outside any snapshot or event :issue:
 :PROPERTIES:
@@ -295,7 +297,7 @@ Decided; in [[id:pr-4a-4][4a PR 4]], the loose case in [[id:item-cli][item 10]].
 :ISSUE: [[https://github.com/andyp1xe1/orgarium/issues/254][#254]]
 :END:
 
-Decided; in [[id:pr-4a-4][4a PR 4]].
+Decided. It lands in [[id:pr-4a-4][4a PR 4]].
 
 ** TODO [#B] #257 Derived values each invent their own "is this still current?" :issue:
 :PROPERTIES:
@@ -327,7 +329,7 @@ In [[id:item-6][item 6]].
 :ISSUE: [[https://github.com/andyp1xe1/orgarium/issues/265][#265]]
 :END:
 
-Decided; in [[id:item-8][item 8]], after its spike measures a poll on ~sshfs~.
+Decided. It lands in [[id:item-8][item 8]], after its spike measures a poll on ~sshfs~.
 
 ** TODO [#C] #266 A settings screen for the app and each notebook       :issue:
 :PROPERTIES:
@@ -342,7 +344,7 @@ A feature, not yet in the order of work.
 :ID: followups
 :END:
 
-Follow-ups with no issue yet; each is described in [[file:./notes/follow-ups.org][the follow-ups note]] or the note named.
+These are follow-ups with no issue yet. Each is described in [[file:./notes/follow-ups.org][the follow-ups note]] or the note named.
 
 ** TODO [#B] The drawer reads the shell's rescope state                :followup:
 :PROPERTIES:

@@ -1,6 +1,6 @@
 #+title: Notes
 
-A design note settles one change before it is built; a spike note records what throwaway code found; a brief holds an item's direction until its design note replaces it. Each note's first line says which it is and its status: Draft (not yet signed off), Signed off, Built (its rules are in [[file:../architecture/map.org][the map]]), or Brief. The plan's heading for the item links it. Once a note's change is built and its lasting rules are in [[file:../architecture/][the architecture]], it moves to [[file:./archive/][archive/]], which explains why the code has its shape; git keeps its history.
+A design note settles one change before it is built. A spike note records what throwaway code found. A brief holds an item's direction until its design note replaces it. Each note's first line says which it is and its status: Draft (not yet signed off), Signed off, Built (its rules are in [[file:../architecture/map.org][the map]]), or Brief. The plan's heading for the item links it. Once a note's change is built and its lasting rules are in [[file:../architecture/][the architecture]], it moves to [[file:./archive/][archive/]]. The archive explains why the code has its shape, and git keeps its history.
 
 * Checks for every design note
 
@@ -10,4 +10,4 @@ Every design note for items 5, 6 and 8 checks: does anything other than the buff
 
 Every design note names the tensions on its heading (~:TENSIONS:~) and says, for each, whether it resolves it, defers it (to which step), or only patches it here.
 
-A spike is a throwaway on a ~spike/...~ branch, never opened as a PR; its deliverable is a findings note, and the real build starts in a fresh session from the design note, not the spike's code (~spike~ skill). macOS FSEvents stays implemented from the documentation and untested until a release.
+A spike is a throwaway on a ~spike/...~ branch, never opened as a PR. It produces a findings note. The real build starts in a fresh session from the design note, not the spike's code (~spike~ skill). macOS FSEvents stays implemented from the documentation and untested until a release.

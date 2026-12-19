@@ -11,7 +11,7 @@
 
 * Notes
 
-[[file:./notes/README.org][Notes]] holds design notes, spike notes and briefs for work in progress, and in ~archive/~ the notes of work that is built.
+[[file:./notes/README.org][Notes]] holds design notes, spike notes and briefs for work in progress, and keeps the notes of built work in ~archive/~.
 
 * Guide
 

@@ -2,7 +2,7 @@
 
 In [[file:./map.org][the ownership map]].
 
-Its text: the page's ~Note~ in ~TextPage~, on the UI thread, on the per-key path. Its disk state and save cycle: ~NoteState~ decides, and the one ~DocumentStore~ (a global) runs its effects on ~blocking~. The store reads the page through ~NoteReader~ and tells readers by ~StoreEvent~ (~Saved~, ~Reload~, ~PhaseChanged~). Derived: the header's saving and conflict state, the open note's index entry.
+Its text is the page's ~Note~ in ~TextPage~, on the UI thread, on the per-key path. ~NoteState~ decides its disk state and save cycle, and the one ~DocumentStore~, a global, runs its effects on ~blocking~. The store reads the page through ~NoteReader~ and tells readers by ~StoreEvent~ (~Saved~, ~Reload~, ~PhaseChanged~). Derived: the header's saving and conflict state, the open note's index entry.
 
 * Today
 
