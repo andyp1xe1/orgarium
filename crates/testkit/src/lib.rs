@@ -14,7 +14,7 @@ mod skip;
 mod sources;
 mod steps;
 
-pub use path::under;
+pub use path::{as_written, under};
 #[cfg(unix)]
 pub use read_only::{ReadOnly, read_only};
 pub use rng::{Rng, cases};
