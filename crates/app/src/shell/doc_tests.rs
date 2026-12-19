@@ -51,7 +51,7 @@ fn a_note_opened_by_a_name_with_no_file_gets_its_file_at_once() {
 #[cfg(unix)]
 #[test]
 fn a_note_that_cannot_be_made_does_not_open_and_nothing_is_made() {
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::symlink;
     let dir = tempfile::tempdir().unwrap();
     let (app, work) = app_with_notebook(&real(&dir));
     symlink(work.join("nowhere"), work.join("dangling")).unwrap();
@@ -64,15 +64,11 @@ fn a_note_that_cannot_be_made_does_not_open_and_nothing_is_made() {
 
     let locked = work.join("locked");
     fs::create_dir(&locked).unwrap();
-    let mode = |m| fs::set_permissions(&locked, fs::Permissions::from_mode(m)).unwrap();
-    mode(0o555);
-    if fs::write(locked.join("probe"), "").is_ok() {
-        mode(0o755);
-        let why = "this user writes through a read-only folder";
-        return testkit::skipped("a note in a read-only folder", why);
-    }
+    let Some(read_only) = testkit::read_only(&locked, "a note in a read-only folder") else {
+        return;
+    };
     let failed = ["note.org", "sub/note.org"].map(|rel| open_missing(&app, &under(&locked, rel)));
-    mode(0o755);
+    drop(read_only);
     for (rel, failed) in ["note.org", "sub/note.org"].iter().zip(failed) {
         assert!(failed.is_some(), "{rel} in a read-only folder");
     }

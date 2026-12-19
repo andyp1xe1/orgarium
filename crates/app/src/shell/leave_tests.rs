@@ -184,7 +184,6 @@ fn conflict_on_quit_asks_and_cancel_stays_then_discard_quits_leaving_disk() {
 #[cfg(unix)]
 #[test]
 fn failed_write_on_quit_asks_and_try_again_saves() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let path = root.join("note.org");
@@ -193,20 +192,15 @@ fn failed_write_on_quit_asks_and_try_again_saves() {
     let (shell, cx) = open(&mut app, path.clone());
     cx.simulate_keystrokes(&cmd("end"));
     cx.simulate_input("!");
-    let mode = |m| fs::set_permissions(&root, fs::Permissions::from_mode(m)).unwrap();
-
-    mode(0o555);
-    if fs::write(root.join("probe"), "").is_ok() {
-        mode(0o755);
-        let why = "this user writes through a read-only folder";
-        return testkit::skipped("a failed write on quit", why);
-    }
+    let Some(read_only) = testkit::read_only(&root, "a failed write on quit") else {
+        return;
+    };
     shell.update(cx, |s, cx| s.request_quit(cx));
     cx.run_until_parked();
     assert!(cx.has_pending_prompt(), "a failed write asks");
     assert_eq!(cx.update(|_, cx| quit_count_for_test(cx)), 0);
 
-    mode(0o755);
+    drop(read_only);
     cx.simulate_prompt_answer("Try again");
     cx.run_until_parked();
     assert_eq!(fs::read_to_string(&path).unwrap(), "start!");

@@ -315,7 +315,7 @@ fn free_name_creators_skip_case_twins() {
 #[cfg(unix)]
 #[test]
 fn an_empty_note_that_cannot_be_made_is_an_error_and_leaves_nothing() {
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::symlink;
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     symlink(d.join("nowhere"), d.join("dangling")).unwrap();
@@ -324,18 +324,14 @@ fn an_empty_note_that_cannot_be_made_is_an_error_and_leaves_nothing() {
 
     let locked = d.join("locked");
     fs::create_dir(&locked).unwrap();
-    let mode = |m| fs::set_permissions(&locked, fs::Permissions::from_mode(m)).unwrap();
-    mode(0o555);
-    if fs::write(locked.join("probe"), "").is_ok() {
-        mode(0o755);
-        let why = "this user writes through a read-only folder";
-        return testkit::skipped("a note in a read-only folder", why);
-    }
+    let Some(read_only) = testkit::read_only(&locked, "a note in a read-only folder") else {
+        return;
+    };
     let made = [
         create_empty_note(&locked.join("note.org")),
         create_empty_note(&locked.join("sub").join("note.org")),
     ];
-    mode(0o755);
+    drop(read_only);
     for made in made {
         assert_eq!(made.unwrap_err().kind(), ErrorKind::PermissionDenied);
     }
