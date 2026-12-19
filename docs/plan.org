@@ -56,7 +56,7 @@ In order. Each entry links the heading it works on.
 :LINKS: [[id:item-4b][4b]]
 :END:
 
-*4b's design note*, from ~view-state.org~, after 4a lands. It states the T3 rule, "whatever holds a key hears when it goes", and adds it to the map's principles with the note (owner's call, 2026-12-19), since 4b is the first step to build on it ([[id:tension-t3][T3]]).
+*4b's design note*, from ~view-state.org~, after 4a lands. It states the T3 rule, "whatever holds a key hears when it goes", and adds it to the map's principles with the note, since 4b is the first step to build on it ([[id:tension-t3][T3]]).
 
 ** DONE [#A] A small PR beside 4a                                       :queue:proposed:
 :PROPERTIES:
@@ -92,18 +92,18 @@ Once #248 is merged: pull ~main~ in the main checkout; delete the untracked root
 :ID: queue-followup-260
 :BRANCH: review-leftovers-260
 :PR: [[https://github.com/andyp1xe1/orgarium/pull/262][#262]]
-:NEXT-STEP: review fixes in progress 2026-12-19 on the local branch (worktree ~.claude/worktrees/agent-aa155f381485facae~): leftover copies of ~under~, one read-only-folder helper in ~testkit~ that restores on panic, a wider ~joins~ check, the convention in ~CONTRIBUTING.org~, a deliberate mixed-separator test restored (~shown_tests.rs~, from 61193e5). Then review the diff, ~make check~, push to #262; the owner merges
+:NEXT-STEP: review fixes in progress on the local branch (worktree ~.claude/worktrees/agent-aa155f381485facae~): leftover copies of ~under~, one read-only-folder helper in ~testkit~ that restores on panic, a wider ~joins~ check, the convention in ~CONTRIBUTING.org~, a deliberate mixed-separator test restored (~shown_tests.rs~, from 61193e5). Then review the diff, ~make check~, push to #262; the owner merges
 :LINKS: [[id:queue-small-pr][the small PR]] [[id:followup-drawer-wait][the drawer's wait]] [[id:followup-rescope-answer][answering a rescope]]
 :END:
 
-Started 2026-12-19. Review findings #260 left in its description instead of fixing: the drawer reveals the shown note in one place and once (~leave_shown_on~ ran twice on ~Rescoped~, and ~ensure_drawer_view~ repeated the reveal); a test that an open which cannot make its note (a read-only folder) reports an error and makes nothing; tests build paths with the platform's separator through a ~testkit~ helper, and ~make check~ fails on a ~join~ of a literal holding ~/~ (the bug of #260's first Windows run). Its design halves sit under [[id:step-value-state][a value and its state]]. The case tests still check nothing on a case-insensitive disk (macOS, Windows), where a twin cannot exist.
+Review findings #260 left in its description instead of fixing: the drawer reveals the shown note in one place and once (~leave_shown_on~ ran twice on ~Rescoped~, and ~ensure_drawer_view~ repeated the reveal); a test that an open which cannot make its note (a read-only folder) reports an error and makes nothing; tests build paths with the platform's separator through a ~testkit~ helper, and ~make check~ fails on a ~join~ of a literal holding ~/~ (the bug of #260's first Windows run). Its design halves sit under [[id:step-value-state][a value and its state]]. The case tests still check nothing on a case-insensitive disk (macOS, Windows), where a twin cannot exist.
 
 ** TODO [#A] Tidy the docs                                              :queue:
 :PROPERTIES:
 :ID: queue-docs-tidy
 :END:
 
-Raised by the owner 2026-12-19: ~docs/~ and ~docs/design/~ mix the map, user docs, conventions, design notes that are built, live or drafts, spikes and a survey, and are hard to manage. Pending, after both PRs of 2026-12-19 (#261, #262) merge, and not inside a feature PR. First a read-only inventory (each doc's kind, status, what links to it, what is out of date), brought to the owner as a proposal: a built note's lasting rules move into the map and the note is archived or deleted (git keeps it); a spike's findings fold into the note it fed; each live note gets a status and is linked from its plan heading. Then one PR that moves and trims, kept apart from content changes.
+~docs/~ and ~docs/design/~ mix the map, user docs, conventions, design notes that are built, live or drafts, spikes and a survey, and are hard to manage. Pending, after #261 and #262 merge, and not inside a feature PR. First a read-only inventory (each doc's kind, status, what links to it, what is out of date), brought to the owner as a proposal: a built note's lasting rules move into the map and the note is archived or deleted (git keeps it); a spike's findings fold into the note it fed; each live note gets a status and is linked from its plan heading. Then one PR that moves and trims, kept apart from content changes.
 
 * Goal
 :PROPERTIES:
@@ -323,7 +323,7 @@ Noted 2026-12-19, before item 8's notes: *a value and its state* (T1, #257). A s
 :PR: [[https://github.com/andyp1xe1/orgarium/pull/260][#260]]
 :END:
 
-From #260's architecture review, 2026-12-19. ~drawer.awaiting_rescope~ is a frame-side copy of the shell's ~pending_rescope~, written in three places (~on_config~, ~sync_drawer~, ~on_rescoped~): two sources of truth for one fact, the shape #256 came from. Cleaner: ~lit()~, ~view_of~ and ~back_to_lit~ read ~Shell::rescoping~ directly, and the frame keeps its own flag only for the moment after a roots change before the shell has heard of it. Not done in #260 because it reworks the drawer's state; settle it with the value-and-state note, which may give the rescope's state one published shape.
+From #260's architecture review. ~drawer.awaiting_rescope~ is a frame-side copy of the shell's ~pending_rescope~, written in three places (~on_config~, ~sync_drawer~, ~on_rescoped~): two sources of truth for one fact, the shape #256 came from. Cleaner: ~lit()~, ~view_of~ and ~back_to_lit~ read ~Shell::rescoping~ directly, and the frame keeps its own flag only for the moment after a roots change before the shell has heard of it. Not done in #260 because it reworks the drawer's state; settle it with the value-and-state note, which may give the rescope's state one published shape.
 
 **** TODO [#B] Nothing drops a pending rescope without answering        :followup:ui:
 :PROPERTIES:
@@ -332,7 +332,7 @@ From #260's architecture review, 2026-12-19. ~drawer.awaiting_rescope~ is a fram
 :PR: [[https://github.com/andyp1xe1/orgarium/pull/260][#260]]
 :END:
 
-From #260's architecture review, 2026-12-19. The drawer waits for ~Rescoped~, so every place that drops ~Shell::pending_rescope~ must emit ~Rescoped~ or retire the shell (today ~rescope~, ~commit_open~, ~on_path_moved~, ~retire~; written down in ~config-owner.org~), and the wait relies on GPUI handing events over after the update that emits them. Nothing enforces the first: a new place that drops the task without answering leaves a window waiting for ever. Wanted: one door (T4), e.g. the pending rescope as a value whose drop or completion is the answer, so the rule cannot be broken, or at least a test that fails when it is. Belongs with the value-and-state note.
+From #260's architecture review. The drawer waits for ~Rescoped~, so every place that drops ~Shell::pending_rescope~ must emit ~Rescoped~ or retire the shell (today ~rescope~, ~commit_open~, ~on_path_moved~, ~retire~; written down in ~config-owner.org~), and the wait relies on GPUI handing events over after the update that emits them. Nothing enforces the first: a new place that drops the task without answering leaves a window waiting for ever. Wanted: one door (T4), e.g. the pending rescope as a value whose drop or completion is the answer, so the rule cannot be broken, or at least a test that fails when it is. Belongs with the value-and-state note.
 
 *** TODO [#B] The mirror stance                                        :note:boundary:
 :PROPERTIES:
@@ -370,7 +370,7 @@ Every design note for items 4 to 9 checks: does each owner it adds or changes pu
 
 Every design note for items 5, 6 and 8 checks: does anything other than the buffer own an open note's text, undo or parsed document? Does per-view state hold anything that belongs to the model? Is an open note's content read from disk a second time?
 
-Every design note names the tensions on its heading (~:TENSIONS:~) and says, for each, whether it resolves it, defers it (to which step), or only patches it here. Added 2026-12-19 so a tension is designed once rather than patched item by item.
+Every design note names the tensions on its heading (~:TENSIONS:~) and says, for each, whether it resolves it, defers it (to which step), or only patches it here.
 
 A spike is a throwaway on a ~spike/...~ branch, never opened as a PR; its deliverable is a findings note, and the real build starts in a fresh session from the design note, not the spike's code (~spike~ skill). macOS FSEvents stays implemented from the documentation and untested until a release.
 
@@ -428,7 +428,7 @@ Names unique ignoring case took three passes, each finding creators that skipped
 ** T5: No atomic step across a source and memory                           :tension:
 :PROPERTIES:
 :ID: tension-t5
-:STATUS: accepted (owner agreed 2026-12-19: no design step of its own)
+:STATUS: accepted
 :OPEN: none; item 6's note states where the source and memory disagree during a command
 :LANDS: [[id:item-6][item 6]]
 :END:
