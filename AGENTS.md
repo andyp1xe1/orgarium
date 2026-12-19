@@ -10,7 +10,7 @@ Follow CONTRIBUTING.org.
 - A question gets an answer and, at most, a proposal. Change files or start work only when asked.
 - Open a request for sign-off in plain words: what the owner will notice, what could go wrong, and what they decide. Detail comes after.
 - Fix small review findings in the same change instead of noting them for later. Judge for yourself what blocks, and stop reviewing when the owner says it is enough.
-- Each piece of guidance lives in one place: this file steers in general, CONTRIBUTING.org holds the conventions, `docs/architecture.org` the principles and owners, and the skills the procedures. Point to it instead of restating it.
+- Each piece of guidance lives in one place: this file steers in general, CONTRIBUTING.org holds the conventions, `docs/architecture.org` the principles and owners, `docs/plan.org` the order of work and its state, and the skills the procedures. Point to it instead of restating it.
 
 ## Hard rules
 
