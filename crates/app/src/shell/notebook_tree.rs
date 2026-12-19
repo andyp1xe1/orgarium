@@ -212,17 +212,18 @@ impl NotebookTree {
     }
 
     pub(super) fn on_path_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
-        if let Some(next) = (self.current.as_ref()).and_then(|c| notebook::remap_path(c, from, to))
-        {
-            self.current = Some(next);
-        }
-        let moved = |id: &str| {
-            let row = match self.row(id)? {
-                Row::Note(p) => Row::Note(notebook::remap_path(&p, from, to)?),
-                Row::Folder(p) => Row::Folder(notebook::remap_path(&p, from, to)?),
-            };
-            let (Row::Note(p) | Row::Folder(p)) = &row;
-            p.starts_with(&self.folder).then(|| self.id(&row))
+        let follow = |p: &mut Option<PathBuf>| {
+            *p = p
+                .take()
+                .map(|c| notebook::remap_path(&c, from, to).unwrap_or(c));
+        };
+        follow(&mut self.current);
+        follow(&mut self.pending_new_note);
+        let moved = |id: &str| match self.row(id)? {
+            Row::Note(p) => Some(self.id(&Row::Note(notebook::remap_path(&p, from, to)?))),
+            Row::Folder(p) => (notebook::remap_path(&p, from, to))
+                .filter(|p| p.starts_with(&self.folder))
+                .map(|p| self.id(&Row::Folder(p))),
         };
         self.list.update(cx, |l, cx| l.remap(moved, cx));
     }

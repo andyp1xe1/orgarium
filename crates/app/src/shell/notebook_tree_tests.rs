@@ -1,7 +1,10 @@
+use super::files::{Spot, move_path};
+use super::notebook_commands::NEW_NOTE_ID;
 use super::notebook_commands_tests::{
     blur, page_on_plan, rescan, selected, with_page, with_page_in,
 };
 use super::registry::recent;
+use super::report_tests::alerted;
 use super::tests::{app, real};
 use gpui::VisualTestContext;
 use gpui::{Modifiers, MouseButton, point, px};
@@ -321,4 +324,67 @@ fn partials(work: &Path, done: &notebook::Complete) -> [std::sync::Arc<notebook:
         at(Progress::Listed, &[], from_walk.collect()),
         at(Progress::CatchingUp, done.notes(), vec![found]),
     ]
+}
+
+fn move_now(work: &Path, from: &Path, to: &Path, cx: &mut VisualTestContext) {
+    let (root, from, to) = (work.to_path_buf(), from.to_path_buf(), to.to_path_buf());
+    let done = std::rc::Rc::new(std::cell::Cell::new(None));
+    let put = done.clone();
+    cx.update(|_, cx| {
+        let task = move_path(root, from, Spot::Exact(to), runtime::Links::AsWritten, cx);
+        cx.spawn(async move |_| put.set(Some(task.await.is_ok())))
+            .detach();
+    });
+    cx.run_until_parked();
+    assert_eq!(done.get(), Some(true), "the move went through");
+}
+
+fn marked(cx: &mut VisualTestContext, name: &str) -> bool {
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    cx.update(|_, cx| (cx.global::<Controls>().marks.iter()).any(|(n, _)| n.as_ref() == name))
+}
+
+#[test]
+fn a_new_note_being_named_follows_its_folder_moving() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    tree(&frame, cx);
+    let meetings = work.join("meetings");
+    with_page_in(&frame, cx, |p, w, cx| p.new_note(meetings.clone(), w, cx));
+    cx.run_until_parked();
+    move_now(&work, &meetings, &work.join("meet"), cx);
+    let editing = with_page(&frame, cx, |p, cx| p.list.read(cx).editing());
+    assert_eq!(editing.as_deref(), Some(NEW_NOTE_ID));
+    cx.simulate_input("Hello");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(alerted(cx), None);
+    assert!(!meetings.exists(), "the moved folder is not made again");
+}
+
+#[test]
+fn the_current_note_moved_out_of_the_tree_is_no_longer_marked_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    let plan = under(&work, "meetings/plan.org");
+    let id = format!("row-{}", runtime::encode_path(&plan));
+    with_page(&frame, cx, |p, cx| p.reveal_note(&plan, cx));
+    cx.run_until_parked();
+    blur(cx);
+    assert!(marked(cx, &id), "the current note is marked");
+    let outside = dir.path().join("elsewhere");
+    fs::create_dir_all(&outside).unwrap();
+    let outside = outside.canonicalize().unwrap().join("plan.org");
+    with_page(&frame, cx, |p, cx| p.on_path_moved(&plan, &outside, cx));
+    fs::rename(&plan, &outside).unwrap();
+    fs::write(&plan, "#+title: A new plan\n").unwrap();
+    rescan(&frame, cx);
+    blur(cx);
+    assert!(
+        !marked(cx, &id),
+        "a new note at the old path is not the current one"
+    );
 }
