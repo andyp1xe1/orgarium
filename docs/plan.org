@@ -52,6 +52,7 @@ Write [[id:item-4b][4b]]'s design note from ~view-state.org~ after 4a lands. It 
 :PROPERTIES:
 :ID: queue-docs-tidy
 :BRANCH: docs-tidy
+:PR: [[https://github.com/andyp1xe1/orgarium/pull/270][#270]]
 :END:
 
 It puts the docs in four folders, makes this plan a tracker, splits the ownership map into one doc per concept, and archives built notes. Next, the owner merges the PR.
