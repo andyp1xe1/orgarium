@@ -87,6 +87,15 @@ In order. Each entry links the heading it works on.
 
 Once #248 is merged: pull ~main~ in the main checkout; delete the untracked root ~plan.org~ (the working copy until then) and the ~index-plan.org~ pointer; remove their two lines (~/plan.org~, ~/index-plan.org~) from ~.git/info/exclude~; change the ~plan~ skill to drop "until that merges"; merge ~main~ into the next branch (PR 2's) before going on. Done 2026-12-19; PR 2 had no branch yet, so it starts from ~main~.
 
+** DOING [#A] Follow-up to #260's reviews                               :queue:
+:PROPERTIES:
+:ID: queue-followup-260
+:BRANCH: review-leftovers-260
+:LINKS: [[id:queue-small-pr][the small PR]] [[id:followup-drawer-wait][the drawer's wait]] [[id:followup-rescope-answer][answering a rescope]]
+:END:
+
+Started 2026-12-19. Review findings #260 left in its description instead of fixing: the drawer reveals the shown note in one place and once (~leave_shown_on~ ran twice on ~Rescoped~, and ~ensure_drawer_view~ repeated the reveal); a test that an open which cannot make its note (a read-only folder) reports an error and makes nothing; tests build paths with the platform's separator through a ~testkit~ helper, and ~make check~ fails on a ~join~ of a literal holding ~/~ (the bug of #260's first Windows run). Its design halves sit under [[id:step-value-state][a value and its state]]. The case tests still check nothing on a case-insensitive disk (macOS, Windows), where a twin cannot exist.
+
 * Goal
 :PROPERTIES:
 :ID: goal
@@ -108,6 +117,7 @@ The reviews showed two families of bugs: partial data taken for complete, and ne
 Each item runs in this order: its spike, if it has one; a design note; then the PRs.
 
 The ownership map lives in ~docs/architecture.org~; each gap it marks "Today" links its issue, and each item below names the issues it covers. This plan does not repeat the gaps.
+
 
 ** DONE 1. Groundwork                                                  :item:map:
 :PROPERTIES:
@@ -296,6 +306,24 @@ Noted 2026-12-17, not yet designed: widen item 7 into the capabilities seam. Sur
 :END:
 
 Noted 2026-12-19, before item 8's notes: *a value and its state* (T1, #257). A short spike first (does a library or GPUI pattern cover it?), then a design note on publishing a derived value with what it was derived from and whether it is settled, pending, or has lost track, so readers wait, do without, or show the last good value the same way. The tree service, the indexer and the rescope use it (~awaiting_rescope~ #256, ~LoadedNote~'s config, ~covers~, ~FirstScan~, ~pending_refresh~).
+
+**** TODO [#B] The drawer reads the shell's rescope state                :followup:ui:
+:PROPERTIES:
+:ID: followup-drawer-wait
+:TENSIONS: [[id:tension-t1][T1]]
+:PR: [[https://github.com/andyp1xe1/orgarium/pull/260][#260]]
+:END:
+
+From #260's architecture review, 2026-12-19. ~drawer.awaiting_rescope~ is a frame-side copy of the shell's ~pending_rescope~, written in three places (~on_config~, ~sync_drawer~, ~on_rescoped~): two sources of truth for one fact, the shape #256 came from. Cleaner: ~lit()~, ~view_of~ and ~back_to_lit~ read ~Shell::rescoping~ directly, and the frame keeps its own flag only for the moment after a roots change before the shell has heard of it. Not done in #260 because it reworks the drawer's state; settle it with the value-and-state note, which may give the rescope's state one published shape.
+
+**** TODO [#B] Nothing drops a pending rescope without answering        :followup:ui:
+:PROPERTIES:
+:ID: followup-rescope-answer
+:TENSIONS: [[id:tension-t1][T1]] [[id:tension-t4][T4]]
+:PR: [[https://github.com/andyp1xe1/orgarium/pull/260][#260]]
+:END:
+
+From #260's architecture review, 2026-12-19. The drawer waits for ~Rescoped~, so every place that drops ~Shell::pending_rescope~ must emit ~Rescoped~ or retire the shell (today ~rescope~, ~commit_open~, ~on_path_moved~, ~retire~; written down in ~config-owner.org~), and the wait relies on GPUI handing events over after the update that emits them. Nothing enforces the first: a new place that drops the task without answering leaves a window waiting for ever. Wanted: one door (T4), e.g. the pending rescope as a value whose drop or completion is the answer, so the rule cannot be broken, or at least a test that fails when it is. Belongs with the value-and-state note.
 
 *** TODO [#B] The mirror stance                                        :note:boundary:
 :PROPERTIES:
