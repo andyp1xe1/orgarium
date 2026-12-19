@@ -36,7 +36,7 @@ serde = { version = "1", features = ["derive"] }
 ignore = "0.4"
 gpui = { package = "gpui-pre", version = "=0.3.6" }
 gpui_base = { package = "gpui-base", version = "=0.6.6" }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.6", features = ["wayland", "x11"] }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.6", features = ["font-kit", "wayland", "x11"] }
 
 # Smaller builds: line tables for our crates (backtraces still name lines),
 # no debug info for dependencies.
