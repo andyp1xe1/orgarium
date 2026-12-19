@@ -100,7 +100,6 @@ fn id_of(drawer: &BlockKind) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// Each `ID` property of a property drawer, with its line in the block's source.
 fn id_properties(kind: &BlockKind) -> impl Iterator<Item = (usize, &Property)> {
     let props = match kind {
         BlockKind::Drawer(d) => match &d.body {
@@ -114,7 +113,6 @@ fn id_properties(kind: &BlockKind) -> impl Iterator<Item = (usize, &Property)> {
         .filter(|(_, p)| p.key.eq_ignore_ascii_case("id"))
 }
 
-/// Where each `ID` property of a property drawer sits in the text `doc` was parsed from.
 pub fn id_lines(doc: &Document) -> Vec<(Range<usize>, &Property)> {
     let mut out = Vec::new();
     let mut pos = doc.leading.len();
