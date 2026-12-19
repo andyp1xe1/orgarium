@@ -28,7 +28,10 @@ fn the_id_lines_are_the_ids_the_index_reads_and_no_other_line() {
         .map(|(at, p)| (&text[at], p.value.as_str()))
         .collect();
     assert_eq!(lines, [(":ID: a\n", "a"), ("\t:id:   b\r\n", "b")]);
-    let ids: Vec<_> = notes_in(&doc, Path::new("n.org")).into_iter().map(|n| n.id).collect();
+    let ids: Vec<_> = notes_in(&doc, Path::new("n.org"))
+        .into_iter()
+        .map(|n| n.id)
+        .collect();
     assert_eq!(ids, [Some("a".to_owned()), Some("b".to_owned())]);
 }
 
