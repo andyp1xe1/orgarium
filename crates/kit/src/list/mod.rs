@@ -3,17 +3,18 @@ mod cut;
 mod drag;
 mod order;
 mod row;
+mod rows;
 mod view;
 use crate::{Check, Hint, Icon, PromptEvent, PromptField};
 pub(crate) use drag::Dragged;
 pub use drag::Moves;
-pub use order::LiveOrder;
 use gpui::{
     App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Pixels, Point,
     ScrollStrategy, SharedString, Subscription, Window, actions,
 };
 use gpui_base::actions::Confirm;
 use gpui_base::{TreeEvent, TreeItem, TreeState};
+pub use order::LiveOrder;
 use std::cell::{Cell as Slot, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -142,6 +143,7 @@ pub struct ListState {
     parents: HashMap<SharedString, SharedString>,
     folders: HashSet<SharedString>,
     rows: Rc<[Row]>,
+    renamed: HashMap<SharedString, SharedString>,
     pub(crate) expanded: Rc<RefCell<HashSet<SharedString>>>,
     sort: Option<(usize, bool)>,
     pub(crate) editing: Rc<RefCell<Option<Editing>>>,
@@ -171,6 +173,7 @@ impl ListState {
             parents: HashMap::new(),
             folders: HashSet::new(),
             rows: Rc::new([]),
+            renamed: HashMap::new(),
             expanded: Rc::default(),
             sort: None,
             editing: Rc::default(),
@@ -185,67 +188,9 @@ impl ListState {
         }
     }
 
-    pub fn set_rows(&mut self, rows: &[Row], cx: &mut Context<Self>) {
-        self.rows = rows.into();
-        self.rebuild(cx);
-        self.tree.update(cx, |tree, _| {
-            if let Some(ix) = tree.selected_index() {
-                tree.scroll_to_item(ix, ScrollStrategy::Nearest);
-            }
-        });
-    }
-
-    fn rebuild(&mut self, cx: &mut Context<Self>) {
-        let selected = self.selected(cx);
-        let mut drawn = HashMap::new();
-        self.parents.clear();
-        self.folders.clear();
-        let rows = self.rows.clone();
-        let items: Vec<TreeItem> = rows
-            .iter()
-            .map(|r| self.item(r, None, &mut drawn))
-            .collect();
-        *self.drawn.borrow_mut() = drawn;
-        self.tree.update(cx, |tree, cx| {
-            tree.set_items(items, cx);
-            if let Some(id) = selected {
-                tree.set_selected_item(Some(&TreeItem::new(id, "")), cx);
-            }
-        });
-        cx.notify();
-    }
-
-    fn item(
-        &mut self,
-        row: &Row,
-        parent: Option<&SharedString>,
-        drawn: &mut HashMap<SharedString, Drawn>,
-    ) -> TreeItem {
-        let shown = Drawn {
-            cells: row.cells.clone(),
-            icon: row.icon,
-            folder: row.folder,
-        };
-        drawn.insert(row.id.clone(), shown);
-        if let Some(parent) = parent {
-            self.parents.insert(row.id.clone(), parent.clone());
-        }
-        if row.folder || !row.children.is_empty() {
-            self.folders.insert(row.id.clone());
-        }
-        let label = row.cells.first().map(Cell::text).unwrap_or_default();
-        let children: Vec<TreeItem> = row
-            .children
-            .iter()
-            .map(|c| self.item(c, Some(&row.id), drawn))
-            .collect();
-        TreeItem::new(row.id.clone(), label)
-            .expanded(self.expanded.borrow().contains(&row.id))
-            .children(children)
-    }
-
     pub fn selected(&self, cx: &App) -> Option<SharedString> {
-        self.tree.read(cx).selected_item().map(|i| i.id.clone())
+        let id = self.tree.read(cx).selected_item().map(|i| &i.id)?;
+        Some(self.renamed.get(id).unwrap_or(id).clone())
     }
 
     pub fn select(&mut self, id: &SharedString, cx: &mut Context<Self>) {

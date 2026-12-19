@@ -114,7 +114,7 @@ pub(super) fn row(
         .children(cells)
         .children(buttons(&id, selected, look, ask))
         .when(editing.is_some(), |f| {
-            let drawn = look.edit_drawn.clone();
+            let drawn = look.editing_drawn.clone();
             f.child(canvas(move |_, _, _| drawn.set(true), |_, _, _, _| {}).absolute())
         });
     div()

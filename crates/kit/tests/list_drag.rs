@@ -202,7 +202,7 @@ fn a_drag_lights_the_folder_it_would_land_in_with_its_rows_and_nothing_where_it_
         ..leaf("g")
     };
     let rows = vec![g, folder("f", vec![leaf("c")]), leaf("a")];
-    set_rows(&h, rows, cx);
+    update_rows(&h, rows, cx);
     assert_eq!(lit(cx), ["drop-g"], "the rows changed under the pointer");
 }
 

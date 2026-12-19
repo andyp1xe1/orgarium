@@ -231,7 +231,7 @@ impl Dashboard {
         let shown = sort
             .and_then(|(key, last_first)| Some((keys.iter().position(|k| *k == key)?, last_first)));
         self.recent.update(cx, |l, cx| {
-            l.set_rows(&rows, cx);
+            l.update_rows(&rows, cx);
             if let Some((column, last_first)) = shown {
                 l.sorted(column, last_first, cx);
             }

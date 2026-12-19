@@ -79,7 +79,7 @@ pub fn open(cx: &mut TestAppContext, rows: Vec<Row>) -> (Entity<Harness>, &mut V
         })
         .detach();
         list.update(cx, |l, cx| {
-            l.set_rows(&rows, cx);
+            l.reset_rows(&rows, cx);
             l.set_moves(Some(Box::new(|_, _| true)), cx);
             l.focus(window, cx);
         });
@@ -104,8 +104,10 @@ pub fn events(h: &Entity<Harness>, cx: &mut VisualTestContext) -> Vec<ListEvent>
     h.update(cx, |h, _| std::mem::take(&mut h.events))
 }
 
-pub fn set_rows(h: &Entity<Harness>, rows: Vec<Row>, cx: &mut VisualTestContext) {
-    h.update(cx, |h, cx| h.list.update(cx, |l, cx| l.set_rows(&rows, cx)));
+pub fn update_rows(h: &Entity<Harness>, rows: Vec<Row>, cx: &mut VisualTestContext) {
+    h.update(cx, |h, cx| {
+        h.list.update(cx, |l, cx| l.update_rows(&rows, cx))
+    });
     cx.run_until_parked();
 }
 

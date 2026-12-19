@@ -383,7 +383,7 @@ impl NotebookTree {
         let shows = (self.reveal.as_ref()).is_some_and(|id| row_shown(is_tree, id, &kept, dirs));
         let reveal = if shows { self.reveal.take() } else { None };
         self.list.update(cx, |l, cx| {
-            l.set_rows(&rows, cx);
+            l.update_rows(&rows, cx);
             if let Some(at) = at {
                 l.sorted(at, last_first, cx);
             }

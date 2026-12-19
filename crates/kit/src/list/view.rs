@@ -93,7 +93,7 @@ pub(super) struct Look {
     pub(super) anchor: Rc<std::cell::Cell<Option<gpui::Point<gpui::Pixels>>>>,
     pub(super) band: HashSet<SharedString>,
     pub(super) cut: Option<SharedString>,
-    pub(super) edit_drawn: Rc<std::cell::Cell<bool>>,
+    pub(super) editing_drawn: Rc<std::cell::Cell<bool>>,
 }
 
 impl Look {
@@ -123,7 +123,7 @@ impl RenderOnce for List {
             anchor: s.anchor.clone(),
             band: s.band(&landing),
             cut: s.cut.clone(),
-            edit_drawn: Rc::default(),
+            editing_drawn: Rc::default(),
         };
         let offscreen = offscreen_prompt(&look);
         let (to_top, movable) = (landing == Some(None), look.movable);
@@ -242,7 +242,7 @@ impl RenderOnce for List {
 }
 
 fn offscreen_prompt(look: &Look) -> impl IntoElement + use<> {
-    let (drawn, editing, p) = (look.edit_drawn.clone(), look.editing.clone(), look.p);
+    let (drawn, editing, p) = (look.editing_drawn.clone(), look.editing.clone(), look.p);
     canvas(
         move |bounds, window, cx| {
             if drawn.get() {

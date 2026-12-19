@@ -16,7 +16,7 @@ impl ListState {
         }
         self.cut = id;
         if shut {
-            self.rebuild(cx);
+            self.rebuild(true, cx);
         }
         cx.notify();
     }
