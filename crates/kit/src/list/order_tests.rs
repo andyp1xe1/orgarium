@@ -2,6 +2,14 @@ use super::LiveOrder;
 use std::cmp::Ordering;
 
 type Order = LiveOrder<String>;
+type Case = (
+    &'static str,
+    &'static [&'static str],
+    Step,
+    &'static [&'static str],
+    bool,
+);
+type Step = fn(&mut Order) -> bool;
 
 fn order(keys: &[&str]) -> Order {
     let mut order = Order::default();
@@ -21,8 +29,8 @@ fn by_name(a: &String, b: &String) -> Ordering {
     name(a).cmp(name(b)).then(a.cmp(b))
 }
 
-fn siblings(a: &String, b: &String) -> bool {
-    parent(a) == parent(b)
+fn siblings<K: AsRef<str>>(a: &K, b: &K) -> bool {
+    parent(a.as_ref()) == parent(b.as_ref())
 }
 
 fn any(_: &String, _: &String) -> bool {
@@ -43,8 +51,7 @@ fn owned(keys: &[&str]) -> Vec<String> {
 
 #[test]
 fn keys_stay_where_they_are_until_added_removed_or_sorted_again() {
-    type Step = fn(&mut Order) -> bool;
-    let cases: [(&str, &[&str], Step, &[&str], bool); 10] = [
+    let cases: [Case; 10] = [
         (
             "a pure update leaves the order alone",
             &["c", "a", "b"],
