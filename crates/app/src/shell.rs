@@ -26,6 +26,8 @@ mod drawer_pin_tests;
 mod drawer_preview_tests;
 #[cfg(test)]
 mod drawer_tests;
+#[cfg(test)]
+mod drawer_typing_tests;
 mod drawer_view;
 mod files;
 #[cfg(test)]

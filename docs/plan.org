@@ -340,6 +340,14 @@ Decided. It lands in [[id:item-8][item 8]], after its spike measures a poll on ~
 
 A feature, not yet in the order of work.
 
+** TODO [#B] #275 Typing on a drawer row guesses which keys are text :issue:spike:ui:
+:PROPERTIES:
+:ID: issue-drawer-text-input
+:ISSUE: [[https://github.com/andyp1xe1/orgarium/issues/275][#275]]
+:END:
+
+A spike tries a text input on a drawer row, on the Windows PC and a Mac, then a PR replaces ~type_into_note~'s modifier rule.
+
 * Follow-ups
 :PROPERTIES:
 :ID: followups

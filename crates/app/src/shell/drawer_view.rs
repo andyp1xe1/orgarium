@@ -5,7 +5,8 @@ use super::notebook_tree::NotebookTree;
 use super::spine::WIDTH;
 use gpui::{
     AnyElement, Context, Entity, EntityInputHandler, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Styled, Window, canvas, div, prelude::FluentBuilder, px,
+    KeyDownEvent, Modifiers, ParentElement, Styled, Window, canvas, div, prelude::FluentBuilder,
+    px,
 };
 use note_page::style;
 use runtime::spine::Key;
@@ -15,7 +16,8 @@ impl Frame {
     /// Typing while a row keeps the keys turns to the note shown, and what is typed goes in.
     fn type_into_note(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = &e.keystroke.modifiers;
-        let text = (e.keystroke.key_char.clone()).filter(|_| !(m.control || m.alt || m.platform));
+        let text = (e.keystroke.key_char.clone())
+            .filter(|_| e.prefer_character_input || m.is_subset_of(&Modifiers::shift()));
         let (Some(text), Some(shell), Some(tree)) = (text, self.shell(), self.drawer.tree()) else {
             return;
         };
