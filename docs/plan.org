@@ -219,7 +219,7 @@ Item 3 of ~live-list.org~'s PR split.
 :TENSIONS: [[id:tension-t1][T1]] [[id:tension-t4][T4]] [[id:tension-tb][TB]]
 :END:
 
-Item 4 of ~live-list.org~'s PR split; settles ~covers~ against [[id:stance-mirror][the mirror stance]]. Decided 2026-12-19 for #254: the ignore rules travel with the index snapshot. Each published snapshot carries the ~Filter~ it was built under, ~covers~ answers from the snapshot's ~Filter~, and a rules-only change (a ~.gitignore~ edit that lists or drops no note) publishes a new snapshot and an ~IndexChanged~, so readers hear it. Chosen over ~covers~ answering ~None~ during a rescan with an event of its own, which would add one more flag of the kind [[id:three-moves][the three moves]]' move 1 removes. The PR starts by amending ~live-list.org~'s PR 4 part and the map's /Ignore rules/ and /Index snapshot/ entries, reviewed and signed off before code; its test edits a ~.gitignore~ during a rescan.
+Item 4 of ~live-list.org~'s PR split; settles ~covers~ against [[id:stance-mirror][the mirror stance]]. Decided 2026-12-19 for #254: the ignore rules travel with the index snapshot. Each published snapshot carries the ~Filter~ it was built under, ~covers~ answers from the snapshot's ~Filter~, and a rules-only change (a ~.gitignore~ edit that lists or drops no note) publishes a new snapshot and an ~IndexChanged~, so readers hear it. Chosen over ~covers~ answering ~None~ during a rescan with an event of its own, which would add one more flag of the kind [[id:three-moves][the three moves]]' move 1 removes. The PR starts by amending ~live-list.org~'s PR 4 part and the map's /Ignore rules/ and /Index snapshot/ entries, reviewed and signed off before code; its test edits a ~.gitignore~ during a rescan. Decided the same day for #253: in a notebook folder only a lowercase ~.org~ file is a note, and every other file stays in the index as one of its ~others~, so links to images, PDFs and diagrams still resolve; one function in ~notes~ answers "is this a note" for ~Scope::walk~, ~Filter::covers~ and ~copy.rs~. Whether a file opened directly that is not ~.org~ is a note moves to [[id:item-cli][the command line, revised]].
 
 *** TODO [#A] 4b, kept pages and navigation                            :item:ui:
 :PROPERTIES:
@@ -360,6 +360,14 @@ Optional, after the mirror stance works without it. A ~git switch~, ~pull~ or ~c
 :END:
 
 *The cache*, when notebooks grow or instant cold starts are wanted; its writer and the recent notes' writer are instances of the service primitive, and the same newest-wins writer takes ~ui_state~ and the config edits, which today write unordered (#220). Spike first: the first draw at launch, from the cache or after the walk, built both ways and used for a day. Details: /The cache/.
+
+** TODO [#B] 10. The command line, revised                              :item:ui:runtime:
+:PROPERTIES:
+:ID: item-cli
+:DRAFTS: [[id:issue-draft-e][#253]]
+:END:
+
+Noted 2026-12-19 by the owner, after items 6 to 8. What ~orgarium PATH...~ does for each kind of path: a note, a file that is not ~.org~ (#253's loose case), a folder, a path that does not exist (today it becomes an empty note), a path inside or outside a notebook. Today every argument is taken as a note (~crates/app/src/cli.rs~); a folder handed to a running app fails there with "Is a directory" in that app's log while the terminal reports success, and with no app running it reads as "could not start". Also: errors reach the terminal even when a running app opens the paths; whether ~ORGARIUM_STANDALONE~ (~main.rs:76~, used only by ~tools/ui~ to run a second app under Xvfb) stays a development switch, becomes a flag, or goes; how ~-d~ and ~-f~ fit. A short survey of today's behaviour first, then a design note, since it touches the single-instance handoff and loose notebooks.
 
 ** Checks for every design note
 :PROPERTIES:
@@ -546,6 +554,8 @@ Opening a file whose extension is not a lowercase ~.org~ (~orgarium notes.txt~, 
 Found in the PR #248 review (Neon, both reviews). Predates #248.
 
 Done when the walk and the filter agree on what a note is, for loose and folder scopes, with a test for a non-~.org~ loose note.
+
+Decided 2026-12-19: in a folder only a lowercase ~.org~ file is a note, other files stay indexed as ~others~, and one function decides (see [[id:pr-4a-4][4a PR 4]]). The loose case, a file opened directly that is not ~.org~, moves to [[id:item-cli][the command line, revised]].
 
 ** TODO [#A] #254 The ignore rules change outside any snapshot or event :issue:
 :PROPERTIES:
