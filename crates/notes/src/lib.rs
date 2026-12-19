@@ -114,7 +114,7 @@ fn id_properties(kind: &BlockKind) -> impl Iterator<Item = (usize, &Property)> {
         .filter(|(_, p)| p.key.eq_ignore_ascii_case("id"))
 }
 
-/// Where each `ID` property the index reads sits in the text `doc` was parsed from.
+/// Where each `ID` property of a property drawer sits in the text `doc` was parsed from.
 pub fn id_lines(doc: &Document) -> Vec<(Range<usize>, &Property)> {
     let mut out = Vec::new();
     let mut pos = doc.leading.len();
