@@ -232,6 +232,25 @@ fn a_row_named_in_place_that_goes_cancels_unless_its_name_waits(cx: &mut TestApp
     update_rows(&h, vec![leaf("b"), leaf("c")], cx);
     assert_eq!(events(&h, cx), [ListEvent::EditCancelled]);
     assert_eq!(editing(&h, cx), None);
+    let list_has_keys = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| h.read(cx).list.read(cx).contains_focus(window, cx))
+    };
+    assert!(
+        list_has_keys(cx),
+        "the keys go back to the list, as on Escape"
+    );
+    edit(&h, "c", cx);
+    let elsewhere = cx.update(|window, cx| {
+        let elsewhere = cx.focus_handle();
+        window.focus(&elsewhere, cx);
+        elsewhere
+    });
+    update_rows(&h, vec![leaf("b")], cx);
+    assert_eq!(events(&h, cx), [ListEvent::EditCancelled]);
+    assert!(
+        cx.update(|window, _| elsewhere.is_focused(window)),
+        "keys that went elsewhere stay there"
+    );
     edit(&h, "b", cx);
     cx.simulate_input("New");
     cx.simulate_keystrokes("enter");

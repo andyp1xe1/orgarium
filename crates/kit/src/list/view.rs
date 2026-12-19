@@ -105,6 +105,11 @@ impl Look {
 impl RenderOnce for List {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = self.p;
+        if let Some(field) = self.state.update(cx, |s, _| s.lost_focus.take())
+            && (field.is_focused(window) || window.focused(cx).is_none())
+        {
+            self.state.update(cx, |s, cx| s.focus(window, cx));
+        }
         let s = self.state.read(cx);
         let (tree, drawn, sort) = (s.tree.clone(), s.drawn.clone(), s.sort);
         let icons = drawn.borrow().values().any(|d| d.icon.is_some());

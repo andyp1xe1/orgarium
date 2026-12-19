@@ -1,5 +1,5 @@
 use super::{Cell, Drawn, ListEvent, ListState, ROW, Row};
-use gpui::{Context, Pixels, SharedString, px};
+use gpui::{Context, Focusable, Pixels, SharedString, px};
 use gpui::{DeferredScrollToItem, UniformListScrollHandle};
 use gpui_base::{TreeItem, TreeState};
 use std::collections::HashMap;
@@ -66,7 +66,9 @@ impl ListState {
         let lost = (self.editing.borrow().as_ref())
             .is_some_and(|e| !self.drawn.borrow().contains_key(&e.id));
         if lost && !self.waiting(cx) {
-            self.editing.borrow_mut().take();
+            if let Some(e) = self.editing.borrow_mut().take() {
+                self.lost_focus = Some(e.field.read(cx).input().read(cx).focus_handle(cx));
+            }
             cx.emit(ListEvent::EditCancelled);
         }
     }
