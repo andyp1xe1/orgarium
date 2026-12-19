@@ -48,14 +48,13 @@ Write [[id:item-4c][4c]]'s design note from its brief, beside 4a, since it build
 
 Write [[id:item-4b][4b]]'s design note from ~view-state.org~ after 4a lands. It states the rule "whatever holds a key hears when it goes" and adds it to the architecture (T3).
 
-** REVIEW [#A] Tidy the docs                                           :queue:
+** DONE [#A] Tidy the docs                                             :queue:
 :PROPERTIES:
 :ID: queue-docs-tidy
-:BRANCH: docs-tidy
-:PR: [[https://github.com/andyp1xe1/orgarium/pull/270][#270]]
+:PRS: [[https://github.com/andyp1xe1/orgarium/pull/270][#270]]
 :END:
 
-It puts the docs in four folders, makes this plan a tracker, splits the ownership map into one doc per concept, and archives built notes. Next, the owner merges the PR.
+It put the docs in four folders, made this plan a tracker, split the ownership map into one doc per concept, and archived built notes. Merged.
 
 * Order of work
 :PROPERTIES:
