@@ -117,10 +117,11 @@ Lists and Home driven by changes, ~LiveOrder~, anchored ~ListState~, ~Recent~ as
 :PRS: [[https://github.com/andyp1xe1/orgarium/pull/248][#248]]
 :END:
 
-**** DOING [#A] PR 2: LiveOrder, anchored ListState, the rename fixes  :pr:
+**** REVIEW [#A] PR 2: LiveOrder, anchored ListState, the rename fixes  :pr:
 :PROPERTIES:
 :ID: pr-4a-2
 :BRANCH: live-order
+:PRS: [[https://github.com/andyp1xe1/orgarium/pull/274][#274]]
 :END:
 
 Built on ~live-order~, from the off-screen rename spike (~a734256~). Next, review.
