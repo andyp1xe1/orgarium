@@ -1,8 +1,8 @@
 #+title: Tensions and the three moves
 
-Direction, signed off by the owner on 2026-12-19 and moved from the plan. A spike tries each move before a design note takes its shape. A move's rules join [[file:../architecture/principles.org][the principles]] once its note is signed off.
+Direction, signed off 2026-12-19. A spike tries each move before a design note takes its shape. A move's rules join [[file:../architecture/principles.org][the principles]] once its note is signed off.
 
-Noted 2026-12-19: the findings of the 18 Dec review session and of #248's reviews group into five tensions and the outside-world boundary: T1 "is this still true?" has no shape; T2 outside changes are guesses, the app's own exact; T3 holders of a key don't hear when it goes; T4 a rule without a single door; T5 no atomic step across disk and memory; TB outside sources are mirrored, wherever they live. Each lands on a step below (queue 4 and 5, items 4a, 6, 7, 8). Issue drafts #250 to #259 are under [[id:issue-drafts][Issue drafts]], not posted.
+The reviews of #248 found five tensions and the outside-world boundary: T1 "is this still true?" has no shape; T2 outside changes are guesses, the app's own exact; T3 holders of a key don't hear when it goes; T4 a rule without a single door; T5 no atomic step across disk and memory; TB outside sources are mirrored, wherever they live. Their issues are #250 to #259.
 
 * T1: "Is this still true?" has no shape
 :PROPERTIES:

@@ -1,5 +1,27 @@
 #+title: Views and the opening modal (item 5)
 
-A brief, not a design note yet, moved from the plan on 2026-12-19. Item 5's design note replaces it.
+A brief, not a design note yet. Item 5's design note replaces it.
 
+* The item
 
+Item 5 builds views and the opening modal on top of the live list and ~Complete~. Two closed PRs serve as references, and their branches stay on origin. PR [[https://github.com/andyp1xe1/orgarium/pull/209][#209]] is the ~query-lists~ branch, and PR [[https://github.com/andyp1xe1/orgarium/pull/207][#207]] is the "+" card. The navigation spike found that gpui-base's ~NavStack~ fits the "+" card's steps.
+
+A view has no model of its own, because query results may become buffers ([[https://github.com/andyp1xe1/orgarium/issues/148][#148]], [[https://github.com/andyp1xe1/orgarium/issues/58][#58]]) and a model would duplicate them. The item starts with a design note. It needs a spike only if the note raises an open question.
+
+The design note starts with [[https://github.com/andyp1xe1/orgarium/issues/238][#238]], because whether views keep inboxes of their own depends on it. The Inbox becomes a built-in notebook. Its folder is ~Inbox/~ in ~new_notebooks~, or in ~~/Notes~ when that is unset. The app makes it at the first launch, and it is never nested or removed. ~Config::inbox_folder~ then loses its fallback to ~inbox/~ in the first notebook. Items 3 and 6 lose their checks for an inbox not made yet, which are ~made~'s check and ~Arrived~ listing a made inbox.
+
+A view keeps an optional inbox of its own, which is a folder inside one of the notebooks. Its new notes go there. A view without one sends its new notes to the Inbox notebook.
+
+The design note settles the open questions of #238. One is what happens to existing ~inbox~ settings and ~inbox/~ folders. The other is how the Inbox meets Capture ([[https://github.com/andyp1xe1/orgarium/issues/151][#151]]) and its templates ([[https://github.com/andyp1xe1/orgarium/issues/149][#149]]). ~docs/guide/notebooks.org~ changes with it.
+
+* Live queries
+
+Item 5 leaves room for live queries over the whole app, and item 11 builds them. A query names its sources and a filter, sort or join. Its result updates as its sources change. A filter tests only the rows that were added or changed. A join may run again off the UI thread.
+
+A source is data the app publishes, not a GPUI entity. Notes and notebooks are sources. So is app state, such as the recent notes, the open notes, tabs, windows and history. Each owner that publishes state does it as a snapshot and a change in one shape, with added, removed and updated rows. The change uses public types, not the owner's internal structs. A list can then show any query's result.
+
+Home, views, widgets and the agenda ([[https://github.com/andyp1xe1/orgarium/issues/100][#100]]) are queries. A row's actions come from its source. Home's rows can be forgotten, and a notebook's rows can be trashed.
+
+Item 5's design note decides whether a ~Recent~ source sits beside ~Folders~ and ~All~ and shares one flat list with Home. Home stays the outer page, with its banner, fallback and widgets. The query language comes later, under a name other than ~org-ql~'s.
+
+Prior art for queries is Dataview, Logseq's Datalog queries and org-ql. Prior art for incremental updates is DBSP and differential dataflow.

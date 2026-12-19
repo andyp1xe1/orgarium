@@ -1,10 +1,12 @@
 #+title: The cache (item 9)
 
-A brief, not a design note yet, moved from the plan on 2026-12-19. Item 9's spike and design note replace it ([[https://github.com/andyp1xe1/orgarium/issues/57][#57]]).
+A brief, not a design note yet. Item 9's spike and design note replace it ([[https://github.com/andyp1xe1/orgarium/issues/57][#57]]).
 
 * The item
 
+Item 9 comes when notebooks grow or when instant cold starts are wanted. The cache's writer and the recent notes' writer are instances of the service primitive from item 8. The same newest-wins writer takes ~ui_state~ and the config edits, which today write in no fixed order ([[https://github.com/andyp1xe1/orgarium/issues/220][#220]]).
 
+A spike comes first. It builds the first draw at launch both ways, from the cache and after the walk, and the owner uses each for a day.
 
 * The cache
 SQLite (#57). One database in the app's cache folder, a root column per notebook, keyed by path, mtime, size and content hash. At open the indexer loads it, reconciles against the walk, and parses only what changed. The first draw comes after that. Deleting it costs a slower start and nothing else.
@@ -12,7 +14,7 @@ One newest-wins writer task, fed by a channel and owning its file, serves both t
 Synchronous SQLite (~rusqlite~, bundled), with one connection for the whole app. One task owns it and runs each call through ~unblock~ on the ~blocking~ pool. It never runs them on GPUI's pool, which cannot grow on Linux. SQLite is a library doing blocking file calls in the caller's thread. An async wrapper only puts a connection on a thread and passes messages, which this task already does. Calls run one after another, so there is one writer. The tests stay deterministic through ~unblock~'s hook.
 - Indexers send it a batch per delta, written in one transaction. A load at open asks for the notebook's rows and gets them back on a channel.
 - WAL, ~synchronous = NORMAL~, prepared statements kept. A cache that fails to open or check is deleted and rebuilt from the notes.
-- Links get a table of their own (the note, ~id~ or ~file~, the target, relative or not), indexed by target, so backlinks and the move checks can later be one query.
+- Links get a table of their own (the note, ~id~ or ~file~, the target, relative or not), indexed by target. Readers ask the index snapshot for backlinks and the move checks, never the cache.
 - No migrations. The file is named by a version, ~index-v<N>.sqlite~. A build that finds no file of its version builds one from the notes and deletes the others. ~N~ goes up when the schema changes *or* when what ~notes_read~ extracts changes (titles, tags, ids, links), since an old row would then be wrong with the same schema. A dev build and the installed app keep their own files instead of wiping each other's.
 - A check keeps ~N~ current. A fingerprint of ~notes_read~'s output over the test notes is stored beside ~N~. A change to the output that leaves ~N~ alone fails ~make check~.
 - It stays a cache. Nothing the notes cannot rebuild goes in it. UI state keeps its own file. Should the app ever store something of its own, that gets its own database, and only that one needs real migrations.

@@ -145,7 +145,7 @@ Found by #274's review, untested: a pending reveal or pick is not remapped, a re
 :ISSUES: [[https://github.com/andyp1xe1/orgarium/issues/253][#253]] [[https://github.com/andyp1xe1/orgarium/issues/254][#254]]
 :END:
 
-It starts by amending the note and the map for #253 and #254, decided 2026-12-19 (the note's "Decided after sign-off"). The amendment is signed off before code.
+It starts by amending the note and the map for #253 and #254 (the note's "Decided after sign-off"). The amendment is signed off before code.
 
 *** TODO [#A] 4b, kept pages and navigation                            :item:ui:
 :PROPERTIES:

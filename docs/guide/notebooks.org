@@ -260,7 +260,7 @@ Features that only show something span every tracked notebook (/Not built yet/):
 
 A git notebook in a session tab, or a loose note, stays out of the agenda.
 
-Each notebook keeps its own index, as now. The agenda and search merge the indexes of the tracked notebooks, which the app scans in the background at start.
+Each notebook keeps its own index. The agenda and search are queries across the tracked notebooks' indexes, which the app reads in the background at start.
 
 * Windows
 

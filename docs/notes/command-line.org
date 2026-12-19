@@ -1,5 +1,18 @@
 #+title: The command line, revised (item 10)
 
-A brief, not a design note yet, moved from the plan on 2026-12-19. Item 10's survey and design note replace it.
+A brief, not a design note yet. Item 10's survey and design note replace it.
 
-Noted 2026-12-19 by the owner, after items 6 to 8. What ~orgarium PATH...~ does for each kind of path: a note, a file that is not ~.org~ (#253's loose case), a folder, a path that does not exist (today it becomes an empty note), a path inside or outside a notebook. Today the app takes every argument as a note (~crates/app/src/cli.rs~). A folder handed to a running app fails there with "Is a directory" in that app's log, while the terminal reports success. With no app running, it reads as "could not start". Also: errors reach the terminal even when a running app opens the paths; whether ~ORGARIUM_STANDALONE~ (~main.rs:76~, used only by ~tools/ui~ to run a second app under Xvfb) stays a development switch, becomes a flag, or goes; how ~-d~ and ~-f~ fit. A short survey of today's behaviour comes first, then a design note, since it touches the single-instance handoff and loose notebooks.
+* The item
+
+Item 10 comes after items 6 to 8. It decides what ~orgarium PATH...~ does for each kind of path. The kinds are a note, a file that is not ~.org~, a folder, a path that does not exist, and a path inside or outside a notebook. A file that is not ~.org~ is the loose case that [[https://github.com/andyp1xe1/orgarium/issues/253][#253]] left to this item.
+
+Today ~crates/app/src/cli.rs~ takes every argument as a note. A path that does not exist becomes an empty note. A folder handed to a running app fails there, and that app's log says "Is a directory", while the terminal reports success. With no app running, the same folder reads as "could not start".
+
+The Windows launcher's "no answer after 10 s" ([[https://github.com/andyp1xe1/orgarium/issues/106][#106]]) and the flaky instance test on Windows ([[https://github.com/andyp1xe1/orgarium/issues/126][#126]]) come from the same handoff between instances.
+
+The item also decides these:
+- Errors reach the terminal even when a running app opens the paths.
+- ~ORGARIUM_STANDALONE~ in ~main.rs~ stays a development switch, becomes a flag, or goes. Only ~tools/ui~ uses it, to run a second app under Xvfb.
+- How ~-d~ and ~-f~ fit.
+
+A short survey of today's behaviour comes first, then a design note. The note is needed because the item touches the single-instance handoff and loose notebooks.
