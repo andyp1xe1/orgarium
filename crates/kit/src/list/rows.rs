@@ -10,43 +10,51 @@ enum Place {
     Rows(Pixels, Vec<(SharedString, usize)>),
 }
 
-type Renamed = HashMap<SharedString, SharedString>;
-
 impl ListState {
     pub fn update_rows(&mut self, rows: &[Row], cx: &mut Context<Self>) {
         self.rows = rows.into();
-        let renamed = std::mem::take(&mut self.renamed);
-        self.rebuild(true, &renamed, cx);
+        self.rebuild(true, &SharedString::clone, cx);
     }
 
     pub fn reset_rows(&mut self, rows: &[Row], cx: &mut Context<Self>) {
         self.rows = rows.into();
-        let renamed = std::mem::take(&mut self.renamed);
-        self.rebuild(false, &renamed, cx);
+        self.rebuild(false, &SharedString::clone, cx);
     }
 
-    pub fn remap_id(&mut self, old: &str, new: &str, cx: &mut Context<Self>) {
-        let (old, new) = (
-            SharedString::from(old.to_owned()),
-            SharedString::from(new.to_owned()),
-        );
-        for to in self.renamed.values_mut().filter(|to| **to == old) {
-            *to = new.clone();
+    pub fn remap(&mut self, map: impl Fn(&str) -> Option<SharedString>, cx: &mut Context<Self>) {
+        let moved = |id: &SharedString| map(id).unwrap_or_else(|| id.clone());
+        self.rows = self.rows.iter().map(|r| rekey(r, &moved)).collect();
+        let expanded = self
+            .expanded
+            .borrow_mut()
+            .drain()
+            .map(|id| moved(&id))
+            .collect();
+        *self.expanded.borrow_mut() = expanded;
+        self.current = self.current.as_ref().map(moved);
+        self.cut = self.cut.as_ref().map(moved);
+        if !self.waiting(cx)
+            && let Some(e) = self.editing.borrow_mut().as_mut()
+        {
+            e.id = moved(&e.id);
         }
-        self.renamed.insert(old, new);
-        cx.notify();
+        self.rebuild(true, &moved, cx);
     }
 
     pub(super) fn redraw(&mut self, cx: &mut Context<Self>) {
-        self.rebuild(true, &Renamed::new(), cx);
+        self.rebuild(true, &SharedString::clone, cx);
     }
 
-    fn rebuild(&mut self, anchor: bool, renamed: &Renamed, cx: &mut Context<Self>) {
-        let moved = |id: &SharedString| renamed.get(id).unwrap_or(id).clone();
+    fn rebuild(
+        &mut self,
+        anchor: bool,
+        moved: &impl Fn(&SharedString) -> SharedString,
+        cx: &mut Context<Self>,
+    ) {
         let tree = self.tree.read(cx);
         let selected = tree.selected_item().map(|i| moved(&i.id));
         let place = match anchor {
-            true => place(tree, &moved),
+            true => place(tree, moved),
             false => Place::Top,
         };
         let mut drawn = HashMap::new();
@@ -65,22 +73,14 @@ impl ListState {
             }
             restore(tree, place);
         });
-        self.follow_edit(renamed, cx);
+        self.drop_lost_edit(cx);
         cx.notify();
     }
 
-    fn follow_edit(&mut self, renamed: &Renamed, cx: &mut Context<Self>) {
-        if self.waiting(cx) {
-            return;
-        }
-        if let Some(e) = self.editing.borrow_mut().as_mut()
-            && let Some(to) = renamed.get(&e.id)
-        {
-            e.id = to.clone();
-        }
+    fn drop_lost_edit(&mut self, cx: &mut Context<Self>) {
         let lost = (self.editing.borrow().as_ref())
             .is_some_and(|e| !self.drawn.borrow().contains_key(&e.id));
-        if lost {
+        if lost && !self.waiting(cx) {
             if let Some(e) = self.editing.borrow_mut().take() {
                 self.lost_focus = Some(e.field.read(cx).input().read(cx).focus_handle(cx));
             }
@@ -115,6 +115,16 @@ impl ListState {
         TreeItem::new(row.id.clone(), label)
             .expanded(self.expanded.borrow().contains(&row.id))
             .children(children)
+    }
+}
+
+fn rekey(row: &Row, moved: &impl Fn(&SharedString) -> SharedString) -> Row {
+    Row {
+        id: moved(&row.id),
+        cells: row.cells.clone(),
+        children: row.children.iter().map(|c| rekey(c, moved)).collect(),
+        icon: row.icon,
+        folder: row.folder,
     }
 }
 

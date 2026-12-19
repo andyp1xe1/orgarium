@@ -1,4 +1,5 @@
 use super::history::Listing;
+use super::notebook_commands::Row;
 pub(super) use super::notebook_rows::matches;
 use super::notebook_rows::{
     View, columns, compare, folders, needs_read, note_row, notes_under, relative, row_shown,
@@ -211,21 +212,19 @@ impl NotebookTree {
     }
 
     pub(super) fn on_path_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
-        if let Some(cur) = &self.current
-            && let Some(next) = notebook::remap_path(cur, from, to)
+        if let Some(next) = (self.current.as_ref()).and_then(|c| notebook::remap_path(c, from, to))
         {
-            let id = SharedString::from(runtime::encode_path(&next));
             self.current = Some(next);
-            self.list.update(cx, |l, cx| l.set_current(Some(id), cx));
         }
-        let rel_from = relative(&self.folder, from);
-        let rel_to = relative(&self.folder, to);
-        if !rel_from.is_empty() && !rel_to.is_empty() {
-            let from_id = format!("{}{rel_from}", super::notebook_commands::FOLDER_ID);
-            let to_id = format!("{}{rel_to}", super::notebook_commands::FOLDER_ID);
-            self.list
-                .update(cx, |l, _| l.remap_expanded(&from_id, &to_id));
-        }
+        let moved = |id: &str| {
+            let row = match self.row(id)? {
+                Row::Note(p) => Row::Note(notebook::remap_path(&p, from, to)?),
+                Row::Folder(p) => Row::Folder(notebook::remap_path(&p, from, to)?),
+            };
+            let (Row::Note(p) | Row::Folder(p)) = &row;
+            p.starts_with(&self.folder).then(|| self.id(&row))
+        };
+        self.list.update(cx, |l, cx| l.remap(moved, cx));
     }
 
     pub fn reveal_note(&mut self, path: &Path, cx: &mut Context<Self>) {

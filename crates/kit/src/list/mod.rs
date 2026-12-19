@@ -143,7 +143,6 @@ pub struct ListState {
     parents: HashMap<SharedString, SharedString>,
     folders: HashSet<SharedString>,
     rows: Rc<[Row]>,
-    renamed: HashMap<SharedString, SharedString>,
     pub(crate) expanded: Rc<RefCell<HashSet<SharedString>>>,
     sort: Option<(usize, bool)>,
     pub(crate) editing: Rc<RefCell<Option<Editing>>>,
@@ -174,7 +173,6 @@ impl ListState {
             parents: HashMap::new(),
             folders: HashSet::new(),
             rows: Rc::new([]),
-            renamed: HashMap::new(),
             expanded: Rc::default(),
             sort: None,
             editing: Rc::default(),
@@ -191,8 +189,7 @@ impl ListState {
     }
 
     pub fn selected(&self, cx: &App) -> Option<SharedString> {
-        let id = self.tree.read(cx).selected_item().map(|i| &i.id)?;
-        Some(self.renamed.get(id).unwrap_or(id).clone())
+        Some(self.tree.read(cx).selected_item()?.id.clone())
     }
 
     pub fn select(&mut self, id: &SharedString, cx: &mut Context<Self>) {
@@ -397,24 +394,6 @@ impl ListState {
             cx.stop_propagation();
             cx.notify();
         }
-    }
-
-    pub fn remap_expanded(&mut self, from: &str, to: &str) {
-        let prefix = format!("{from}/");
-        let mut expanded = self.expanded.borrow_mut();
-        let next: HashSet<SharedString> = expanded
-            .drain()
-            .map(|id| {
-                if id.as_ref() == from {
-                    SharedString::from(to.to_owned())
-                } else if let Some(rest) = id.as_ref().strip_prefix(&prefix) {
-                    SharedString::from(format!("{to}/{rest}"))
-                } else {
-                    id
-                }
-            })
-            .collect();
-        *expanded = next;
     }
 
     pub(crate) fn parents(&self) -> &HashMap<SharedString, SharedString> {

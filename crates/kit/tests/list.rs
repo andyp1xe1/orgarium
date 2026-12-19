@@ -479,10 +479,14 @@ fn an_empty_folder_expands_on_click_enter_and_arrows_without_emitting_open(
     cx.simulate_keystrokes("right");
     assert!(expanded(cx));
     h.update(cx, |h, cx| {
-        h.list.update(cx, |l, _| {
-            l.remap_expanded("folder:empty", "folder:renamed")
+        h.list.update(cx, |l, cx| {
+            l.remap(
+                |id| (id == "folder:empty").then(|| "folder:renamed".into()),
+                cx,
+            )
         });
     });
     assert!(h.read_with(cx, |h, cx| h.list.read(cx).is_expanded("folder:renamed")));
     assert!(!expanded(cx));
+    assert_eq!(selected(&h, cx).as_deref(), Some("folder:renamed"));
 }

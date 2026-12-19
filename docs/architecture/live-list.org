@@ -4,6 +4,8 @@ In [[file:./map.org][the ownership map]].
 
 Owner: keys-only ~LiveOrder<K>~ and anchored ~ListState~ in ~ui-kit~ (~crates/kit/src/list/~). It lives on the UI thread. Each ~NotebookTree~, each ~Dashboard~, and views (item 5) hold it beside the owner's ~Arc~ snapshot.
 
+~ListState~ keeps no change for a later rebuild. A move of ids reaches it whole through ~remap~ and applies at once, to the rows, the open folders, the selection, the scroll and a name being typed, so no caller has to place it before or after an update.
+
 * Today
 
 Today ~NotebookTree~ and ~Dashboard~ hold no ~LiveOrder~ yet. They still copy notes and entries, re-sort on every change, and hand every row to ~ListState::update_rows~, which keeps the rows in view where they were ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]).

@@ -57,6 +57,12 @@ fn answer(h: &Entity<Harness>, id: &str, cx: &mut VisualTestContext) -> bool {
     })
 }
 
+fn remap(h: &Entity<Harness>, from: &'static str, to: &'static str, cx: &mut VisualTestContext) {
+    with_list(h, cx, |l, cx| {
+        l.remap(|id| (id == from).then(|| to.into()), cx)
+    });
+}
+
 fn refuse(h: &Entity<Harness>, id: &str, cx: &mut VisualTestContext) -> bool {
     h.update_in(cx, |h, window, cx| {
         h.list
@@ -222,7 +228,7 @@ fn a_moved_row_keeps_the_selection_and_its_name_waits_for_the_answer(cx: &mut Te
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(events(&h, cx), renamed("b"));
-    with_list(&h, cx, |l, cx| l.remap_id("b", "z", cx));
+    remap(&h, "b", "z", cx);
     assert_eq!(selected(&h, cx).as_deref(), Some("z"));
     update_rows(&h, vec![leaf("a"), leaf("z"), leaf("c")], cx);
     assert_eq!(selected(&h, cx).as_deref(), Some("z"), "kept by its new id");
@@ -343,14 +349,14 @@ fn a_row_in_view_that_moves_away_leaves_the_others_in_place(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn a_rename_waiting_for_a_cut_or_drag_redraw_still_lands(cx: &mut TestAppContext) {
+fn a_moved_row_keeps_its_selection_through_a_cut_redraw(cx: &mut TestAppContext) {
     let (h, cx) = open(
         cx,
         vec![folder("f", vec![leaf("f/x")]), leaf("a"), leaf("b")],
     );
     with_list(&h, cx, |l, cx| l.select(&"f/x".into(), cx));
     with_list(&h, cx, |l, cx| l.select(&"b".into(), cx));
-    with_list(&h, cx, |l, cx| l.remap_id("b", "z", cx));
+    remap(&h, "b", "z", cx);
     with_list(&h, cx, |l, cx| l.set_cut(Some("f".into()), cx));
     assert_eq!(selected(&h, cx).as_deref(), Some("z"), "after the cut");
     update_rows(
@@ -385,7 +391,7 @@ fn a_name_refused_after_its_row_went_is_dropped(cx: &mut TestAppContext) {
 fn a_name_being_typed_follows_its_row_to_a_new_id(cx: &mut TestAppContext) {
     let (h, cx) = open(cx, vec![leaf("a"), leaf("b"), leaf("c")]);
     edit(&h, "b", cx);
-    with_list(&h, cx, |l, cx| l.remap_id("b", "z", cx));
+    remap(&h, "b", "z", cx);
     update_rows(&h, vec![leaf("a"), leaf("z"), leaf("c")], cx);
     assert_eq!(events(&h, cx), [], "its row is still there");
     assert_eq!(editing(&h, cx).as_deref(), Some("z"));
@@ -396,5 +402,32 @@ fn a_name_being_typed_follows_its_row_to_a_new_id(cx: &mut TestAppContext) {
         events(&h, cx),
         renamed("z"),
         "Enter names the row by its new id"
+    );
+}
+
+#[gpui::test]
+fn a_moved_folder_takes_its_rows_selection_and_opening_along(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx, vec![folder("f", vec![leaf("f/x")]), leaf("a")]);
+    with_list(&h, cx, |l, cx| {
+        l.select(&"f/x".into(), cx);
+        l.set_current(Some("f/x".into()), cx);
+    });
+    with_list(&h, cx, |l, cx| {
+        l.remap(
+            |id| (id == "f" || id.starts_with("f/")).then(|| format!("g{}", &id[1..]).into()),
+            cx,
+        )
+    });
+    assert_eq!(selected(&h, cx).as_deref(), Some("g/x"));
+    assert!(
+        drawn(cx, "row-g/x"),
+        "the folder stays open under its new id"
+    );
+    assert!(h.read_with(cx, |h, cx| h.list.read(cx).is_expanded("g")));
+    update_rows(&h, vec![folder("g", vec![leaf("g/x")]), leaf("a")], cx);
+    assert_eq!(
+        selected(&h, cx).as_deref(),
+        Some("g/x"),
+        "and the rows that follow agree"
     );
 }
