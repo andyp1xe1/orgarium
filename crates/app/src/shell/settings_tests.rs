@@ -1,7 +1,7 @@
 use super::frame::{Frame, Shown};
 use super::registry::live_notebook;
 use super::settings::{config, roots, set_config_file_for_test};
-use super::tests::{app, close_windows, folder, real, set_config, under};
+use super::tests::{app, close_windows, folder, real, set_config};
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext, WindowHandle, px, size};
 use notebook::Scope;
 use runtime::spine::Key;
@@ -9,6 +9,7 @@ use runtime::test_support::IoPause;
 use runtime::{Config, ConfigFile};
 use std::fs;
 use std::path::Path;
+use testkit::under;
 
 pub(super) fn config_of(roots: &[&Path]) -> Config {
     Config {

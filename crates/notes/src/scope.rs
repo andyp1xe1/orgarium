@@ -82,7 +82,7 @@ impl Scope {
             filter
                 .rules
                 .push(GitignoreBuilder::new(repo).build_global().0);
-            filter.read_rules(repo, &repo.join(".git/info/exclude"));
+            filter.read_rules(repo, &repo.join(".git").join("info").join("exclude"));
             let above: Vec<_> = root
                 .ancestors()
                 .skip(1)

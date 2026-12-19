@@ -4,6 +4,7 @@
     reason = "runs tests, not the app"
 )]
 pub mod emacs;
+mod path;
 pub mod random;
 mod rng;
 mod run;
@@ -11,6 +12,7 @@ mod skip;
 mod sources;
 mod steps;
 
+pub use path::under;
 pub use rng::{Rng, cases};
 pub use run::{Check, Each, run, shrink};
 pub use skip::skipped;

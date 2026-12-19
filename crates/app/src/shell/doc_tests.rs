@@ -1,8 +1,9 @@
 use super::notebook_page_tests::notebook;
-use super::tests::{app, folder, real, set_config, under};
+use super::tests::{app, folder, real, set_config};
 use gpui::TestAppContext;
 use std::fs;
 use std::path::{Path, PathBuf};
+use testkit::under;
 
 fn app_with_notebook(root: &Path) -> (TestAppContext, PathBuf) {
     let work = notebook(root);

@@ -3,6 +3,7 @@ use chrono::{Local, TimeZone};
 use std::collections::HashMap;
 use std::path::{MAIN_SEPARATOR as SEP, Path, PathBuf};
 use std::time::SystemTime;
+use testkit::under;
 
 fn at(y: i32, m: u32, d: u32, h: u32, min: u32) -> chrono::DateTime<Local> {
     Local.with_ymd_and_hms(y, m, d, h, min, 0).unwrap()
@@ -34,7 +35,7 @@ fn a_folder_under_home_starts_with_a_tilde() {
         format!("~{SEP}notes{SEP}work")
     );
     assert_eq!(
-        folder(&home.join("notes/work"), Some(home)),
+        folder(&under(home, "notes/work"), Some(home)),
         format!("~{SEP}notes{SEP}work")
     );
     assert_eq!(folder(home, Some(home)), "~");
@@ -51,7 +52,7 @@ fn a_notebook_is_named_by_the_config_else_by_its_folder_and_home_is_home() {
         "Work notes"
     );
     assert_eq!(
-        notebook(&home.join("src/orgarium/docs"), &names, Some(&home)),
+        notebook(&under(&home, "src/orgarium/docs"), &names, Some(&home)),
         "docs"
     );
     assert_eq!(notebook(&home, &names, Some(&home)), "Home");

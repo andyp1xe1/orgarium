@@ -4,6 +4,7 @@ use org_model::Moment;
 use org_text::{Note, Selection, TextEditor};
 use parity::{Case, commands, cookies, repeat};
 use std::path::Path;
+use testkit::under;
 
 fn now() -> Moment {
     Moment {
@@ -83,7 +84,7 @@ fn org(what: &str, cases: &[Case]) -> Option<Vec<String>> {
         .map(|(cmd, text, at, _)| format!("{cmd}\n{}\n{text}", text.find(at).unwrap()))
         .collect();
     let docs: Vec<&str> = docs.iter().map(String::as_str).collect();
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/commands.el");
+    let script = under(Path::new(env!("CARGO_MANIFEST_DIR")), "tests/commands.el");
     Some(emacs.run(&script, &docs).1)
 }
 

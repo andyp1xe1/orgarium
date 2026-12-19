@@ -1,11 +1,12 @@
 use super::frame::Frame;
 use super::registry::{recent, set_recent_file_for_test};
 use super::settings::set_config_file_for_test;
-use super::tests::{app, real, under};
+use super::tests::{app, real};
 use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, px, size};
 use runtime::{ConfigFile, load_recent};
 use std::fs;
 use std::path::{Path, PathBuf};
+use testkit::under;
 use ui_kit::Controls;
 
 fn dashboard<'a>(

@@ -5,7 +5,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 fn main() {
     let dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
-        .join("../../packaging/windows");
+        .join("..")
+        .join("..")
+        .join("packaging")
+        .join("windows");
     for file in ["orgarium.rc", "orgarium.ico"] {
         println!("cargo:rerun-if-changed={}", dir.join(file).display());
     }

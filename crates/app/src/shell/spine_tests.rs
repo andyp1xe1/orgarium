@@ -4,8 +4,9 @@ use super::drawer_tests::{click, drawer, key, on_spine, page_of, plan, rest, sho
 use super::frame::Frame;
 use super::notebook_page_tests::drawn;
 use super::spine::MARK;
-use super::tests::{app, frame, real, under};
+use super::tests::{app, frame, real};
 use gpui::{Focusable, VisualTestContext};
+use testkit::under;
 use ui_kit::Controls;
 
 fn about(cx: &mut VisualTestContext) -> Result<Option<usize>, ()> {

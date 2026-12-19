@@ -1,5 +1,6 @@
 use org_text::{LinkEdit, LinkQueryKind, Selection, TextEditor};
 use std::path::Path;
+use testkit::under;
 
 fn selecting(text: &str, selected: &str) -> TextEditor {
     let mut e = TextEditor::new(text);
@@ -189,7 +190,7 @@ fn emacs_a_label_is_written_as_org_link_make_string_writes_it() {
     };
     let docs: Vec<String> = LABELS.iter().map(|l| format!("id:x\n{l}")).collect();
     let docs: Vec<&str> = docs.iter().map(String::as_str).collect();
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/link.el");
+    let script = under(Path::new(env!("CARGO_MANIFEST_DIR")), "tests/link.el");
     let (_, theirs) = emacs.run(&script, &docs);
     for (label, org) in LABELS.iter().zip(theirs) {
         let mut e = TextEditor::new("");

@@ -2,9 +2,10 @@ use super::Shell;
 use super::frame::{Frame, Shown};
 use super::notebook_page_tests::{drawn, notebook};
 use super::notebook_tree::NotebookTree;
-use super::tests::{app, folder, frame, open, real, step_key, under};
+use super::tests::{app, folder, frame, open, real, step_key};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use std::path::{Path, PathBuf};
+use testkit::under;
 use ui_kit::Controls;
 
 pub(super) fn plan<'a>(

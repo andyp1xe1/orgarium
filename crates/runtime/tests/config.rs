@@ -5,12 +5,13 @@ use runtime::{Config, ConfigFile, Look, Nested, Problem, Tab};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use testkit::under;
 use testkit::{Rng, cases};
 
 fn setup() -> (tempfile::TempDir, ConfigFile) {
     let dir = tempfile::tempdir().unwrap();
     let file = ConfigFile {
-        path: dir.path().join("config/orgarium/config.toml"),
+        path: under(dir.path(), "config/orgarium/config.toml"),
         home: Some(dir.path().join("home")),
     };
     (dir, file)
@@ -49,7 +50,7 @@ fn paths_expand_the_home_and_start_from_the_config_folder() {
     };
     let tabs = vec![
         tab(home.clone(), Some("Home"), Some("orange")),
-        tab(dir.path().join("config/orgarium/wiki"), None, None),
+        tab(under(dir.path(), "config/orgarium/wiki"), None, None),
     ];
     assert_eq!(file.load().unwrap().tabs, tabs);
 }
@@ -88,7 +89,7 @@ fn adding_a_listed_folder_by_another_spelling_or_a_nesting_one_changes_nothing()
     let home = file.home.clone().unwrap();
     assert!(file.add_notebook(&home.join("notes")).unwrap());
     let before = fs::read_to_string(&file.path).unwrap();
-    assert!(!file.add_notebook(&home.join("notes/./x/..")).unwrap());
+    assert!(!file.add_notebook(&under(&home, "notes/./x/..")).unwrap());
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut cases = vec![
         ("notes/work", "is inside the notebook"),
@@ -96,8 +97,8 @@ fn adding_a_listed_folder_by_another_spelling_or_a_nesting_one_changes_nothing()
     ];
     #[cfg(unix)]
     {
-        fs::create_dir_all(home.join("notes/work")).unwrap();
-        std::os::unix::fs::symlink(home.join("notes/work"), home.join("work-link")).unwrap();
+        fs::create_dir_all(under(&home, "notes/work")).unwrap();
+        std::os::unix::fs::symlink(under(&home, "notes/work"), home.join("work-link")).unwrap();
         cases.push(("work-link", "is inside the notebook"));
         cases.push(("work-link/new", "is inside the notebook"));
     }
@@ -273,7 +274,7 @@ fn random_edits_list_what_a_model_lists() {
 fn respell(folder: &Path, rng: &mut Rng) -> PathBuf {
     match rng.below(3) {
         0 => folder.join("."),
-        1 => folder.join("z/.."),
+        1 => under(folder, "z/.."),
         _ => folder.to_path_buf(),
     }
 }

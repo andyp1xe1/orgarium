@@ -2,11 +2,12 @@ use super::notebook_commands_tests::{
     field_error, page_on_plan, rescan, unread_only, with_page, with_page_in,
 };
 use super::report_tests::alerted;
-use super::tests::{app, folder, real, under};
+use super::tests::{app, folder, real};
 use super::views_tests::{set_tabs, show};
 use runtime::spine::Key;
 use runtime::test_support::delta::change_to;
 use std::fs;
+use testkit::under;
 
 #[test]
 fn a_name_taken_after_the_prompt_opened_is_refused_from_the_notebook_s_current_snapshot() {
@@ -19,7 +20,7 @@ fn a_name_taken_after_the_prompt_opened_is_refused_from_the_notebook_s_current_s
     cx.run_until_parked();
     cx.simulate_input("late");
     assert_eq!(field_error(cx), None, "free when the prompt opened");
-    fs::write(work.join("meetings/late.org"), "").unwrap();
+    fs::write(under(&work, "meetings/late.org"), "").unwrap();
     rescan(&frame, cx);
     cx.simulate_input("r");
     cx.simulate_keystrokes("backspace");
@@ -37,7 +38,7 @@ fn a_name_check_refuses_a_path_the_walk_found_while_partial() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
-    fs::write(work.join("meetings/late.org"), "").unwrap();
+    fs::write(under(&work, "meetings/late.org"), "").unwrap();
     let pause = runtime::test_support::IoPause::before();
     rescan(&frame, cx);
     assert!(pause.try_take_started(), "the walk");

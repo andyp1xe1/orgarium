@@ -2,13 +2,14 @@ use super::notebook_commands_tests::{
     blur, page_on_plan, rescan, selected, with_page, with_page_in,
 };
 use super::registry::recent;
-use super::tests::{app, real, under};
+use super::tests::{app, real};
 use gpui::VisualTestContext;
 use gpui::{Modifiers, MouseButton, point, px};
 use runtime::CanonicalPath;
 use runtime::test_support::delta::change_to;
 use std::fs;
 use std::path::Path;
+use testkit::under;
 use ui_kit::Controls;
 
 pub(super) fn tree(frame: &gpui::Entity<super::frame::Frame>, cx: &mut VisualTestContext) {

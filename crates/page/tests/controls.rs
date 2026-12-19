@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use testkit::under;
 
 const BANNED: [(&str, &str); 9] = [
     (
@@ -52,8 +53,8 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
 fn page_code_builds_no_clickable_element_of_its_own() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();
-    sources(&root.join("page/src"), &mut files);
-    sources(&root.join("app/src"), &mut files);
+    sources(&under(&root, "page/src"), &mut files);
+    sources(&under(&root, "app/src"), &mut files);
     assert!(files.len() > 10, "found the page's sources");
     let mut found = Vec::new();
     for file in files {

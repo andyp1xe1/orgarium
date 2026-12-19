@@ -19,11 +19,14 @@ impl Input {
 }
 
 pub fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    crate::under(Path::new(env!("CARGO_MANIFEST_DIR")), "../..")
 }
 
 pub fn fixed() -> Vec<Input> {
-    read_all(org_files(&root().join("crates/testkit/fixed"), false))
+    read_all(org_files(
+        &crate::under(&root(), "crates/testkit/fixed"),
+        false,
+    ))
 }
 
 pub fn notes() -> Vec<Input> {

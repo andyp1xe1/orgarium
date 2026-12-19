@@ -2,6 +2,7 @@ use notebook::Complete;
 use runtime::{Kind, Lands, Links, Move, MovePath, Moving, check_move, check_move_path};
 use std::fs;
 use std::path::{Path, PathBuf};
+use testkit::under;
 
 const REWRITE: Links = Links::Rewrite { home: None };
 
@@ -131,7 +132,7 @@ const CASES: [Case; 13] = [
 
 fn notebooks(top: &Path) -> (PathBuf, PathBuf, [Complete; 3]) {
     let (work, other) = (top.join("work"), top.join("other"));
-    fs::create_dir_all(work.join("f/f")).unwrap();
+    fs::create_dir_all(under(&work, "f/f")).unwrap();
     fs::create_dir(&other).unwrap();
     let a = ":PROPERTIES:\n:ID: A\n:END:\n[[file:f/n.org]] [[id:N]] [[id:gone]]\n";
     let n = ":PROPERTIES:\n:ID: N\n:END:\n[[file:../a.org]] [[id:a::*H]]\n";
@@ -145,7 +146,7 @@ fn notebooks(top: &Path) -> (PathBuf, PathBuf, [Complete; 3]) {
     }
     fs::write(other.join("m.org"), "").unwrap();
     let (index, there) = (Complete::scan(&work), Complete::scan(&other));
-    fs::write(work.join("f/a.org"), "").unwrap();
+    fs::write(under(&work, "f/a.org"), "").unwrap();
     let lone = work.join("lone.org");
     let unsaved = notebook::notes_in(&org_syntax::parse("[[file:a.org]]\n"), &lone);
     let notes = index.notes().iter().filter(|n| n.path != lone).cloned();
@@ -224,12 +225,12 @@ fn a_move_or_copy_lands_at_the_name_asked_or_the_first_free_one_never_over_one_t
     let rows: [(&str, Put, Result<&str, std::io::ErrorKind>); 4] = [
         (
             "a copy as a free name",
-            |d| Ok(runtime::copy_as(&d.join("a.org"), &d.join("b/c.org"), &REWRITE)?.to),
+            |d| Ok(runtime::copy_as(&d.join("a.org"), &under(d, "b/c.org"), &REWRITE)?.to),
             Ok("b/c.org"),
         ),
         (
             "a copy as a name taken",
-            |d| Ok(runtime::copy_as(&d.join("a.org"), &d.join("b/a.org"), &REWRITE)?.to),
+            |d| Ok(runtime::copy_as(&d.join("a.org"), &under(d, "b/a.org"), &REWRITE)?.to),
             Err(std::io::ErrorKind::AlreadyExists),
         ),
         (
@@ -240,8 +241,8 @@ fn a_move_or_copy_lands_at_the_name_asked_or_the_first_free_one_never_over_one_t
         (
             "a move as a name taken",
             |d| {
-                runtime::rename_no_overwrite(&d.join("y.org"), &d.join("b/a.org"))
-                    .map(|()| d.join("b/a.org"))
+                runtime::rename_no_overwrite(&d.join("y.org"), &under(d, "b/a.org"))
+                    .map(|()| under(d, "b/a.org"))
             },
             Err(std::io::ErrorKind::AlreadyExists),
         ),
@@ -251,7 +252,7 @@ fn a_move_or_copy_lands_at_the_name_asked_or_the_first_free_one_never_over_one_t
         assert_eq!(got, landed.map(|rel| d.join(rel)), "{case}");
     }
     assert_eq!(
-        fs::read_to_string(d.join("b/a.org")).unwrap(),
+        fs::read_to_string(under(&d, "b/a.org")).unwrap(),
         "b/a.org",
         "never over one taken"
     );

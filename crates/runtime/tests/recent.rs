@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use testkit::under;
 
 fn note(path: &str, caret: usize) -> RecentNote {
     RecentNote {
@@ -21,7 +22,7 @@ fn paths(list: &RecentNotes) -> Vec<&Path> {
 #[test]
 fn the_list_round_trips_and_keeps_notes_that_are_gone() {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("state/recent");
+    let file = under(dir.path(), "state/recent");
     assert_eq!(load_recent(&file).unwrap(), RecentNotes::default());
     let notes = vec![note("/notes/a.org", 3), note("/unplugged/drive/b.org", 42)];
     save_recent(&file, &notes).unwrap();

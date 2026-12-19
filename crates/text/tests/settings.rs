@@ -1,6 +1,7 @@
 use org_text::Note;
 use std::path::Path;
 use testkit::Rng;
+use testkit::under;
 
 fn settings_lines(text: &str) -> String {
     let note = Note::new(text);
@@ -83,7 +84,7 @@ fn emacs_settings_are_the_keyword_elements_org_element_reads() {
     let mut docs: Vec<String> = CASES.iter().map(|s| s.to_string()).collect();
     docs.extend((0..testkit::cases(400, 4000)).map(|_| random_top(&mut rng)));
     let refs: Vec<&str> = docs.iter().map(String::as_str).collect();
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/settings.el");
+    let script = under(Path::new(env!("CARGO_MANIFEST_DIR")), "tests/settings.el");
     let (_, theirs) = emacs.run(&script, &refs);
     for (doc, org) in docs.iter().zip(theirs) {
         assert_eq!(settings_lines(doc), org, "{doc:?}");

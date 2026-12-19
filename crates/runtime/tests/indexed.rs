@@ -8,6 +8,7 @@ use runtime::{
 use std::fs;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use testkit::under;
 
 enum Step {
     Scan,
@@ -107,7 +108,7 @@ async fn the_index_holds_each_note_s_modified_time_and_links_as_on_disk(cx: &mut
     let (a, b, c) = (
         root.join("a.org"),
         root.join("b.org"),
-        root.join("sub/c.org"),
+        under(&root, "sub/c.org"),
     );
     fs::create_dir_all(root.join("sub")).unwrap();
     let opened = open_with_one_note(&root, &a, "#+title: A\n[[file:x.org]] [[id:X]]\n", cx);
