@@ -92,6 +92,7 @@ Once #248 is merged: pull ~main~ in the main checkout; delete the untracked root
 :ID: queue-followup-260
 :BRANCH: review-leftovers-260
 :PR: [[https://github.com/andyp1xe1/orgarium/pull/262][#262]]
+:NEXT-STEP: review fixes in progress 2026-12-19 on the local branch (worktree ~.claude/worktrees/agent-aa155f381485facae~): leftover copies of ~under~, one read-only-folder helper in ~testkit~ that restores on panic, a wider ~joins~ check, the convention in ~CONTRIBUTING.org~, a deliberate mixed-separator test restored (~shown_tests.rs~, from 61193e5). Then review the diff, ~make check~, push to #262; the owner merges
 :LINKS: [[id:queue-small-pr][the small PR]] [[id:followup-drawer-wait][the drawer's wait]] [[id:followup-rescope-answer][answering a rescope]]
 :END:
 
