@@ -538,6 +538,13 @@ Map: /Watcher/ ("a copy of an outside source says when it has lost track"). The 
 
 Done when the app either detects such a mount and says the notebook is not watched (and how to refresh it), or polls it; a decision first on which.
 
+Decided 2026-12-19 by the owner: the app notices such a mount and lets the user choose. Why the system watcher is not enough: inotify, FSEvents and (except over SMB) ReadDirectoryChangesW report only changes made through the local kernel, so a watch on ~sshfs~, NFS or CIFS is added without error and never reports an edit made on the server. Polling (notify's ~PollWatcher~) is cheap to build but costs a round trip per file and folder on every poll there, and ~sshfs~'s attribute cache can hide a change until it expires.
+- *Notice:* detect a remote or FUSE mount from its file system type (on Linux ~statfs~: FUSE, NFS, CIFS, 9p; macOS and Windows have their own) when a notebook opens.
+- *Show:* a remote notebook's tab carries a corner icon, ssh or network, blue while polled and gray while not.
+- *Ask once:* the first time such a notebook opens, a modal tells the user its outside edits will not arrive by themselves and asks: poll it, or check and reconcile on save. Saving already refuses to overwrite a note changed on disk (~expected_base~, ~note_state.rs~); reconciling on save also catches the notebook's index up from the source.
+- *Edit later:* the choice is kept per notebook in the config, and in a settings screen once one exists (none is planned yet).
+Item 8's spike confirms the detection and measures a poll on a real ~sshfs~ mount before its design note picks the interval and the reconcile; the icon and the modal follow the mirror stance (a copy of an outside source says when it has lost track).
+
 ** TODO [#A] #253 A loose note that isn't .org is indexed but not counted as covered :issue:
 :PROPERTIES:
 :ID: issue-draft-e
