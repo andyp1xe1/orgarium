@@ -219,7 +219,7 @@ Item 3 of ~live-list.org~'s PR split.
 :TENSIONS: [[id:tension-t1][T1]] [[id:tension-t4][T4]] [[id:tension-tb][TB]]
 :END:
 
-Item 4 of ~live-list.org~'s PR split; settles ~covers~ against [[id:stance-mirror][the mirror stance]].
+Item 4 of ~live-list.org~'s PR split; settles ~covers~ against [[id:stance-mirror][the mirror stance]]. Decided 2026-12-19 for #254: the ignore rules travel with the index snapshot. Each published snapshot carries the ~Filter~ it was built under, ~covers~ answers from the snapshot's ~Filter~, and a rules-only change (a ~.gitignore~ edit that lists or drops no note) publishes a new snapshot and an ~IndexChanged~, so readers hear it. Chosen over ~covers~ answering ~None~ during a rescan with an event of its own, which would add one more flag of the kind [[id:three-moves][the three moves]]' move 1 removes. The PR starts by amending ~live-list.org~'s PR 4 part and the map's /Ignore rules/ and /Index snapshot/ entries, reviewed and signed off before code; its test edits a ~.gitignore~ during a rescan.
 
 *** TODO [#A] 4b, kept pages and navigation                            :item:ui:
 :PROPERTIES:
@@ -561,6 +561,8 @@ A notebook's ignore rules (~Filter~) are replaced when a walk ends, outside the 
 Raised by every reviewer of PR #248 (issues 1 and 2 of the review) and seen before (14 Dec: rule edits during a walk; plan line 107).
 
 Done when the rules a reader sees come with the index snapshot they belong to (or ~covers~ answers ~None~ while they may be out of step), and a rules-only change reaches readers by an event, with a test of a ~.gitignore~ edit during a rescan.
+
+Decided 2026-12-19: the rules come with the snapshot (see [[id:pr-4a-4][4a PR 4]]).
 
 ** DONE [#A] #255 The app itself can create names that differ only in case :issue:
 :PROPERTIES:
