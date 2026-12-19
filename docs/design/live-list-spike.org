@@ -1,6 +1,6 @@
 #+title: Live list scroll-anchoring spike
 
-Answers item 4's open question in ~index-plan.org~ (#221) on throwaway branch ~spike/list-anchor~.
+Answers item 4's open question in ~docs/plan.org~ (#221) on throwaway branch ~spike/list-anchor~.
 
 * Answer
 
@@ -35,7 +35,7 @@ Measured in GPUI tests (~crates/kit/tests/list_anchor_spike.rs~) reading both ~b
 
 * Wrong assumptions in the plan
 
-- *"~ui-kit~'s ~ListState~ keeps the order it last sorted and places rows by it, sorting again only when asked."* (~index-plan.org~, /Lists hold their rows/). ~ListState~ does not sort and cannot sort ~Row~: ~Row.cells~ holds already-formatted display strings (~"2m ago"~, ~Cell::Tags~), while ~NotebookTree~ sorts by domain fields (~SystemTime~, case-folded title or filename, folder, tags) and ~Dashboard~ sorts by ~Entry~ fields or ~sort: None~ (recent-opened order, not a column). In tree mode, ~notebook_rows::folders~ builds the nested ~Row~ tree from the already-ordered note slice. ~ListState~ should own *scroll anchoring* and view state; the *order-holding* primitive in ~ui-kit~ should be a small generic keyed container (caller supplies id and comparator) that ~NotebookTree~, ~Dashboard~, and item 5's views hold and project into ~Vec<Row>~.
+- *"~ui-kit~'s ~ListState~ keeps the order it last sorted and places rows by it, sorting again only when asked."* (~docs/plan.org~, /Lists hold their rows/). ~ListState~ does not sort and cannot sort ~Row~: ~Row.cells~ holds already-formatted display strings (~"2m ago"~, ~Cell::Tags~), while ~NotebookTree~ sorts by domain fields (~SystemTime~, case-folded title or filename, folder, tags) and ~Dashboard~ sorts by ~Entry~ fields or ~sort: None~ (recent-opened order, not a column). In tree mode, ~notebook_rows::folders~ builds the nested ~Row~ tree from the already-ordered note slice. ~ListState~ should own *scroll anchoring* and view state; the *order-holding* primitive in ~ui-kit~ should be a small generic keyed container (caller supplies id and comparator) that ~NotebookTree~, ~Dashboard~, and item 5's views hold and project into ~Vec<Row>~.
 - *Handing the whole list to ~set_items~ is not enough on its own.* Even with order held, ~TreeState::set_items~ shifts the viewport on inserts/removals above and today's ~ListState::set_rows~ yanks to ~selected_index~. Both must change in ~ListState~.
 
 * Owners in the ownership map touched

@@ -191,8 +191,8 @@ pub struct Stat { pub kind: Kind, pub len: u64, pub modified: Option<SystemTime>
 7. Paths for virtual backends: do ~CanonicalPath::resolve~ and ~path::absolute~, which use the current dir, move into ~Fs::canonicalize~ and ~Env.cwd~ completely?
 
 ** Critical files
-- /mnt/shared/dev/orgarium/crates/runtime/src/io.rs
-- /mnt/shared/dev/orgarium/crates/notes/src/scope.rs
-- /mnt/shared/dev/orgarium/crates/runtime/tests/support/mod.rs
-- /mnt/shared/dev/orgarium/crates/runtime/src/files.rs
-- /mnt/shared/dev/orgarium/crates/runtime/src/watch.rs
+- ~crates/runtime/src/io.rs~
+- ~crates/notes/src/scope.rs~
+- ~crates/runtime/tests/support/mod.rs~
+- ~crates/runtime/src/files.rs~
+- ~crates/runtime/src/watch.rs~
