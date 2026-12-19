@@ -32,13 +32,13 @@ Rules for the tricky boundaries:
 
 - *Shared models vs views:* app owners publish immutable snapshots and ~Changed<K, S>~. Views hold the owner's ~Arc~ snapshot plus their own keys and frozen order (~LiveOrder<K>~) or cursor/scroll — never copies of model fields or mutable config labels. ~NotebookTree~'s ~tab~, ~root~, ~folder~, ~inbox~, and ~trees~ (~notebook_tree.rs:54-61~) are the tree's immutable reach key, rebuilt whenever the tab's ~reach~ changes. A kept ~NotebookPage~ stores only its tab's ~Key~, reads its tab's name and folder live from ~Settings~' in-memory ~Arc<Config>~ (~settings.rs:12,103~), and redraws on ~ConfigChanged { before, now }~ (~settings.rs:17-19~) — no disk reads, no polling (4b's own note settles details).
 - *Config vs app persistence:* ~config.toml~ is a user-edited interface, followed live in plan item *4c* (#245, before 4b): outside edits reach ~Settings~, and a file that does not parse keeps the last good config. By contrast, ~ui_state~ and the recent notes are the app's own persistence, not an interface: never edited by hand, never watched, and never synced between instances.
-- *Persisted preferences (~ui_state~):* stores drawer ~pinned~, docked/floating widths, and each tab's page and drawer ~sort~ and ~tree~ (~ui_state.rs:10-27~; ~docs/guide/notebooks.org:162,238~). A new window or tab view reads ~ui_state~ as its starting default. Changing a sort, mode, pin, or width updates only the local view and writes *that one field* to ~ui_state~ (~notebook_tree.rs:294,321~; ~drawer.rs:455~); it never syncs live between windows, so another window's list never re-sorts or shifts under the user.
+- *Persisted preferences (~ui_state~):* stores drawer ~pinned~, docked/floating widths, and each tab's page and drawer ~sort~ and ~tree~ (~ui_state.rs:10-27~; notebooks: [[file:../guide/notebooks.org::*A tab's page lists its notes][A tab's page lists its notes]], [[file:../guide/notebooks.org::*The spine and the drawer][The spine and the drawer]]). A new window or tab view reads ~ui_state~ as its starting default. Changing a sort, mode, pin, or width updates only the local view and writes *that one field* to ~ui_state~ (~notebook_tree.rs:294,321~; ~drawer.rs:455~); it never syncs live between windows, so another window's list never re-sorts or shifts under the user.
 - *In-flight work vs ephemeral interaction:* file commands (~NotebookTree::_work~, ~_naming~, ~pending_put~; ~notebook_tree.rs:77-79~; ~Dashboard::_work~, ~dashboard.rs:72~) move to item 6's ~Files~ owner so leaving a view never cuts off a disk job. Hover, open menus, drag preview (including in-drag drawer width in ~drawer_drag.rs:50-53~), tab preview, focus, and animations stay ephemeral in the view.
 
 * Navigation and the pane seam
 
 - *Window chrome vs content pane.* A window has chrome (spine, drawer, lit-tab theme) and a content pane (what is shown plus its ~Trail~). Today a window has one pane (~Frame::shown~ and ~Frame::history~, ~frame.rs:34,36~), giving one trail per window across notes, Home, and tabs. Keeping ~shown~ and ~Trail~ behind a pane seam lets later splits (#58) give each pane its own ~shown~ and ~Trail~ (as in Zed) without rewriting ~TabViews~, lists, or the spine, and lets ~open_notes~ (~registry.rs:108-123~) iterate panes instead of assuming one shell per window.
-- *~TabViews~ is kept state, not history.* "Every tab stands for a book with a drawer and a page" (~docs/guide/notebooks.org:199~). The per-tab, per-window struct is named ~TabViews~ (~ui_state~ already has ~TabState~ at ~ui_state.rs:24~ for persisted sort and tree-or-list, and ~dashboard.rs:317~ has ~Places~). Tabs have stable keys separate from display names — ~Key::Notebook(path)~ and ~Key::View(id)~ (~runtime/src/spine.rs:6-11~), with ~name~ only a label (~docs/guide/notebooks.org:144,152~). Keying ~TabViews~ by ~Key~ (with one entry for Home) holds each tab's drawer view, kept page, and ~left_on~ note (~docs/guide/notebooks.org:222,230~) under three config tiers:
+- *~TabViews~ is kept state, not history.* "Every tab stands for a book with a drawer and a page" (notebooks: [[file:../guide/notebooks.org::*The spine and the drawer][The spine and the drawer]]). The per-tab, per-window struct is named ~TabViews~ (~ui_state~ already has ~TabState~ at ~ui_state.rs:24~ for persisted sort and tree-or-list, and ~dashboard.rs:317~ has ~Places~). Tabs have stable keys separate from display names — ~Key::Notebook(path)~ and ~Key::View(id)~ (~runtime/src/spine.rs:6-11~), with ~name~ only a label (~docs/guide/notebooks.org:144,152~). Keying ~TabViews~ by ~Key~ (with one entry for Home) holds each tab's drawer view, kept page, and ~left_on~ note (~docs/guide/notebooks.org:222,230~) under three config tiers:
   - ~change.left(k)~ (or off-spine and no longer lit, ~drawer_config.rs:44~): drop the whole ~TabViews~ entry.
   - ~reach~ changed (same ~Key~, different folder/filter/inbox): drop and rebuild ~drawer~ and ~page~.
   - ~name~ or ~theme~ changed (same ~reach~): keep ~TabViews~ intact and redraw from ~Settings~.
@@ -48,9 +48,9 @@ Rules for the tricky boundaries:
   - Tab pages store ~Listing { tab, filter, selected }~ (~history.rs:31-35~), written when leaving the page (~frame.rs:374~).
   - *Only Back and Forward (~Move::Step~)* apply a ~Listing~'s ~filter~ and ~selected~ to the kept page. A different filter resets order (as typing it does); the same filter keeps frozen order and restores only ~selected~. A deleted ~selected~ row restores with no selection; while the tree is still blank, the restored selection waits as ~pick~ does (~notebook_tree.rs:69~).
   - *Any arrival other than ~Move::Step~* (~Move::New~, ~Move::Restore~, ~replace_shown~ — tab clicks, Home, expand button, edge drag to page, ~leave_removed~ at ~files.rs:475~, ~drawer_config.rs:112~) keeps the ~TabViews~' page as-is and records its current ~Listing~ into history.
-  - *Sort and tree-or-list never enter history:* "Back and Forward change neither" (~docs/guide/notebooks.org:162~).
+  - *Sort and tree-or-list never enter history:* "Back and Forward change neither" (notebooks: [[file:../guide/notebooks.org::*A tab's page lists its notes][A tab's page lists its notes]]).
 - *History hears config and path changes.* On ~ConfigChanged~, a removed shown tab leaves via ~replace_shown~ (not ~go_home~, which pushes the removed tab onto Back via ~followed~ at ~drawer_config.rs:100-101~, ~frame.rs:291-296~, ~history.rs:102-108~), and ~Trail~ drops entries matching ~change.left~ (leaving off-spine session tabs intact across unrelated config edits). On ~PathChanged~, ~Trail::changed~ remaps ~Visit.path~, ~Listing.tab~, and ~Listing.selected~ (currently missed at ~history.rs:145-151~).
-- *Windows are separate, like panes.* More windows spread the same work across screens (~docs/guide/notebooks.org:267~). Windows share only the app-wide owners in the map; no per-window view state is shared, and each window keeps its own ~TabViews~, trail, active sorts, filters, and drawer layout.
+- *Windows are separate, like panes.* More windows spread the same work across screens (notebooks: [[file:../guide/notebooks.org::*Windows][Windows]]). Windows share only the app-wide owners in the map; no per-window view state is shared, and each window keeps its own ~TabViews~, trail, active sorts, filters, and drawer layout.
 
 * Proposed rules
 
@@ -65,7 +65,7 @@ Each piece of information lives in one place: architectural principles and owner
 - *Config:* ~config.toml~ is watched live; a file that does not parse keeps the last good config. Today the file is not watched (#245).
 - *Recent notes:* add that its file is app-owned persistence, never edited by hand and never synced between instances.
 
-** ~docs/guide/notebooks.org~ (/A tab's page lists its notes/, line 162)
+** ~docs/guide/notebooks.org~ ([[file:../guide/notebooks.org::*A tab's page lists its notes][A tab's page lists its notes]])
 
 - Back and Forward restore a tab page's filter and selected row; sort and tree-or-list stay unchanged.
 
@@ -86,7 +86,7 @@ Each piece of information lives in one place: architectural principles and owner
 - Split/pane layout engine, dock UI, and same-note-in-two-panes or same-tab-in-two-panes mechanics (#58).
 - Buffer lifecycle and whether undo survives Back to a note (item 8's buffers note, #148).
 - Query engine, query language, and ~Sources~ (item 5).
-- Merging a tab's drawer and page sorts (~docs/guide/notebooks.org:162~ keeps them apart).
+- Merging a tab's drawer and page sorts ([[file:../guide/notebooks.org::*A tab's page lists its notes][A tab's page lists its notes]] keeps them apart).
 - Persisting ~Trail~ or ~TabViews~ scroll and filter across launches.
 - Ordered ~ui_state~ disk writes (item 9, #220).
 - Leaf cleanups from the navigation spike: moving ~sweep.rs~ onto gpui-base ~presence~ and wrapping the spine in gpui-base ~Tabs~.
