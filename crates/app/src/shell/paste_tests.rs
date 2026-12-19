@@ -325,7 +325,7 @@ fn later_steps(frame: &Frame, work: &Path, cx: &mut VisualTestContext) {
     );
 }
 
-fn cut_shown(cx: &mut VisualTestContext) -> Vec<String> {
+pub(super) fn cut_shown(cx: &mut VisualTestContext) -> Vec<String> {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let shown = cx.update(|_, cx| cx.global::<ui_kit::Controls>().shown.clone());

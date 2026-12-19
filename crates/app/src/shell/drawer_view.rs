@@ -15,7 +15,9 @@ impl Frame {
     /// Typing while a row keeps the keys turns to the note shown, and what is typed goes in.
     fn type_into_note(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = &e.keystroke.modifiers;
-        let text = (e.keystroke.key_char.clone()).filter(|_| !(m.control || m.alt || m.platform));
+        let text = (e.keystroke.key_char.clone()).filter(|t| {
+            m.control == m.alt && !m.platform && !(m.control && t.contains(char::is_control))
+        });
         let (Some(text), Some(shell), Some(tree)) = (text, self.shell(), self.drawer.tree()) else {
             return;
         };
