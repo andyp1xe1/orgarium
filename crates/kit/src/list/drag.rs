@@ -178,7 +178,7 @@ impl ListState {
 
     fn open_under_drag(&mut self, folder: SharedString, cx: &mut Context<Self>) {
         if self.expanded.borrow_mut().insert(folder) {
-            self.rebuild(true, cx);
+            self.redraw(cx);
         }
         self.rehover(cx);
     }

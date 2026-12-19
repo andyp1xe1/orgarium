@@ -279,15 +279,15 @@ impl ListState {
         cx: &mut Context<Self>,
     ) {
         let field = cx.new(|cx| PromptField::new(text, hint, check, window, cx));
-        let named = id.clone();
         let _events = cx.subscribe_in(
             &field,
             window,
             move |l, _, e: &PromptEvent, w, cx| match e {
-                PromptEvent::Commit(to) => cx.emit(ListEvent::Renamed {
-                    id: named.clone(),
-                    to: to.clone(),
-                }),
+                PromptEvent::Commit(to) => {
+                    if let Some(id) = l.editing() {
+                        cx.emit(ListEvent::Renamed { id, to: to.clone() });
+                    }
+                }
                 PromptEvent::Cancel => l.cancel_editing(w, cx),
             },
         );
@@ -318,6 +318,16 @@ impl ListState {
             Ok(()) => {
                 self.editing.borrow_mut().take();
                 cx.notify();
+            }
+            Err(_) if !self.drawn.borrow().contains_key(id) => {
+                match field.focus_handle(cx).contains_focused(window, cx) {
+                    true => self.cancel_editing(window, cx),
+                    false => {
+                        self.editing.borrow_mut().take();
+                        cx.emit(ListEvent::EditCancelled);
+                        cx.notify();
+                    }
+                }
             }
             Err(why) => field.update(cx, |f, cx| f.refuse(why, window, cx)),
         }

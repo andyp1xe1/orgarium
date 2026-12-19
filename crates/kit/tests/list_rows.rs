@@ -57,6 +57,13 @@ fn answer(h: &Entity<Harness>, id: &str, cx: &mut VisualTestContext) -> bool {
     })
 }
 
+fn refuse(h: &Entity<Harness>, id: &str, cx: &mut VisualTestContext) -> bool {
+    h.update_in(cx, |h, window, cx| {
+        h.list
+            .update(cx, |l, cx| l.answer(id, Err("taken".into()), window, cx))
+    })
+}
+
 fn editing(h: &Entity<Harness>, cx: &mut VisualTestContext) -> Option<SharedString> {
     h.read_with(cx, |h, cx| h.list.read(cx).editing())
 }
@@ -307,4 +314,87 @@ fn a_name_typed_in_place_still_takes_the_keys_once_its_row_scrolls_out_of_view(
             "{id}: the field out of view paints nothing"
         );
     }
+}
+
+#[gpui::test]
+fn a_row_in_view_that_moves_away_leaves_the_others_in_place(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx, leaves(0..100));
+    scroll(-1000., cx);
+    let before = top(cx, "row-36");
+    let first = (30..40)
+        .find(|i| bounds(cx, &format!("row-{i}")).is_some())
+        .unwrap()
+        .to_string();
+    let rest = || {
+        leaves(0..100)
+            .into_iter()
+            .filter(|r| r.id != first.as_str())
+    };
+    for (to, rows) in [
+        (
+            "the top",
+            [leaf(&first)].into_iter().chain(rest()).collect::<Vec<_>>(),
+        ),
+        ("the end", rest().chain([leaf(&first)]).collect()),
+    ] {
+        update_rows(&h, rows, cx);
+        assert_eq!(top(cx, "row-36"), before, "row {first} moved to {to}");
+    }
+}
+
+#[gpui::test]
+fn a_rename_waiting_for_a_cut_or_drag_redraw_still_lands(cx: &mut TestAppContext) {
+    let (h, cx) = open(
+        cx,
+        vec![folder("f", vec![leaf("f/x")]), leaf("a"), leaf("b")],
+    );
+    with_list(&h, cx, |l, cx| l.select(&"f/x".into(), cx));
+    with_list(&h, cx, |l, cx| l.select(&"b".into(), cx));
+    with_list(&h, cx, |l, cx| l.remap_id("b", "z", cx));
+    with_list(&h, cx, |l, cx| l.set_cut(Some("f".into()), cx));
+    assert_eq!(selected(&h, cx).as_deref(), Some("z"), "after the cut");
+    update_rows(
+        &h,
+        vec![folder("f", vec![leaf("f/x")]), leaf("a"), leaf("z")],
+        cx,
+    );
+    assert_eq!(
+        selected(&h, cx).as_deref(),
+        Some("z"),
+        "after the rows came"
+    );
+}
+
+#[gpui::test]
+fn a_name_refused_after_its_row_went_is_dropped(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx, vec![leaf("a"), leaf("b"), leaf("c")]);
+    edit(&h, "b", cx);
+    cx.simulate_input("New");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    events(&h, cx);
+    update_rows(&h, vec![leaf("a"), leaf("c")], cx);
+    assert!(refuse(&h, "b", cx));
+    cx.run_until_parked();
+    assert_eq!(editing(&h, cx), None);
+    assert_eq!(events(&h, cx), [ListEvent::EditCancelled]);
+    assert!(cx.update(|window, cx| h.read(cx).list.read(cx).contains_focus(window, cx)));
+}
+
+#[gpui::test]
+fn a_name_being_typed_follows_its_row_to_a_new_id(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx, vec![leaf("a"), leaf("b"), leaf("c")]);
+    edit(&h, "b", cx);
+    with_list(&h, cx, |l, cx| l.remap_id("b", "z", cx));
+    update_rows(&h, vec![leaf("a"), leaf("z"), leaf("c")], cx);
+    assert_eq!(events(&h, cx), [], "its row is still there");
+    assert_eq!(editing(&h, cx).as_deref(), Some("z"));
+    cx.simulate_input("New");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(
+        events(&h, cx),
+        renamed("z"),
+        "Enter names the row by its new id"
+    );
 }

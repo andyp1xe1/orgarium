@@ -7,18 +7,22 @@ use std::collections::HashMap;
 enum Place {
     Top,
     Scroll(SharedString, DeferredScrollToItem),
-    Rows(Vec<(SharedString, Pixels)>),
+    Rows(Pixels, Vec<(SharedString, usize)>),
 }
+
+type Renamed = HashMap<SharedString, SharedString>;
 
 impl ListState {
     pub fn update_rows(&mut self, rows: &[Row], cx: &mut Context<Self>) {
         self.rows = rows.into();
-        self.rebuild(true, cx);
+        let renamed = std::mem::take(&mut self.renamed);
+        self.rebuild(true, &renamed, cx);
     }
 
     pub fn reset_rows(&mut self, rows: &[Row], cx: &mut Context<Self>) {
         self.rows = rows.into();
-        self.rebuild(false, cx);
+        let renamed = std::mem::take(&mut self.renamed);
+        self.rebuild(false, &renamed, cx);
     }
 
     pub fn remap_id(&mut self, old: &str, new: &str, cx: &mut Context<Self>) {
@@ -33,8 +37,11 @@ impl ListState {
         cx.notify();
     }
 
-    pub(super) fn rebuild(&mut self, anchor: bool, cx: &mut Context<Self>) {
-        let renamed = std::mem::take(&mut self.renamed);
+    pub(super) fn redraw(&mut self, cx: &mut Context<Self>) {
+        self.rebuild(true, &Renamed::new(), cx);
+    }
+
+    fn rebuild(&mut self, anchor: bool, renamed: &Renamed, cx: &mut Context<Self>) {
         let moved = |id: &SharedString| renamed.get(id).unwrap_or(id).clone();
         let tree = self.tree.read(cx);
         let selected = tree.selected_item().map(|i| moved(&i.id));
@@ -58,14 +65,22 @@ impl ListState {
             }
             restore(tree, place);
         });
-        self.drop_lost_edit(cx);
+        self.follow_edit(renamed, cx);
         cx.notify();
     }
 
-    fn drop_lost_edit(&mut self, cx: &mut Context<Self>) {
+    fn follow_edit(&mut self, renamed: &Renamed, cx: &mut Context<Self>) {
+        if self.waiting(cx) {
+            return;
+        }
+        if let Some(e) = self.editing.borrow_mut().as_mut()
+            && let Some(to) = renamed.get(&e.id)
+        {
+            e.id = to.clone();
+        }
         let lost = (self.editing.borrow().as_ref())
             .is_some_and(|e| !self.drawn.borrow().contains_key(&e.id));
-        if lost && !self.waiting(cx) {
+        if lost {
             if let Some(e) = self.editing.borrow_mut().take() {
                 self.lost_focus = Some(e.field.read(cx).input().read(cx).focus_handle(cx));
             }
@@ -108,20 +123,20 @@ fn place(tree: &TreeState, moved: &impl Fn(&SharedString) -> SharedString) -> Pl
     if let Some(to) = scroll.deferred_scroll_to_item {
         return match tree.entry(to.item_index) {
             Some(entry) => Place::Scroll(moved(&entry.item().id), to),
-            None => Place::Rows(Vec::new()),
+            None => Place::Rows(px(0.), Vec::new()),
         };
     }
     let top = scroll.base_handle.offset().y;
     if top >= px(0.) {
-        return Place::Rows(Vec::new());
+        return Place::Rows(top, Vec::new());
     }
     let height = scroll.last_item_size.map_or(px(0.), |s| s.item.height);
     let first = (-top / px(ROW)).floor() as usize;
     let shown = (first..)
         .map_while(|ix| Some((ix, tree.entry(ix)?)))
-        .map(|(ix, entry)| (moved(&entry.item().id), px(ROW) * ix as f32 + top))
-        .take_while(|(_, y)| *y < height);
-    Place::Rows(shown.collect())
+        .take_while(|(ix, _)| px(ROW) * *ix as f32 + top < height)
+        .map(|(ix, entry)| (moved(&entry.item().id), ix));
+    Place::Rows(top, shown.collect())
 }
 
 fn restore(tree: &mut TreeState, place: Place) {
@@ -137,12 +152,29 @@ fn restore(tree: &mut TreeState, place: Place) {
             state.deferred_scroll_to_item =
                 (tree.index_of(&id)).map(|item_index| DeferredScrollToItem { item_index, ..to });
         }
-        Place::Rows(shown) => {
-            let kept = shown
-                .into_iter()
-                .find_map(|(id, y)| Some((tree.index_of(&id)?, y)));
-            if let Some((ix, y)) = kept {
-                let top = (y - px(ROW) * ix as f32).min(px(0.));
+        Place::Rows(top, shown) => {
+            let mut shifts: Vec<(isize, usize)> = Vec::new();
+            for (id, was) in shown {
+                let Some(now) = tree.index_of(&id) else {
+                    continue;
+                };
+                let shift = was as isize - now as isize;
+                match shifts.iter_mut().find(|(s, _)| *s == shift) {
+                    Some((_, rows)) => *rows += 1,
+                    None => shifts.push((shift, 1)),
+                }
+            }
+            let most = shifts
+                .iter()
+                .fold(None, |best: Option<(isize, usize)>, &s| {
+                    if best.is_some_and(|b| b.1 >= s.1) {
+                        best
+                    } else {
+                        Some(s)
+                    }
+                });
+            if let Some((shift, _)) = most {
+                let top = (top + px(ROW) * shift as f32).min(px(0.));
                 state.base_handle.set_offset(gpui::point(offset.x, top));
             }
         }
