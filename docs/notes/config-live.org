@@ -6,6 +6,6 @@ A brief, not a design note yet. Item 4c's design note replaces it ([[https://git
 
 After 4a and before 4b. It covers [[https://github.com/andyp1xe1/orgarium/issues/245][#245]], then [[https://github.com/andyp1xe1/orgarium/issues/246][#246]], and the config half of [[https://github.com/andyp1xe1/orgarium/issues/220][#220]]. The app watches the config, because it is an interface. It does not watch ~ui_state~ or the recent notes, which are its own files.
 
-~Settings~ stays the owner. A runtime helper watches the config's folder, since editors save by rename. One task in ~Settings~ waits for 100 ms of quiet, reads the file on the ~blocking~ pool and calls ~Settings::set~. The same task runs the app's own edits in order, and each write checks that the file has not changed. A file that does not parse keeps the last good config and shows the error with its line.
+~Settings~ stays the owner. A runtime helper watches the config's folder, since editors save by rename. One task in ~Settings~ waits for 100 ms of quiet, reads the file on the ~blocking~ pool and calls ~Settings::set~. The same task runs the app's own edits in order, and each write checks that the file has not changed.
 
 The design note says the watch later comes from item 8's tree service, so this is not a second watcher.

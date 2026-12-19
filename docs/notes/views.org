@@ -6,7 +6,7 @@ A brief, not a design note yet. Item 5's design note replaces it.
 
 Views and the "+" card, on the live list and ~Complete~. The closed PRs [[https://github.com/andyp1xe1/orgarium/pull/209][#209]] and [[https://github.com/andyp1xe1/orgarium/pull/207][#207]] are references. gpui-base's ~NavStack~ fits the card's steps. A view has no model of its own, because query results may become buffers ([[https://github.com/andyp1xe1/orgarium/issues/148][#148]], [[https://github.com/andyp1xe1/orgarium/issues/58][#58]]).
 
-It starts with [[https://github.com/andyp1xe1/orgarium/issues/238][#238]]. The Inbox becomes a built-in notebook in ~new_notebooks~, so ~Config::inbox_folder~'s fallback and the "inbox not made yet" checks go. A view may keep an inbox folder of its own. Otherwise its new notes go to the Inbox. The note settles existing ~inbox~ settings and folders, and Capture ([[https://github.com/andyp1xe1/orgarium/issues/151][#151]]) with its templates ([[https://github.com/andyp1xe1/orgarium/issues/149][#149]]).
+It starts with [[https://github.com/andyp1xe1/orgarium/issues/238][#238]], the Inbox as a notebook of its own, which also decides views' own inboxes. The note settles #238's open questions and Capture ([[https://github.com/andyp1xe1/orgarium/issues/151][#151]]) with its templates ([[https://github.com/andyp1xe1/orgarium/issues/149][#149]]).
 
 * Live queries
 

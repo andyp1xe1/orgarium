@@ -4,9 +4,7 @@ A brief, not a design note yet. Item 9's spike and design note replace it ([[htt
 
 * The item
 
-Item 9 comes when notebooks grow or when instant cold starts are wanted. The cache's writer and the recent notes' writer are instances of the service primitive from item 8. The same newest-wins writer takes ~ui_state~ and the config edits, which today write in no fixed order ([[https://github.com/andyp1xe1/orgarium/issues/220][#220]]).
-
-A spike comes first. It builds the first draw at launch both ways, from the cache and after the walk, and the owner uses each for a day.
+When notebooks grow or instant cold starts are wanted. The writer below also takes ~ui_state~ and the config edits ([[https://github.com/andyp1xe1/orgarium/issues/220][#220]]). A spike first builds the first draw both ways, from the cache and after the walk.
 
 * The cache
 SQLite (#57). One database in the app's cache folder, a root column per notebook, keyed by path, mtime, size and content hash. At open the indexer loads it, reconciles against the walk, and parses only what changed. The first draw comes after that. Deleting it costs a slower start and nothing else.
