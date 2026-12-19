@@ -87,10 +87,11 @@ In order. Each entry links the heading it works on.
 
 Once #248 is merged: pull ~main~ in the main checkout; delete the untracked root ~plan.org~ (the working copy until then) and the ~index-plan.org~ pointer; remove their two lines (~/plan.org~, ~/index-plan.org~) from ~.git/info/exclude~; change the ~plan~ skill to drop "until that merges"; merge ~main~ into the next branch (PR 2's) before going on. Done 2026-12-19; PR 2 had no branch yet, so it starts from ~main~.
 
-** DOING [#A] Follow-up to #260's reviews                               :queue:
+** REVIEW [#A] Follow-up to #260's reviews                              :queue:
 :PROPERTIES:
 :ID: queue-followup-260
 :BRANCH: review-leftovers-260
+:PR: [[https://github.com/andyp1xe1/orgarium/pull/262][#262]]
 :LINKS: [[id:queue-small-pr][the small PR]] [[id:followup-drawer-wait][the drawer's wait]] [[id:followup-rescope-answer][answering a rescope]]
 :END:
 
