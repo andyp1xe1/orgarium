@@ -160,18 +160,13 @@ fn a_move_is_answered_from_the_indexes_alone_and_one_to_another_notebook_counts_
  {
     let dir = tempfile::tempdir().unwrap();
     let (work, other, [index, there, live]) = notebooks(dir.path());
-    let at = |root: &Path, rel: &str| {
-        rel.split('/')
-            .filter(|c| !c.is_empty())
-            .fold(root.to_path_buf(), |p, c| p.join(c))
-    };
     for row in CASES {
         let from_index = if row.live { &live } else { &index };
         let (dir, to_index) = match row.into {
-            Some(rel) => (at(&work, rel), from_index),
+            Some(rel) => (under(&work, rel), from_index),
             None => (other.clone(), &there),
         };
-        let from = at(&work, row.from);
+        let from = under(&work, row.from);
         let moving = Moving {
             from: &from,
             dir: &dir,
@@ -183,18 +178,18 @@ fn a_move_is_answered_from_the_indexes_alone_and_one_to_another_notebook_counts_
             Want::NoOp => Move::NoOp,
             Want::Impossible => Move::Impossible,
             Want::Clash(rel, existing, can_replace) => Move::Clash {
-                target: at(&work, rel),
-                existing: at(&work, existing),
+                target: under(&work, rel),
+                existing: under(&work, existing),
                 can_replace,
             },
-            Want::Free(rel) => Move::Ok(at(&work, rel)),
+            Want::Free(rel) => Move::Ok(under(&work, rel)),
             Want::Cross(rel, breaks, lands) => Move::CrossNotebook {
-                target: at(&other, rel),
+                target: under(&other, rel),
                 breaks,
                 lands: match lands {
                     None => Lands::Free,
                     Some((existing, can_replace)) => Lands::Clash {
-                        existing: at(&other, existing),
+                        existing: under(&other, existing),
                         can_replace,
                     },
                 },

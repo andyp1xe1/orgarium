@@ -4,7 +4,7 @@ use super::report_tests::alerted;
 use super::tests::{app, real};
 use gpui::VisualTestContext;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use testkit::under;
 
 pub(super) type Frame = gpui::Entity<super::frame::Frame>;
@@ -43,14 +43,10 @@ pub(super) fn put(
     asked
 }
 
-fn at(work: &Path, rel: &str) -> PathBuf {
-    rel.split('/').fold(work.to_path_buf(), |p, c| p.join(c))
-}
-
 pub(super) fn row_id(work: &Path, rel: &str) -> String {
     match rel.starts_with("folder:") {
         true => rel.to_owned(),
-        false => runtime::encode_path(&at(work, rel)),
+        false => runtime::encode_path(&under(work, rel)),
     }
 }
 
@@ -211,10 +207,10 @@ fn a_paste_does_nothing_where_it_is_or_inside_itself_and_asks_where_a_name_is_ta
             "{case}: asked or silent"
         );
         for rel in row.made {
-            assert!(at(&work, rel).exists(), "{case}: {rel} is there");
+            assert!(under(&work, rel).exists(), "{case}: {rel} is there");
         }
         for rel in row.gone {
-            assert!(!at(&work, rel).exists(), "{case}: {rel} is not");
+            assert!(!under(&work, rel).exists(), "{case}: {rel} is not");
         }
         assert_eq!(held(&frame, cx), row.held, "{case}: still held");
     }
@@ -280,7 +276,7 @@ fn paste_is_off_on_what_is_held_and_inside_it(
 }
 
 fn later_steps(frame: &Frame, work: &Path, cx: &mut VisualTestContext) {
-    let id = |rel: &str| runtime::encode_path(&at(work, rel));
+    let id = |rel: &str| runtime::encode_path(&under(work, rel));
     let release = id("release.org");
     let hold = Some((release.as_str(), COPY));
     put(frame, hold, Some("folder:hiring"), Some("Rename"), cx);
@@ -403,7 +399,7 @@ fn a_right_click_below_the_rows_shows_the_menu_of_the_tree_s_top_and_pastes_ther
         .update(|_, cx| ui_kit::Controls::get(cx, "menu-Paste"))
         .unwrap();
     press(cx, paste.center(), gpui::MouseButton::Left);
-    assert!(work.join("plan.org").is_file() && !at(&work, "meetings/plan.org").exists());
+    assert!(work.join("plan.org").is_file() && !under(&work, "meetings/plan.org").exists());
 }
 
 #[test]
