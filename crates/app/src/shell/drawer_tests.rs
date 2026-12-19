@@ -320,43 +320,6 @@ fn a_note_gone_from_its_folder_is_not_opened_and_the_drawer_says_so() {
     assert!(!drawn(cx, &name), "and its row is gone");
 }
 
-#[test]
-fn a_note_opened_by_a_name_with_no_file_gets_its_file_at_once() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let work = notebook(&root);
-    let app = app();
-    app.update(|cx| {
-        crate::init(cx);
-        super::tests::set_config(
-            runtime::Config {
-                tabs: vec![folder(work.clone())],
-                ..Default::default()
-            },
-            cx,
-        );
-    });
-    let fresh = under(&work, "drafts/fresh.org");
-    let canon = runtime::CanonicalPath::resolve(&fresh).unwrap();
-    let opened = app.update(|cx| super::load_note(canon, false, cx));
-    app.run_until_parked();
-    drop(opened);
-    assert!(fresh.is_file(), "made, with its folder");
-    assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "");
-    let twin = under(&work, "drafts/FRESH.org");
-    if !twin.exists() {
-        let canon = runtime::CanonicalPath::resolve(&twin).unwrap();
-        let opened = app.update(|cx| super::load_note(canon, false, cx));
-        let failed = std::rc::Rc::new(std::cell::RefCell::new(None));
-        let slot = failed.clone();
-        app.spawn(async move |_| *slot.borrow_mut() = opened.await.err().map(|e| e.to_string()))
-            .detach();
-        app.run_until_parked();
-        assert_eq!(failed.take().as_deref(), Some("FRESH.org is there already"));
-        assert!(!twin.exists(), "no twin made");
-    }
-}
-
 fn row_menu(cx: &mut VisualTestContext, work: &Path) -> Entity<NotebookTree> {
     on_spine(cx);
     let release = row(&work.join("release.org"));

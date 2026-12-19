@@ -14,6 +14,8 @@ mod dashboard_commands_tests;
 #[cfg(test)]
 mod dashboard_tests;
 mod doc;
+#[cfg(test)]
+mod doc_tests;
 mod drawer;
 mod drawer_config;
 mod drawer_drag;

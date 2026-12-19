@@ -310,3 +310,33 @@ fn free_name_creators_skip_case_twins() {
     assert_eq!(landed, d.join("Plan 3.org"));
     assert_eq!(fs::read_to_string(&landed).unwrap(), "moved");
 }
+
+#[cfg(unix)]
+#[test]
+fn an_empty_note_that_cannot_be_made_is_an_error_and_leaves_nothing() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    symlink(d.join("nowhere"), d.join("dangling")).unwrap();
+    assert!(create_empty_note(&d.join("dangling").join("note.org")).is_err());
+    assert!(!d.join("nowhere").exists(), "nothing made behind the link");
+
+    let locked = d.join("locked");
+    fs::create_dir(&locked).unwrap();
+    let mode = |m| fs::set_permissions(&locked, fs::Permissions::from_mode(m)).unwrap();
+    mode(0o555);
+    if fs::write(locked.join("probe"), "").is_ok() {
+        mode(0o755);
+        let why = "this user writes through a read-only folder";
+        return testkit::skipped("a note in a read-only folder", why);
+    }
+    let made = [
+        create_empty_note(&locked.join("note.org")),
+        create_empty_note(&locked.join("sub").join("note.org")),
+    ];
+    mode(0o755);
+    for made in made {
+        assert_eq!(made.unwrap_err().kind(), ErrorKind::PermissionDenied);
+    }
+    assert_eq!(fs::read_dir(&locked).unwrap().count(), 0, "nothing made");
+}
