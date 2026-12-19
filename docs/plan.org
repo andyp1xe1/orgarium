@@ -87,12 +87,11 @@ In order. Each entry links the heading it works on.
 
 Once #248 is merged: pull ~main~ in the main checkout; delete the untracked root ~plan.org~ (the working copy until then) and the ~index-plan.org~ pointer; remove their two lines (~/plan.org~, ~/index-plan.org~) from ~.git/info/exclude~; change the ~plan~ skill to drop "until that merges"; merge ~main~ into the next branch (PR 2's) before going on. Done 2026-12-19; PR 2 had no branch yet, so it starts from ~main~.
 
-** REVIEW [#A] Follow-up to #260's reviews                              :queue:
+** DONE [#A] Follow-up to #260's reviews                                :queue:
 :PROPERTIES:
 :ID: queue-followup-260
 :BRANCH: review-leftovers-260
 :PR: [[https://github.com/andyp1xe1/orgarium/pull/262][#262]]
-:NEXT-STEP: the owner merges #262; then mark this heading DONE
 :LINKS: [[id:queue-small-pr][the small PR]] [[id:followup-drawer-wait][the drawer's wait]] [[id:followup-rescope-answer][answering a rescope]]
 :END:
 
@@ -103,7 +102,7 @@ Review findings #260 left in its description instead of fixing: the drawer revea
 :ID: queue-docs-tidy
 :END:
 
-~docs/~ and ~docs/design/~ mix the map, user docs, conventions, design notes that are built, live or drafts, spikes and a survey, and are hard to manage. Pending, after #261 and #262 merge, and not inside a feature PR. First a read-only inventory (each doc's kind, status, what links to it, what is out of date), brought to the owner as a proposal: a built note's lasting rules move into the map and the note is archived or deleted (git keeps it); a spike's findings fold into the note it fed; each live note gets a status and is linked from its plan heading. Then one PR that moves and trims, kept apart from content changes.
+~docs/~ and ~docs/design/~ mix the map, user docs, conventions, design notes that are built, live or drafts, spikes and a survey, and are hard to manage. Unblocked: #261 and #262 merged on 2026-12-19. Not inside a feature PR. First a read-only inventory (each doc's kind, status, what links to it, what is out of date), brought to the owner as a proposal: a built note's lasting rules move into the map and the note is archived or deleted (git keeps it); a spike's findings fold into the note it fed; each live note gets a status and is linked from its plan heading. Then one PR that moves and trims, kept apart from content changes.
 
 * Goal
 :PROPERTIES:
