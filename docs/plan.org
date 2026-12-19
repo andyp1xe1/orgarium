@@ -1,4 +1,4 @@
-#+title: Plan: lists in order on the first frame
+#+title: Plan
 #+todo: TODO NEXT DOING REVIEW WAIT | DONE DROPPED
 #+tags: item pr spike note issue tension queue followup proposed ui runtime boundary map config
 #+startup: overview
