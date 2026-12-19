@@ -8,7 +8,7 @@
 :ID: start-here
 :END:
 
-The first task for a new session: read this plan, ~docs/architecture.org~ and ~AGENTS.md~, then take the queue below. Item 4 is claimed and split into 4a, 4c and 4b (see item 4). Its notes are signed off on branch ~live-list~ (pushed): ~docs/design/live-list.org~ (4a), ~docs/design/view-state.org~ (the target for view state and navigation, which 4b builds on), ~navstack-spike.org~ (the navigation spike), with the map and ~docs/notebooks.org~ already updated to them. Queue, in order: The queue is under [[id:queue][Queue]].
+The first task for a new session: read this plan, ~docs/architecture.org~ and ~AGENTS.md~, then take the queue below. Item 4 is claimed and split into 4a, 4c and 4b (see item 4). Its notes are signed off and on ~main~: ~docs/design/live-list.org~ (4a), ~docs/design/view-state.org~ (the target for view state and navigation, which 4b builds on), ~navstack-spike.org~ (the navigation spike), with the map and ~docs/notebooks.org~ already updated to them. The queue, in order, is under [[id:queue][Queue]].
 
 This plan's history is in git. PRs are squash-merged: the title is the changelog line.
 
@@ -434,7 +434,7 @@ A pending paste held by a tree that navigation drops, a drag dropped on a tab dy
 :PROPERTIES:
 :ID: tension-t4
 :STATUS: direction
-:OPEN: the door itself, ~Fs~ and the job owner as the only writers: [[id:item-7][item 7]], [[id:item-6][item 6]]; "is this a note" ([[https://github.com/andyp1xe1/orgarium/issues/253][#253]]); [[https://github.com/andyp1xe1/orgarium/issues/255][#255]] is a stopgap
+:OPEN: the door itself, ~Fs~ and the job owner as the only writers: [[id:item-7][item 7]], [[id:item-6][item 6]]. Decided 2026-12-19: "is this a note" is one ~is_note~ in ~notes~ ([[https://github.com/andyp1xe1/orgarium/issues/253][#253]], [[id:pr-4a-4][4a PR 4]]), and ~Fs~ enforces names unique ignoring case ([[id:item-7][item 7]]); [[https://github.com/andyp1xe1/orgarium/issues/255][#255]] was a stopgap, fixed in #260
 :LANDS: [[id:queue-small-pr][the small PR]] [[id:pr-4a-4][4a PR 4]] [[id:item-6][item 6]] [[id:item-7][item 7]]
 :DRAFTS: [[id:issue-draft-e][#253]] [[id:issue-draft-g][#255]]
 :END:
@@ -454,8 +454,8 @@ A move cannot wait after its rename, since disk and memory disagree until it com
 ** TB: The outside-world boundary                                      :tension:
 :PROPERTIES:
 :ID: tension-tb
-:STATUS: principle signed off; its decisions open
-:OPEN: ~covers~ in [[id:pr-4a-4][4a PR 4]] ([[https://github.com/andyp1xe1/orgarium/issues/254][#254]]); whether a rescan after lost events makes the index partial ([[https://github.com/andyp1xe1/orgarium/issues/250][#250]])
+:STATUS: principle signed off; its decisions taken 2026-12-19
+:OPEN: none for the owner: ~covers~ is decided ([[https://github.com/andyp1xe1/orgarium/issues/254][#254]], [[id:pr-4a-4][4a PR 4]]) and so are mounts that send no events ([[https://github.com/andyp1xe1/orgarium/issues/265][#265]]); a rescan after lost events makes the index partial until its walk ends ([[https://github.com/andyp1xe1/orgarium/issues/250][#250]]), and move 1's spike tries its shape
 :LANDS: [[id:stance-mirror][the mirror stance]] [[id:step-value-state][a value and its state]] [[id:pr-4a-4][4a PR 4]] [[id:item-4c][4c]] [[id:item-7][item 7]] [[id:item-8][item 8]]
 :DRAFTS: [[id:issue-draft-a][#250]] [[id:issue-draft-b][#251]] [[id:issue-draft-c][#252]] [[id:issue-draft-d][#265]] [[id:issue-draft-f][#254]] [[id:issue-draft-j][#258]]
 :END:
