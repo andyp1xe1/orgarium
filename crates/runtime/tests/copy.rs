@@ -108,7 +108,10 @@ fn a_link_in_a_copied_folder_is_copied_as_written_and_never_gone_into() {
     let made = copy_free(&d.join("a"), &d.join("b"), &REWRITE).unwrap();
     let link = under(d, "b/a/deep/up");
     assert!(!made.files.contains(&link), "a link is no note to read");
-    assert_eq!(fs::read_link(&link).unwrap(), std::path::Path::new("../.."));
+    assert_eq!(
+        fs::read_link(&link).unwrap(),
+        std::path::Path::new("..").join("..")
+    );
     assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
     let copied: Vec<_> = walk(&under(d, "b/a"));
     assert_eq!(

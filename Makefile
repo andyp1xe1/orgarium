@@ -22,10 +22,11 @@ lines:
 	@git ls-files -co --exclude-standard '*.rs' '*.el' '*.toml' Makefile | \
 	  xargs awk 'FNR == 500 { print FILENAME ": 500+ lines"; bad = 1 } END { exit bad }'
 
-# No path is joined from a literal holding a /.
+# No path is joined or made from a relative literal holding a /.
 joins:
-	@if git ls-files -co --exclude-standard 'crates/*.rs' | xargs grep -nE '\.join\("[^"]*/[^"]*"\)' | grep -vF '.join("/")'; then \
-	  echo 'A path joined from "a/b" keeps the / on Windows: join each part, or use testkit::under.' >&2; exit 1; fi
+	@if git ls-files -co --exclude-standard 'crates/*.rs' | \
+	  xargs grep -nE '\.join\("[^"]*/[^"]*"\)|(Path::new|PathBuf::from)\("[^/"][^"]*/[^"]*"\)' | grep -vF '.join("/")'; then \
+	  echo 'A path made from "a/b" keeps the / on Windows: join each part, or use testkit::under.' >&2; exit 1; fi
 
 fmt:
 	cargo fmt --all -- --check
