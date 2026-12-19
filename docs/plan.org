@@ -56,7 +56,7 @@ In order. Each entry links the heading it works on.
 :LINKS: [[id:item-4b][4b]]
 :END:
 
-*4b's design note*, from ~view-state.org~, after 4a lands.
+*4b's design note*, from ~view-state.org~, after 4a lands. It states the T3 rule, "whatever holds a key hears when it goes", and adds it to the map's principles with the note (owner's call, 2026-12-19), since 4b is the first step to build on it ([[id:tension-t3][T3]]).
 
 ** DONE [#A] A small PR beside 4a                                       :queue:proposed:
 :PROPERTIES:
@@ -97,6 +97,13 @@ Once #248 is merged: pull ~main~ in the main checkout; delete the untracked root
 :END:
 
 Started 2026-12-19. Review findings #260 left in its description instead of fixing: the drawer reveals the shown note in one place and once (~leave_shown_on~ ran twice on ~Rescoped~, and ~ensure_drawer_view~ repeated the reveal); a test that an open which cannot make its note (a read-only folder) reports an error and makes nothing; tests build paths with the platform's separator through a ~testkit~ helper, and ~make check~ fails on a ~join~ of a literal holding ~/~ (the bug of #260's first Windows run). Its design halves sit under [[id:step-value-state][a value and its state]]. The case tests still check nothing on a case-insensitive disk (macOS, Windows), where a twin cannot exist.
+
+** TODO [#A] Tidy the docs                                              :queue:
+:PROPERTIES:
+:ID: queue-docs-tidy
+:END:
+
+Raised by the owner 2026-12-19: ~docs/~ and ~docs/design/~ mix the map, user docs, conventions, design notes that are built, live or drafts, spikes and a survey, and are hard to manage. Pending, after both PRs of 2026-12-19 (#261, #262) merge, and not inside a feature PR. First a read-only inventory (each doc's kind, status, what links to it, what is out of date), brought to the owner as a proposal: a built note's lasting rules move into the map and the note is archived or deleted (git keeps it); a spike's findings fold into the note it fed; each live note gets a status and is linked from its plan heading. Then one PR that moves and trims, kept apart from content changes.
 
 * Goal
 :PROPERTIES:
@@ -363,6 +370,8 @@ Every design note for items 4 to 9 checks: does each owner it adds or changes pu
 
 Every design note for items 5, 6 and 8 checks: does anything other than the buffer own an open note's text, undo or parsed document? Does per-view state hold anything that belongs to the model? Is an open note's content read from disk a second time?
 
+Every design note names the tensions on its heading (~:TENSIONS:~) and says, for each, whether it resolves it, defers it (to which step), or only patches it here. Added 2026-12-19 so a tension is designed once rather than patched item by item.
+
 A spike is a throwaway on a ~spike/...~ branch, never opened as a PR; its deliverable is a findings note, and the real build starts in a fresh session from the design note, not the spike's code (~spike~ skill). macOS FSEvents stays implemented from the documentation and untested until a release.
 
 * Tensions
@@ -398,7 +407,7 @@ The app tells its own changes precisely (~record_*~); outside changes arrive as 
 :PROPERTIES:
 :ID: tension-t3
 :STATUS: partly designed
-:OPEN: the rule "whatever holds a key hears when it goes" is not stated in the map; [[id:question-node-identity][a node's identity]] is open ([[https://github.com/andyp1xe1/orgarium/issues/259][#259]])
+:OPEN: the rule "whatever holds a key hears when it goes" is not stated in the map yet; 4b's note states it and adds it ([[id:queue-4b][4b's note]]); [[id:question-node-identity][a node's identity]] is open ([[https://github.com/andyp1xe1/orgarium/issues/259][#259]])
 :LANDS: [[id:item-6][item 6]] [[id:item-4b][4b]]
 :DRAFTS: [[id:issue-draft-k][#259]]
 :END:
@@ -419,7 +428,7 @@ Names unique ignoring case took three passes, each finding creators that skipped
 ** T5: No atomic step across a source and memory                           :tension:
 :PROPERTIES:
 :ID: tension-t5
-:STATUS: accepted
+:STATUS: accepted (owner agreed 2026-12-19: no design step of its own)
 :OPEN: none; item 6's note states where the source and memory disagree during a command
 :LANDS: [[id:item-6][item 6]]
 :END:
