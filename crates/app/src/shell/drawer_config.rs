@@ -49,18 +49,23 @@ impl Frame {
     }
 
     fn leave_shown_on(&mut self, tab: &Key, cx: &mut Context<Self>) {
-        let Shown::Note(shell) = &self.shown else {
-            self.drawer.left_on_note.remove(tab);
-            return;
-        };
-        let note = shell.read(cx).path.as_path().to_path_buf();
-        if *tab == Key::Home {
-            self.drawer.left_on_note.remove(tab);
-        } else {
-            self.drawer.left_on_note.insert(tab.clone(), note.clone());
+        match &self.shown {
+            Shown::Note(shell) if *tab != Key::Home => {
+                let note = shell.read(cx).path.as_path().to_path_buf();
+                self.drawer.left_on_note.insert(tab.clone(), note);
+            }
+            _ => {
+                self.drawer.left_on_note.remove(tab);
+            }
         }
-        if let Some((tree, _)) = self.drawer.trees.get(tab) {
-            tree.clone().update(cx, |t, cx| t.reveal_note(&note, cx));
+        self.reveal_shown_on(tab, cx);
+    }
+
+    fn reveal_shown_on(&self, tab: &Key, cx: &mut Context<Self>) {
+        if let (Some((tree, _)), Shown::Note(shell)) = (self.drawer.trees.get(tab), &self.shown) {
+            let tree = tree.clone();
+            let note = shell.read(cx).path.as_path().to_path_buf();
+            tree.update(cx, |t, cx| t.reveal_note(&note, cx));
         }
     }
 
@@ -86,7 +91,7 @@ impl Frame {
         self.drawer.drop_changed(change);
         self.refresh_shown_for_config(change, window, cx);
         if !waits {
-            self.relight(window, cx);
+            self.relight(false, window, cx);
         } else {
             self.keys_back_if_hidden(window, cx);
             cx.notify();
@@ -131,14 +136,10 @@ impl Frame {
         cx: &mut Context<Self>,
     ) {
         self.drawer.awaiting_rescope = false;
-        let tab = self.lit(cx);
-        if tab == self.drawer.last_lit {
-            self.leave_shown_on(&tab, cx);
-        }
-        self.relight(window, cx);
+        self.relight(true, window, cx);
     }
 
-    fn relight(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn relight(&mut self, rescoped: bool, window: &mut Window, cx: &mut Context<Self>) {
         let tab = self.lit(cx);
         let spine = spine_tabs::spine(cx);
         let chosen_valid = self.drawer.chosen == tab
@@ -150,6 +151,9 @@ impl Frame {
         if tab != self.drawer.last_lit || !chosen_valid {
             self.light_tab(tab, window, cx);
         } else {
+            if rescoped {
+                self.leave_shown_on(&tab, cx);
+            }
             let chosen = self.drawer.chosen.clone();
             self.ensure_drawer_view(&chosen, window, cx);
             if let Some(preview) = self.drawer.preview.clone() {
@@ -166,12 +170,8 @@ impl Frame {
     fn ensure_drawer_view(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
         let had_tree = self.drawer.trees.contains_key(tab);
         self.view_of(tab, window, cx);
-        if !had_tree
-            && let (Some((tree, _)), Shown::Note(shell)) = (self.drawer.trees.get(tab), &self.shown)
-        {
-            let tree = tree.clone();
-            let path = shell.read(cx).path.as_path().to_path_buf();
-            tree.update(cx, |t, cx| t.reveal_note(&path, cx));
+        if !had_tree {
+            self.reveal_shown_on(tab, cx);
         }
     }
 }
