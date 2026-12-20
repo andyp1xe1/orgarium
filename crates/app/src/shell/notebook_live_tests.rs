@@ -332,7 +332,9 @@ fn a_drawer_tree_left_for_another_tab_keeps_its_rows_selection_and_open_folders(
         .find(|t| t.read_with(cx, |t, _| t.folder.ends_with("work")))
         .unwrap();
     let standup: gpui::SharedString = id(&work, "meetings/standup.org").into();
-    t.update(cx, |t, cx| t.list.update(cx, |l, cx| l.select(&standup, cx)));
+    t.update(cx, |t, cx| {
+        t.list.update(cx, |l, cx| l.select(&standup, cx))
+    });
     let before = t.read_with(cx, |t, _| keys_of(t, &work));
     click(cx, &tab(&root_of(&work).join("personal")));
     write(&work, "meetings/standup.org", "#+title: Zz standup\n");
@@ -356,4 +358,55 @@ fn a_drawer_tree_left_for_another_tab_keeps_its_rows_selection_and_open_folders(
         (l.selected(cx), l.is_expanded("folder:meetings"))
     });
     assert_eq!((selected, open), (Some(standup), true));
+}
+
+#[test]
+fn a_note_moved_or_renamed_where_its_notebook_does_not_list_it_leaves_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    with_page(&frame, cx, |p, cx| p.set_tree(false, cx));
+    by(&frame, Key::Title, cx);
+    let standup = id(&work, "meetings/standup.org");
+    with_page_in(&frame, cx, |p, w, cx| p.start_rename_file(&standup, w, cx));
+    cx.run_until_parked();
+    cx.simulate_input(".standup");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(under(&work, "meetings/.standup.org").exists());
+    for rel in ["release.org", "hiring/2025/backend.org"] {
+        fs::remove_file(under(&work, rel)).unwrap();
+    }
+    rescan(&frame, cx);
+    assert_eq!(keys(&frame, &work, cx), ["meetings/plan.org"]);
+    fs::create_dir(work.join(".hidden")).unwrap();
+    let (from, to) = (
+        under(&work, "meetings/plan.org"),
+        under(&work, ".hidden/plan.org"),
+    );
+    move_now(&work, &from, &to, cx);
+    let empty = with_page(&frame, cx, |p, cx| p.empty(cx));
+    assert_eq!(
+        (keys(&frame, &work, cx), empty),
+        (Vec::<String>::new(), "No notes yet.")
+    );
+}
+
+#[test]
+fn a_new_folder_being_named_is_discarded_where_its_parent_moved() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    tree(&frame, cx);
+    let meetings = work.join("meetings");
+    with_page(&frame, cx, |p, cx| p.new_folder(meetings.clone(), cx));
+    cx.run_until_parked();
+    rescan(&frame, cx);
+    move_now(&work, &meetings, &work.join("aaa"), cx);
+    let editing = with_page(&frame, cx, |p, cx| p.list.read(cx).editing());
+    assert_eq!(editing.as_deref(), Some("folder:aaa/Untitled folder"));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(super::report_tests::alerted(cx), None);
+    assert!(!under(&work, "aaa/Untitled folder").exists());
 }

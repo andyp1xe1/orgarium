@@ -202,9 +202,10 @@ impl NotebookTree {
         };
         follow(&mut self.current);
         follow(&mut self.pending_new_note);
-        let folder = &self.folder;
-        let inside =
-            |k: &PathBuf| notebook::remap_path(k, from, to).filter(|p| p.starts_with(folder));
+        follow(&mut self.pending_new_folder);
+        let (folder, notebook) = (&self.folder, self.notebook.read(cx));
+        let listed = |p: &PathBuf| p.starts_with(folder) && notebook.covers(p) != Some(false);
+        let inside = |k: &PathBuf| notebook::remap_path(k, from, to).filter(listed);
         self.order.rekey_with(inside);
         let moved = |id: &str| match self.row(id)? {
             Row::Note(p) => Some(self.id(&Row::Note(notebook::remap_path(&p, from, to)?))),
