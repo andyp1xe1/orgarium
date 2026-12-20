@@ -132,7 +132,7 @@ Merged. Two review rounds that did not read the note found seven bugs, all fixed
 :BRANCH: pr-4a-3-notebook-tree
 :END:
 
-Draft, reviewed per ~arch-review~; waits for the owner. The review's two proven bugs are fixed in it with tests.
+Reviewed; waits for the owner.
 
 ***** DONE [#A] A move leaves three things on the old path               :followup:
 :PROPERTIES:
@@ -140,14 +140,14 @@ Draft, reviewed per ~arch-review~; waits for the owner. The review's two proven 
 :PRS: [[https://github.com/andyp1xe1/orgarium/pull/281][#281]]
 :END:
 
-Fixed in #281 with tests: a pending reveal or pick, the rename field's name check, and the drag's folder under the pointer follow a move, and so does a new folder still being named.
+Fixed in #281.
 
 ***** TODO [#C] A row to reveal waits until it is drawn, however late  :followup:
 :PROPERTIES:
 :ID: followup-late-reveal
 :END:
 
-Found by #281's architecture review, older than it: ~NotebookTree~ keeps ~reveal~, ~edit_revealed~ and ~pick~ until a draw shows the row, so a reveal hidden by the filter selects its row when the filter is cleared much later, and a stale ~edit_revealed~ can open a rename on the next revealed row. The live-list page marks it "Today".
+~NotebookTree~ keeps ~reveal~, ~edit_revealed~ and ~pick~ until a draw shows the row, however late. Found in #281's review; it needs an issue.
 
 **** TODO [#A] PR 4: NotebookRegistry, Recent, event-driven Home       :pr:
 :PROPERTIES:

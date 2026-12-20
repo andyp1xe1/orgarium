@@ -2,4 +2,4 @@
 
 In [[file:./map.org][the ownership map]].
 
-Today it has no owner. ~shell/files.rs~ tells each reader by hand, and a move made outside the app reaches only the index and the store ([[https://github.com/andyp1xe1/orgarium/issues/218][#218]]). A list keeps a moved row in place only because ~on_path_moved~ reaches it before the index's ~IndexChanged~ does: both are placed in one ~cx.update~ in ~files.rs~, and GPUI delivers the event once that update returns. A move made outside the app reaches a list as a removal and an addition, so its row goes to where it sorts and loses its selection.
+Today it has no owner. ~shell/files.rs~ tells each reader by hand, in the same update that records the move in the index, so a list hears ~on_path_moved~ before ~IndexChanged~. A move made outside the app reaches only the index and the store, and a list hears it as a removal and an addition ([[https://github.com/andyp1xe1/orgarium/issues/218][#218]]).

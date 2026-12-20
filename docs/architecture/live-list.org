@@ -8,6 +8,4 @@ Owner: keys-only ~LiveOrder<K>~ and anchored ~ListState~ in ~ui-kit~ (~crates/ki
 
 * Today
 
-~NotebookTree~ holds the index snapshot and a ~LiveOrder<PathBuf>~, and sorts again only when the user picks a sort, a filter or the tree. Today ~Dashboard~ holds no ~LiveOrder~ yet: it still copies entries and re-sorts on every change ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]). Both still hand every row to ~ListState::update_rows~ on each change, which keeps the rows in view where they were.
-
-Today ~NotebookTree~ also keeps a row to reveal and a row to pick until a later draw shows them, beside ~ListState~ rather than in it.
+Today ~Dashboard~ holds no ~LiveOrder~ yet. It still copies entries, re-sorts on every change, and hands every row to ~ListState::update_rows~ ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]). ~NotebookTree~ keeps a row to reveal and a row to pick until a draw shows them.
