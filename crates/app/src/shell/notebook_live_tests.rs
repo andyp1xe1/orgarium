@@ -410,3 +410,31 @@ fn a_new_folder_being_named_is_discarded_where_its_parent_moved() {
     assert_eq!(super::report_tests::alerted(cx), None);
     assert!(!under(&work, "aaa/Untitled folder").exists());
 }
+
+#[test]
+fn a_drawer_tree_beside_an_open_note_keeps_a_moved_note_s_row_and_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (_, work, cx) = plan(&mut app, &real(&dir));
+    on_spine(cx);
+    let trees = frame(cx).read_with(cx, |f: &Frame, _| f.drawer.all_trees());
+    let t = (trees.into_iter())
+        .find(|t| t.read_with(cx, |t, _| t.folder.ends_with("work")))
+        .unwrap();
+    let was: gpui::SharedString = id(&work, "meetings/plan.org").into();
+    t.update(cx, |t, cx| t.list.update(cx, |l, cx| l.select(&was, cx)));
+    fs::create_dir(work.join("zeta")).unwrap();
+    let (from, to) = (
+        under(&work, "meetings/plan.org"),
+        under(&work, "zeta/plan.org"),
+    );
+    let before = t.read_with(cx, |t, _| keys_of(t, &work));
+    move_now(&work, &from, &to, cx);
+    let after = t.read_with(cx, |t, _| keys_of(t, &work));
+    let at = before.iter().position(|k| k == "meetings/plan.org");
+    assert!(at.is_some(), "{before:?}");
+    assert_eq!(at, after.iter().position(|k| k == "zeta/plan.org"));
+    let now = id(&work, "zeta/plan.org");
+    let selected = t.read_with(cx, |t, cx| t.list.read(cx).selected(cx));
+    assert_eq!(selected.as_deref(), Some(now.as_str()));
+}
