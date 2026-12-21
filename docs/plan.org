@@ -31,7 +31,7 @@ One session works one item of the order of work:
 :ID: queue-4a
 :END:
 
-[[id:pr-4a-3][PR 3]] waits for the owner in #281, then [[id:pr-4a-4][PR 4]]. Claude implements; reviews follow the ~arch-review~ skill.
+[[id:pr-4a-3][PR 3]] (#281) and #287 stacked on it wait for the owner, then [[id:pr-4a-4][PR 4]]. Claude and Neon implement; reviews follow the ~arch-review~ skill.
 
 ** TODO [#A] 4c's design note                                          :queue:
 :PROPERTIES:
@@ -142,12 +142,15 @@ Reviewed; waits for the owner.
 
 Fixed in #281.
 
-***** TODO [#C] A row to reveal waits until it is drawn, however late  :followup:
+***** REVIEW [#A] Rows are revealed at once, not when drawn later       :pr:
 :PROPERTIES:
 :ID: followup-late-reveal
+:PRS: [[https://github.com/andyp1xe1/orgarium/pull/287][#287]]
+:BRANCH: reveal-in-list
+:NOTES: docs/notes/reveal.org
 :END:
 
-~NotebookTree~ keeps ~reveal~, ~edit_revealed~ and ~pick~ until a draw shows the row, however late. Found in #281's review; it needs an issue.
+Stacked on #281; waits for the owner and for its note's sign-off.
 
 **** TODO [#A] PR 4: NotebookRegistry, Recent, event-driven Home       :pr:
 :PROPERTIES:
