@@ -1,0 +1,26 @@
+#+title: Row reveal and initial selection
+
+Draft.
+
+Part of [[https://github.com/andyp1xe1/orgarium/issues/221][#221]]. Stacked on #281.
+
+* Problem
+
+~NotebookTree~ keeps three pieces of state waiting for a later draw, and nothing cancels them: ~reveal~ (select once shown), ~edit_revealed~ (start renaming the revealed row once shown), and ~pick~ (select ~Listing.selected~ once ready). A reveal hidden by the filter or absent from the tree's folder stays set and fires later when the filter clears or a note arrives at that path. A hidden paste with ~Rename~ leaves ~edit_revealed~ set for the next reveal. A ~pick~ fires after the user already acted during a slow first load.
+
+* Owner
+
+- ~ListState~ (~crates/kit/src/list/~) stays stateless across rebuilds ([[file:../architecture/live-list.org][live-list.org]]). It holds no pending reveal or edit, and does not know whether an empty slice means loading or an empty notebook.
+- ~NotebookTree~ (~crates/app/src/shell/~) owns readiness (~known~) and at most one pre-ready selection (~pick: Option<SharedString>~).
+
+* Rule
+
+- ~ListState::select(&mut self, id, cx) -> bool~ applies at once when ~id~ is drawn, expanding ancestors and scrolling to it, and returns ~false~ without clearing the existing selection when ~id~ is absent.
+- Commands that create, rename, move, or paste a row (~commit_new_note~, ~rename~, ~paste::placed~, ~new_folder~) update the index first (~create_folder~, ~copy_path~, ~create_named_note~ and ~move_path_async~ share ~files::record_arrived~, and ~move_path_async~ awaits cross-notebook arrivals after any link rewrite), draw, and select immediately.
+- Inline rename starts immediately on the drawn row and never overwrites an open name field. ~new_folder~ takes ~window~, waits via ~IndexChanged~ only until the tree's own folder view is ready (~Listed~ unless sorted by ~Tags~, and ~hold.is_none()~), cancels on any user action via ~creating_folder~, discards the folder if an edit opened meanwhile, clears the filter synchronously, switches to tree mode, and starts renaming only when ~select~ found the row. ~trash~ and ~discard_pending_new_folder~ detach instead of sharing ~new_folder~'s task slot. Paste clash dialogs omit ~Rename~ for a folder in list mode; when ~Rename~ is chosen on a filtered view with no edit open, ~placed~ clears the filter, selects the row, and calls ~start_rename~.
+- ~NotebookTree::pick~ holds at most one pre-ready selection (from ~Listing.selected~ in ~NotebookTree::new~, or ~reveal_note~ while ~!known~ or while the note is still ~Entry::Unread~). ~on_index~ skips blank redraws while ~!known~, and seeds via ~seed~ once ~known~ becomes ~true~. On a known draw, ~pick~ is applied only while ~ListState::selected~ is ~None~ and dropped unless it was not drawn and its note is still ~Entry::Unread~.
+- Any user action (~on_list~, ~resort~, ~new_note~, ~new_folder~, or selecting another row by click/keys) clears ~pick~ (and ~creating_folder~). A ready ~reveal_note~ clears ~pick~. ~follow_drafts~ remaps or drops ~creating_folder~ alongside ~pending_new_note~ and ~pending_new_folder~ on every ~IndexChanged.moved~, and ~apply_move~ follows or drops ~pick~ via ~Remap~ alongside ~current~.
+
+* Deleted
+
+- ~NotebookTree::reveal~, ~NotebookTree::edit_revealed~, ~NotebookTree::edit_later~, ~NotebookTree::clear_filter~, ~NotebookTree::select~, ~NotebookTree::_work~, and ~notebook_rows::row_shown~.
