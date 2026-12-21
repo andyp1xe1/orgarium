@@ -293,7 +293,7 @@ impl NotebookTree {
 
     fn set_view(&mut self, view: View, cx: &mut Context<Self>) {
         self.view = view;
-        let moves = self.moves(cx);
+        let moves = self.moves();
         self.list.update(cx, |l, cx| {
             l.set_columns(columns(view), cx);
             l.set_moves(Some(moves), cx);

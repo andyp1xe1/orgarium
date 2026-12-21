@@ -84,7 +84,7 @@ pub(crate) fn top<E: InteractiveElement>(el: E, state: &Entity<ListState>) -> E 
 pub(crate) struct Dropping {
     over_list: bool,
     over: Option<Option<SharedString>>,
-    at: Option<Point<Pixels>>,
+    pub(super) at: Option<Point<Pixels>>,
     opening: Option<Task<()>>,
     scroll: AutoScroll,
 }

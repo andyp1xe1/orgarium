@@ -331,11 +331,7 @@ impl NotebookTree {
     /// Where what is put at a row goes: the folder it is or is in, where the tree shows
     /// folders, else where the tab's new notes go, which is a notebook's top.
     pub(super) fn dir_at(&self, id: Option<&str>) -> PathBuf {
-        match id.and_then(|id| self.row(id)).filter(|_| self.view.tree) {
-            Some(Row::Folder(dir)) => dir,
-            Some(Row::Note(note)) => note.parent().unwrap_or(&self.inbox).to_path_buf(),
-            None => self.inbox.clone(),
-        }
+        super::notebook_moves::dir_in(self.view.tree, &self.folder, &self.inbox, id)
     }
 
     pub(super) fn target_dir(&self, cx: &App) -> PathBuf {
