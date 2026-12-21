@@ -105,6 +105,19 @@ fn a_copy_s_relative_links_still_reach_what_they_reached() {
         left, links,
         "a copy asked to leave its links leaves them as written"
     );
+
+    for name in ["Plan.Org", "NOTE.ORG"] {
+        let src = under(d, &format!("src/a/{name}"));
+        fs::write(&src, ":PROPERTIES:\n:ID: old-id\n:END:\n[[../out.org]]\n").unwrap();
+    }
+    let made = copy_free(&under(d, "src/a"), &d.join("dst"), &REWRITE).unwrap();
+    for name in ["Plan.Org", "NOTE.ORG"] {
+        let copied = fs::read_to_string(made.to.join(name)).unwrap();
+        assert!(
+            copied.contains("[[../../src/out.org]]") && !copied.contains(":ID: old-id"),
+            "{name}: {copied}"
+        );
+    }
 }
 
 #[cfg(unix)]

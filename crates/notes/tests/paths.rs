@@ -39,10 +39,20 @@ fn the_home_folder_is_read_and_written_as_tilde_one_way() {
 #[test]
 fn a_file_link_with_no_file_names_nothing() {
     let note = Path::new("/n/a.org");
-    for target in ["file:", "file:::Plans"] {
+    for target in ["file:", "file:::Plans", "foo.org/"] {
         assert_eq!(parse_link(target, note), None, "{target}");
     }
-    let plans = parse_link("file:b.org::Plans", note);
-    let b = PathBuf::from("/n/b.org");
-    assert!(matches!(plans, Some(LinkTarget::File { path, relative: true }) if path == b));
+    for (target, file) in [
+        ("file:b.org::Plans", "b.org"),
+        ("x.Org", "x.Org"),
+        ("NOTE.ORG", "NOTE.ORG"),
+        ("Plan.Org::*Goals", "Plan.Org"),
+    ] {
+        let parsed = parse_link(target, note);
+        let want = Path::new("/n").join(file);
+        assert!(
+            matches!(parsed, Some(LinkTarget::File { ref path, relative: true }) if *path == want),
+            "{target}: {parsed:?}"
+        );
+    }
 }

@@ -36,6 +36,15 @@ fn a_note_keeps_its_org_and_a_folder_takes_the_name_as_it_is() {
         renamed_path(note, "q1.ORG", true).unwrap(),
         Path::new("/n/work/q1.ORG")
     );
+    let mixed = Path::new("/n/work/Plan.Org");
+    assert_eq!(
+        renamed_path(mixed, "Budget", true).unwrap(),
+        Path::new("/n/work/Budget.Org")
+    );
+    assert_eq!(
+        renamed_path(mixed, "Plan", true).unwrap(),
+        Path::new("/n/work/Plan.Org")
+    );
     let folder = Path::new("/n/work/meetings");
     assert_eq!(
         renamed_path(folder, "calls", false).unwrap(),

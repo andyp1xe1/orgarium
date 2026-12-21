@@ -388,15 +388,31 @@ async fn a_notebook_covers_its_tracked_notes_only(cx: &mut TestAppContext) {
 async fn a_loose_note_is_covered_at_once_and_its_neighbours_are_not(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
     let root = runtime::canonicalize(dir.path()).unwrap();
-    let note = root.join("loose.org");
-    fs::write(&note, "#+title: Loose\n").unwrap();
-    let store = cx.new(|_| DocumentStore::new());
-    let (_tx, rx) = async_channel::unbounded();
-    let scope = Scope::Loose(note.clone());
-    let nb = cx.update(|cx| Notebook::open(scope, store, WatchSource::Channel(rx), cx));
-    let covers = |p: &Path, cx: &mut TestAppContext| nb.read_with(cx, |n, _| n.covers(p));
-    assert_eq!(covers(&note, cx), Some(true), "no rules to wait for");
-    assert_eq!(covers(&root.join("other.org"), cx), Some(false));
-    cx.run_until_parked();
-    assert_eq!(covers(&note, cx), Some(true));
+    for name in ["loose.org", "notes.txt"] {
+        let note = root.join(name);
+        fs::write(&note, "#+title: Loose\n").unwrap();
+        let store = cx.new(|_| DocumentStore::new());
+        let (_tx, rx) = async_channel::unbounded();
+        let scope = Scope::Loose(note.clone());
+        let nb = cx.update(|cx| Notebook::open(scope, store, WatchSource::Channel(rx), cx));
+        let covers = |p: &Path, cx: &mut TestAppContext| nb.read_with(cx, |n, _| n.covers(p));
+        assert_eq!(covers(&note, cx), Some(true), "{name}: no rules to wait for");
+        assert_eq!(covers(&root.join("other.org"), cx), Some(false), "{name}");
+        cx.run_until_parked();
+        assert_eq!(covers(&note, cx), Some(true), "{name}");
+        fs::write(&note, "#+title: Refreshed\n").unwrap();
+        nb.update(cx, |n, cx| {
+            n.dispatch_watch_event(&WatchEvent::Changed(vec![note.clone()]), cx)
+        });
+        cx.run_until_parked();
+        let title = nb.read_with(cx, |n, _| {
+            n.snapshot()
+                .entry(&note)
+                .and_then(|e| match e {
+                    notebook::Entry::Read(n) => Some(n.title.clone()),
+                    notebook::Entry::Unread(_) => None,
+                })
+        });
+        assert_eq!(title.as_deref(), Some("Refreshed"), "{name}");
+    }
 }

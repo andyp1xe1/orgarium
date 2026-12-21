@@ -131,3 +131,69 @@ fn a_rename_waiting_for_its_note_to_be_read_gives_way_to_a_name_typed_meanwhile(
         "{editing:?}"
     );
 }
+
+#[test]
+fn renaming_a_note_to_mixed_case_org_keeps_it_in_the_tree_and_keeps_its_extension() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    let plan = under(&work, "meetings/plan.org");
+    let id = runtime::encode_path(&plan);
+    with_page_in(&frame, cx, |p, w, cx| p.start_rename_file(&id, w, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("backspace backspace backspace backspace");
+    cx.simulate_input("Plan.ORG");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let upper = under(&work, "meetings/Plan.ORG");
+    assert!(upper.exists());
+    let has = |p: &std::path::Path, cx: &mut gpui::VisualTestContext| {
+        with_page(&frame, cx, |t, _| t.order.keys().iter().any(|k| k == p))
+    };
+    assert!(has(&upper, cx), "Plan.ORG stays in its notebook tree");
+
+    let mixed = under(&work, "meetings/Plan.Org");
+    fs::rename(&upper, &mixed).unwrap();
+    rescan(&frame, cx);
+    assert!(has(&mixed, cx));
+    let mixed_id = runtime::encode_path(&mixed);
+    with_page_in(&frame, cx, |p, w, cx| p.start_rename_file(&mixed_id, w, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(mixed.exists(), "confirming unchanged stem renames nothing");
+    assert!(!under(&work, "meetings/Plan.org").exists());
+
+    with_page_in(&frame, cx, |p, w, cx| p.start_rename_file(&mixed_id, w, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("backspace backspace backspace backspace");
+    cx.simulate_input("Budget");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let budget = under(&work, "meetings/Budget.Org");
+    assert!(budget.exists(), "renaming keeps the note's extension");
+    assert!(has(&budget, cx));
+}
+
+#[test]
+fn a_moved_folder_matched_by_an_underscore_rule_stays_in_the_tree() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    fs::create_dir(work.join(".git")).unwrap();
+    fs::write(work.join(".gitignore"), "_*\n").unwrap();
+    rescan(&frame, cx);
+    with_page(&frame, cx, |p, cx| p.set_tree(true, cx));
+    let meetings = work.join("meetings");
+    with_page_in(&frame, cx, |p, w, cx| p.new_note(meetings.clone(), w, cx));
+    cx.run_until_parked();
+    let moved = work.join("aaa");
+    let spot = super::files::Spot::Exact(moved.clone());
+    let task = cx.update(|_, cx| {
+        super::files::move_path(work.clone(), meetings, spot, runtime::Links::AsWritten, cx)
+    });
+    cx.run_until_parked();
+    assert!(task.is_ready());
+    let pending = with_page(&frame, cx, |p, _| p.pending_new_note.clone());
+    assert_eq!(pending, Some(moved));
+}

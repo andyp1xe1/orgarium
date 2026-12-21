@@ -86,6 +86,19 @@ fn rewrites_incoming_outgoing_and_folder_links_preserving_syntax_and_ignoring_co
     assert!(out.contains("| [[file:archive/Q1 plan.org][in table]] |"));
     assert!(out.contains("[[file:meetings/plan.org][code stays untouched]]"));
     assert!(out.contains("# [[file:meetings/plan.org][comment stays untouched]]"));
+
+    let mixed = "See [[meetings/Plan.Org]] and [[NOTE.ORG]].\n";
+    let edits = rewrite_links_edits(
+        mixed,
+        &old_note,
+        &under(root, "meetings/Plan.Org"),
+        &under(root, "archive/Q1 Plan.Org"),
+        None,
+    );
+    assert_eq!(
+        apply_edits(mixed, &edits),
+        "See [[archive/Q1 Plan.Org]] and [[NOTE.ORG]].\n"
+    );
 }
 
 #[test]
