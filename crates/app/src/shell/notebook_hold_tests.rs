@@ -238,18 +238,14 @@ fn copy_link_and_rename_title_read_the_latest_snapshot_while_holding() {
     let walking = Arc::new(Index::partial(
         work.clone(),
         Progress::Walking,
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
+        vec![],
+        vec![],
+        vec![],
+        vec![],
     ));
     notebook.update(cx, |_, cx| cx.emit(change_to(&unread, walking.clone())));
     cx.run_until_parked();
-    let release_note: Vec<_> = read
-        .complete()
-        .unwrap()
-        .notes()
-        .iter()
+    let release_note: Vec<_> = (read.complete().unwrap().notes().iter())
         .filter(|n| n.path == release)
         .cloned()
         .collect();
@@ -257,9 +253,9 @@ fn copy_link_and_rename_title_read_the_latest_snapshot_while_holding() {
         work.clone(),
         Progress::Walking,
         release_note,
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
+        vec![],
+        vec![],
+        vec![],
     ));
     notebook.update(cx, |_, cx| cx.emit(change_to(&walking, refreshed)));
     cx.run_until_parked();
@@ -391,4 +387,110 @@ fn pick_waits_through_catching_up_until_its_unread_note_is_read() {
         t.read_with(cx, |t, cx| t.list.read(cx).selected(cx)),
         Some(plan_id)
     );
+}
+
+#[test]
+fn a_new_note_draft_follows_its_folder_moving_while_holding() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    tree(&frame, cx);
+    by(&frame, Key::Tags, cx);
+    let nb = with_page(&frame, cx, |p, _| p.notebook().clone());
+    let read = nb.read_with(cx, |n, _| n.snapshot());
+    let unread = listed(&read, &[], &[]);
+    nb.update(cx, |_, cx| cx.emit(change_to(&read, unread.clone())));
+    cx.run_until_parked();
+
+    let meetings = work.join("meetings");
+    with_page_in(&frame, cx, |p, w, cx| p.new_note(meetings.clone(), w, cx));
+    cx.run_until_parked();
+    let moved = under(&work, "archive/meetings");
+    let mut delta = change_to(&unread, unread.clone());
+    delta.moved = vec![(meetings, moved.clone())];
+    nb.update(cx, |_, cx| cx.emit(delta));
+    cx.run_until_parked();
+    assert_eq!(
+        with_page(&frame, cx, |p, _| p.pending_new_note.clone()),
+        Some(moved.clone())
+    );
+
+    let mut hide = change_to(&unread, unread.clone());
+    hide.moved = vec![(moved, under(&work, ".hidden/meetings"))];
+    nb.update(cx, |_, cx| cx.emit(hide));
+    cx.run_until_parked();
+    assert_eq!(
+        with_page(&frame, cx, |p, cx| (
+            p.list.read(cx).editing(),
+            p.pending_new_note.clone()
+        )),
+        (None, None)
+    );
+}
+
+#[test]
+fn an_index_change_while_dragging_over_a_row_does_not_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    tree(&frame, cx);
+    let plan = runtime::encode_path(&under(&work, "meetings/plan.org"));
+    let at = |cx: &mut VisualTestContext, name: &str| {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        cx.update(|_, cx| ui_kit::Controls::get(cx, name))
+            .unwrap()
+            .center()
+    };
+    let (from, to) = (at(cx, &format!("row-{plan}")), at(cx, "row-folder:hiring"));
+    let none = gpui::Modifiers::none();
+    cx.simulate_mouse_down(from, gpui::MouseButton::Left, none);
+    cx.simulate_mouse_move(
+        from + gpui::point(gpui::px(0.), gpui::px(6.)),
+        gpui::MouseButton::Left,
+        none,
+    );
+    cx.simulate_mouse_move(to, gpui::MouseButton::Left, none);
+    cx.run_until_parked();
+    let nb = with_page(&frame, cx, |p, _| p.notebook().clone());
+    let snap = nb.read_with(cx, |n, _| n.snapshot());
+    nb.update(cx, |_, cx| cx.emit(change_to(&snap, snap.clone())));
+    cx.run_until_parked();
+    cx.simulate_mouse_up(to, gpui::MouseButton::Left, none);
+    cx.run_until_parked();
+}
+
+#[test]
+fn a_move_and_removal_in_one_change_leaves_no_stale_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    with_page(&frame, cx, |p, cx| p.set_tree(false, cx));
+    let (a, b) = (under(&work, "meetings/plan.org"), work.join("b.org"));
+    let note = with_page(&frame, cx, |p, _| match p.snapshot.entry(&a) {
+        Some(Entry::Read(n)) => n.clone(),
+        _ => unreachable!(),
+    });
+    let mut idx = runtime::LiveIndex::new(notebook::Scope::Folder(work.clone()));
+    let scan = idx.next_gen();
+    idx.list(
+        scan,
+        &[Listed {
+            path: a.clone(),
+            modified: None,
+        }],
+    );
+    idx.apply_changes(scan, vec![(a.clone(), vec![note])], Vec::new());
+    idx.finish_scan(scan, &std::collections::HashSet::from([a.clone()]));
+    let start = idx.take_delta().snapshot;
+    with_page(&frame, cx, |p, cx| {
+        p.snapshot = start;
+        p.resort(cx);
+    });
+    idx.moved(&a, &b, |_, _| true);
+    idx.remove_under(&b);
+    let delta = idx.take_delta();
+    with_page(&frame, cx, |p, cx| p.on_index(&delta, cx));
+    assert!(shown(&frame, &work, cx).is_empty());
+    assert_eq!(with_page(&frame, cx, |p, cx| p.empty(cx)), "No notes yet.");
 }

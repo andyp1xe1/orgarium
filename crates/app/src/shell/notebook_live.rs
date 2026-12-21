@@ -20,6 +20,7 @@ impl NotebookTree {
     pub(super) fn on_index(&mut self, event: &IndexChanged, cx: &mut Context<Self>) {
         let filter = self.filter.read(cx).value().to_string();
         let shown = self.known(&self.snapshot, &filter);
+        self.follow_drafts(&event.moved, cx);
         if shown && self.should_hold(&event.snapshot, &event.moved, &filter) {
             let hold = self.hold.get_or_insert_with(|| Hold {
                 snapshot: event.snapshot.clone(),
@@ -27,7 +28,6 @@ impl NotebookTree {
             });
             hold.snapshot = event.snapshot.clone();
             hold.moves.extend(event.moved.iter().cloned());
-            self.drop_stray_draft(&event.moved, cx);
             return;
         }
         let hold = self.hold.take();
@@ -39,9 +39,9 @@ impl NotebookTree {
         if !shown {
             return self.resort(cx);
         }
-        let (gone, new) = match hold {
-            Some(_) => self.since_shown(&filter),
-            None => self.changed(event, &filter),
+        let (gone, new) = match hold.is_some() || !event.moved.is_empty() {
+            true => self.since_shown(&filter),
+            false => self.changed(event, &filter),
         };
         let tree = self.tree();
         let same = |a: &PathBuf, b: &PathBuf| !tree || a.parent() == b.parent();
@@ -64,13 +64,25 @@ impl NotebookTree {
         })
     }
 
-    fn drop_stray_draft(&mut self, moves: &[(PathBuf, PathBuf)], cx: &mut Context<Self>) {
-        let Some(dir) = &self.pending_new_note else {
-            return;
-        };
-        let next = follow_moves(dir, moves);
-        if next != *dir && !listed_dir(&self.folder, self.notebook().read(cx), &next) {
-            self.pending_new_note = None;
+    fn follow_drafts(&mut self, moves: &[(PathBuf, PathBuf)], cx: &mut Context<Self>) {
+        let mut dropped = false;
+        for (from, to) in moves {
+            if let Some(dir) = self.pending_new_note.take() {
+                let nb = self.notebook().read(cx);
+                self.pending_new_note = match notebook::remap_path(&dir, from, to) {
+                    Some(next) if listed_dir(&self.folder, nb, &next) => Some(next),
+                    Some(_) => {
+                        dropped = true;
+                        None
+                    }
+                    None => Some(dir),
+                };
+            }
+            if let Some(dir) = self.pending_new_folder.take() {
+                self.pending_new_folder = Some(notebook::remap_path(&dir, from, to).unwrap_or(dir));
+            }
+        }
+        if dropped {
             self.list.update(cx, |l, cx| {
                 l.remap(
                     |id, _| match id == NEW_NOTE_ID {
@@ -102,29 +114,9 @@ impl NotebookTree {
                 None => Some(cur),
             };
         }
-        let mut dropped_draft = false;
-        if let Some(dir) = self.pending_new_note.take() {
-            self.pending_new_note = match notebook::remap_path(&dir, from, to) {
-                Some(next) if kept_dir(&next, cx) => Some(next),
-                Some(_) => {
-                    dropped_draft = true;
-                    None
-                }
-                None => Some(dir),
-            };
-        }
-        if let Some(dir) = self.pending_new_folder.take() {
-            self.pending_new_folder = Some(notebook::remap_path(&dir, from, to).unwrap_or(dir));
-        }
         self.order
             .rekey_with(|k| notebook::remap_path(k, from, to).filter(|p| kept_note(p, cx)));
         let map_id = |id: &str, cx: &App| -> Remap {
-            if id == NEW_NOTE_ID {
-                return match dropped_draft {
-                    true => Remap::Gone,
-                    false => Remap::Keep,
-                };
-            }
             match Row::from_id(&folder, id) {
                 Some(Row::Note(p)) => match notebook::remap_path(&p, from, to) {
                     Some(next) if kept_note(&next, cx) => Remap::To(Row::Note(next).to_id(&folder)),
@@ -153,9 +145,6 @@ impl NotebookTree {
         let pick = self.pick.take().map(|p| p.and_then(follow_id));
         self.list.update(cx, |l, cx| l.remap(map_id, cx));
         (self.reveal, self.pick) = (reveal, pick);
-        if dropped_draft {
-            cx.emit(NotebookEvent::Unnamed);
-        }
     }
 
     fn changed(&self, event: &IndexChanged, filter: &str) -> (Vec<PathBuf>, Vec<PathBuf>) {
