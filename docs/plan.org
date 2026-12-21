@@ -31,7 +31,7 @@ One session works one item of the order of work:
 :ID: queue-4a
 :END:
 
-[[id:pr-4a-4][PR 4]] is next. Claude and Neon implement; reviews follow the ~arch-review~ skill.
+[[id:pr-4a-4][PR 4]] is being built, then [[id:pr-4a-5][PR 5]]. Claude and Neon implement; reviews follow the ~arch-review~ skill.
 
 ** TODO [#A] 4c's design note                                          :queue:
 :PROPERTIES:
@@ -109,7 +109,7 @@ Split 2026-12-18 into 4a, 4c and 4b, each with its own note.
 :NOTES: docs/notes/live-list.org
 :END:
 
-Lists and Home driven by changes, ~LiveOrder~, anchored ~ListState~, ~Recent~ as Home's one owner. Four PRs, per the note's PR split.
+Lists and Home driven by changes, ~LiveOrder~, anchored ~ListState~, ~Recent~ as Home's one owner. Five PRs, per the note's PR split.
 
 **** DONE [#A] PR 1: the change shape and its tests                    :pr:
 :PROPERTIES:
@@ -150,7 +150,7 @@ Fixed in #281.
 
 Merged.
 
-**** REVIEW [#A] PR 4: NotebookRegistry, Recent, event-driven Home     :pr:
+**** DOING [#A] PR 4: the rules on the snapshot, one is_note           :pr:
 :PROPERTIES:
 :ID: pr-4a-4
 :ISSUES: [[https://github.com/andyp1xe1/orgarium/issues/253][#253]] [[https://github.com/andyp1xe1/orgarium/issues/254][#254]]
@@ -158,7 +158,15 @@ Merged.
 :NOTES: docs/notes/live-list.org
 :END:
 
-The note and the map are amended for #253 and #254 (the rules on the snapshot, one ~is_note~), waiting for the owner's sign-off. Code follows it.
+The amendment is signed off. Neon builds it; Claude reviews.
+
+**** TODO [#A] PR 5: NotebookRegistry, Recent, event-driven Home       :pr:
+:PROPERTIES:
+:ID: pr-4a-5
+:NOTES: docs/notes/live-list.org
+:END:
+
+After PR 4, per the note's PR split.
 
 *** TODO [#A] 4b, kept pages and navigation                            :item:ui:
 :PROPERTIES:

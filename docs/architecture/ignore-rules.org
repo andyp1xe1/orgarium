@@ -6,4 +6,4 @@ Owner: the ~Filter~ each index snapshot carries. The walk builds it from ~Scope:
 
 * Today
 
-Today the rules are ~Notebook::filter~, replaced when a walk lists, outside the snapshot and with no event of their own, and ~Notebook~ checks them before it feeds the index, which an open note's parse and a queued refresh skip. So during a rescan ~covers~ and the index can disagree, and an ignored note can enter the index ([[https://github.com/andyp1xe1/orgarium/issues/254][#254]]). The walk and ~covers~ also disagree on what a note is ([[https://github.com/andyp1xe1/orgarium/issues/253][#253]]). 4a's last PR builds both.
+Today the rules are ~Notebook::filter~, replaced when a walk lists, outside the snapshot and with no event of their own, and ~Notebook~ checks them before it feeds the index, which an open note's parse and a queued refresh skip. So during a rescan ~covers~ and the index can disagree, and an ignored note can enter the index ([[https://github.com/andyp1xe1/orgarium/issues/254][#254]]). The walk and ~covers~ also disagree on what a note is ([[https://github.com/andyp1xe1/orgarium/issues/253][#253]]). 4a's PR 4 builds both.
