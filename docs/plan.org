@@ -150,7 +150,7 @@ Fixed in #281.
 :NOTES: docs/notes/reveal.org
 :END:
 
-Stacked on #281; waits for the owner and for its note's sign-off.
+Stacked on #281; its note is signed off; waits for the owner.
 
 **** TODO [#A] PR 4: NotebookRegistry, Recent, event-driven Home       :pr:
 :PROPERTIES:
