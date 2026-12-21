@@ -54,7 +54,7 @@ fn the_heading_comes_from_the_caret() {
 
 type OddCase = (&'static str, bool, bool, Option<&'static str>);
 
-const ODD_LEVELS: [OddCase; 15] = [
+const ODD_LEVELS: [OddCase; 21] = [
     (
         "#+STARTUP: odd\n* x\n",
         true,
@@ -140,10 +140,46 @@ const ODD_LEVELS: [OddCase; 15] = [
         false,
         Some("#+STARTUP: odd\n#+STARTUP: hidestars\n*** x\n"),
     ),
+    (
+        ":NOTES:\n#+STARTUP: odd\n:END:\n* x\n",
+        true,
+        false,
+        Some(":NOTES:\n#+STARTUP: odd\n:END:\n*** x\n"),
+    ),
+    (
+        "#+BEGIN: clocktable\n#+STARTUP: odd\n#+END:\n* x\n",
+        true,
+        false,
+        Some("#+BEGIN: clocktable\n#+STARTUP: odd\n#+END:\n*** x\n"),
+    ),
+    (
+        "* y\n:PROPERTIES:\n#+STARTUP: odd\n:END:\n* x\n",
+        true,
+        false,
+        Some("* y\n:PROPERTIES:\n#+STARTUP: odd\n:END:\n*** x\n"),
+    ),
+    (
+        "#+begin_src\n#+STARTUP: odd\n#+end_src\n* x\n",
+        true,
+        false,
+        Some("#+begin_src\n#+STARTUP: odd\n#+end_src\n** x\n"),
+    ),
+    (
+        "#+STARTUP: hidestars\u{a0}odd\n* x\n",
+        true,
+        false,
+        Some("#+STARTUP: hidestars\u{a0}odd\n** x\n"),
+    ),
+    (
+        "#+STARTUP: odd\u{a0}\n* x\n",
+        true,
+        false,
+        Some("#+STARTUP: odd\u{a0}\n** x\n"),
+    ),
 ];
 
 #[test]
-fn levels_stop_at_one_and_subtrees_end_at_a_sibling() {
+fn levels_stop_at_one_step_by_two_under_odd_and_subtrees_end_at_a_sibling() {
     let mut e = TextEditor::new("* a\n** b\n");
     assert!(!e.shift_level(0, false, false), "no level 0");
     assert!(!e.shift_level(0, false, true));

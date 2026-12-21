@@ -167,6 +167,27 @@ fn level_cases() -> Vec<Case> {
         case("demote", "#+STARTUP: odd\n**** a\n", "a", "ok"),
         case("promote", "#+STARTUP: odd\n****** a\n", "a", "ok"),
         case("demote", "* a\n#+STARTUP: odd\n", "a", "ok"),
+        case("demote", ":NOTES:\n#+STARTUP: odd\n:END:\n* x\n", "x", "ok"),
+        case(
+            "demote",
+            "#+BEGIN: clocktable\n#+STARTUP: odd\n#+END:\n* x\n",
+            "x",
+            "ok",
+        ),
+        case(
+            "demote",
+            "* y\n:PROPERTIES:\n#+STARTUP: odd\n:END:\n* x\n",
+            "x",
+            "ok",
+        ),
+        case(
+            "demote",
+            "#+begin_src\n#+STARTUP: odd\n#+end_src\n* x\n",
+            "x",
+            "ok",
+        ),
+        case("demote", "#+STARTUP: hidestars\u{a0}odd\n* x\n", "x", "ok"),
+        case("demote", "#+STARTUP: odd\u{a0}\n* x\n", "x", "ok"),
         case(
             "demote",
             "#+STARTUP: odd\n#+STARTUP: hidestars\n* x\n",
