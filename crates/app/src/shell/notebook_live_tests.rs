@@ -16,7 +16,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 use testkit::under;
 
-fn by(frame: &Entity<Frame>, key: Key, cx: &mut VisualTestContext) {
+pub(super) fn by(frame: &Entity<Frame>, key: Key, cx: &mut VisualTestContext) {
     with_page(frame, cx, |p, cx| {
         p.sort = (key, false);
         p.resort(cx);

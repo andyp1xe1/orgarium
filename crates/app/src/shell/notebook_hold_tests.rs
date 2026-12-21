@@ -1,5 +1,6 @@
 use super::frame::Frame;
 use super::notebook_commands_tests::{page_on_plan, selected, with_page};
+use super::notebook_live_tests::by;
 use super::notebook_rows::relative;
 use super::notebook_tree::Key;
 use super::tests::{app, real};
@@ -52,11 +53,7 @@ fn a_shown_list_holds_its_rows_while_its_notebook_reads_again_and_then_catches_u
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
     with_page(&frame, cx, |p, cx| p.set_tree(false, cx));
-    with_page(&frame, cx, |p, cx| {
-        p.sort = (Key::Title, false);
-        p.resort(cx);
-    });
-    cx.run_until_parked();
+    by(&frame, Key::Title, cx);
     let plan = runtime::encode_path(&under(&work, "meetings/plan.org"));
     with_page(&frame, cx, |p, cx| {
         p.list
