@@ -2,4 +2,4 @@
 
 In [[file:./map.org][the ownership map]].
 
-Today it has no owner. ~shell/files.rs~ tells each reader by hand, in the same update that records the move in the index, so a list hears ~on_path_moved~ before ~IndexChanged~. A move made outside the app reaches only the index and the store, and a list hears it as a removal and an addition ([[https://github.com/andyp1xe1/orgarium/issues/218][#218]]).
+Today it has no owner. ~shell/files.rs~ tells each reader by hand, and a move made outside the app reaches only the index and the store ([[https://github.com/andyp1xe1/orgarium/issues/218][#218]]).

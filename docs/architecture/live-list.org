@@ -8,4 +8,4 @@ Owner: keys-only ~LiveOrder<K>~ and anchored ~ListState~ in ~ui-kit~ (~crates/ki
 
 * Today
 
-Today ~Dashboard~ holds no ~LiveOrder~ yet. It still copies entries, re-sorts on every change, and hands every row to ~ListState::update_rows~ ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]). ~NotebookTree~ keeps a row to reveal and a row to pick until a draw shows them.
+Today ~Dashboard~ holds no ~LiveOrder~ yet. It still copies entries, re-sorts on every change, and hands every row to ~ListState::update_rows~ ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]).
