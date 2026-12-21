@@ -75,7 +75,7 @@ impl NotebookPage {
                 tree.update(cx, |t, cx| {
                     let dir = t.target_dir(cx);
                     match folder {
-                        true => t.new_folder(dir, cx),
+                        true => t.new_folder(dir, window, cx),
                         false => t.start_new_note(dir, window, cx),
                     }
                 })

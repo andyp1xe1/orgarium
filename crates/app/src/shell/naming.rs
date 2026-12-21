@@ -1,11 +1,84 @@
-use super::notebook_commands::NEW_NOTE_ID;
+use super::notebook_commands::{NEW_NOTE_ID, Row};
 use super::notebook_tree::{NotebookEvent, NotebookTree};
 use gpui::{App, Context, SharedString, Task, Window};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use ui_kit::{Check, Hint};
 
 impl NotebookTree {
+    pub(super) fn start_rename(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.waiting(cx) {
+            return;
+        }
+        match self.row(id) {
+            Some(Row::Note(_)) if self.tree() => self.start_rename_file(id, window, cx),
+            Some(Row::Note(_)) => self.start_rename_title(id, window, cx),
+            Some(Row::Folder(p)) => {
+                self.rename_file_only = true;
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let hint = match self.pending_new_folder.as_ref() == Some(&p) {
+                    true => Hint::new("Folder name", "create", "discard").cancel_on_blur(),
+                    false => Hint::new("Folder name", "rename", "keep"),
+                };
+                let check = self.name_check(false, cx);
+                self.ask_name(id, &name, hint, check, window, cx);
+            }
+            None => {}
+        }
+    }
+
+    pub(super) fn start_rename_title(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Row::Note(p)) = self.row(id).filter(|_| !self.waiting(cx)) else {
+            return;
+        };
+        let (later, at) = (id.to_owned(), p.clone());
+        let then = move |t: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            if t.list.read(cx).editing().is_none() {
+                t.ask_title(&later, &at, w, cx);
+            }
+        };
+        if self.after_read(&p, cx, then) {
+            return;
+        }
+        self.ask_title(id, &p, window, cx);
+    }
+
+    fn ask_title(&mut self, id: &str, p: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let note = match self.latest().entry(p) {
+            Some(notebook::Entry::Read(n)) => Some(n),
+            _ => None,
+        };
+        let Some(name) = note.map(|n| n.title.clone()).filter(|_| !self.waiting(cx)) else {
+            return;
+        };
+        self.rename_file_only = false;
+        let hint = Hint::new("Note title", "rename", "keep");
+        self.ask_name(id, &name, hint, title_check(), window, cx);
+    }
+
+    pub(super) fn start_rename_file(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Row::Note(p)) = self.row(id).filter(|_| !self.waiting(cx)) else {
+            return;
+        };
+        self.rename_file_only = true;
+        let name = notebook::stem(&p);
+        let hint = Hint::new("File name", "rename", "keep");
+        let check = self.name_check(true, cx);
+        self.ask_name(id, &name, hint, check, window, cx);
+    }
     pub(super) fn ask_name(
         &mut self,
         id: &str,

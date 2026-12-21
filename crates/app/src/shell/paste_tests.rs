@@ -14,7 +14,7 @@ pub(super) fn keys_on(frame: &Frame, row: Option<&str>, keys: &str, cx: &mut Vis
     with_page_in(frame, cx, |p, w, cx| {
         p.list.update(cx, |l, cx| {
             match &row {
-                Some(row) => l.select(row, cx),
+                Some(row) => _ = l.select(row, cx),
                 None => l.clear_selection(cx),
             }
             l.focus(w, cx);

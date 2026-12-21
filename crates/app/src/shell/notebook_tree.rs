@@ -51,15 +51,13 @@ pub struct NotebookTree {
     pub(super) order: LiveOrder<PathBuf>,
     pub(super) hold: Option<Hold>,
     pub(super) sort: (Key, bool),
-    pub(super) pick: Option<Option<SharedString>>,
+    pub(super) pick: Option<SharedString>,
     pub(super) menu: Option<super::notebook_commands::Open>,
-    pub(super) reveal: Option<SharedString>,
-    pub(super) edit_revealed: bool,
     pub(super) rename_file_only: bool,
     pub(super) pending_new_note: Option<PathBuf>,
     pub(super) pending_new_folder: Option<PathBuf>,
     window: AnyWindowHandle,
-    pub(super) _work: Option<Task<()>>,
+    pub(super) creating_folder: Option<(PathBuf, Task<()>)>,
     pub(super) _naming: Option<Task<()>>,
     pub(super) pending_put: Option<Task<()>>,
     notebook: Entity<Notebook>,
@@ -134,15 +132,13 @@ impl NotebookTree {
             order: LiveOrder::default(),
             hold: None,
             sort: kept.sort,
-            pick: (!side).then_some(listing.selected),
+            pick: (!side).then_some(listing.selected).flatten(),
             menu: None,
-            reveal: None,
-            edit_revealed: false,
             rename_file_only: false,
             pending_new_note: None,
             pending_new_folder: None,
             window: window.window_handle(),
-            _work: None,
+            creating_folder: None,
             _naming: None,
             pending_put: None,
             notebook: notebook.clone(),
@@ -150,7 +146,7 @@ impl NotebookTree {
         };
         page.set_view(view, cx);
         page.mark_cut(cx);
-        page.resort(cx);
+        page.seed(cx);
         page
     }
 
@@ -181,7 +177,9 @@ impl NotebookTree {
         let wider = View { width, ..self.view };
         if self.view.side && wider.keys() != self.view.keys() {
             self.set_view(wider, cx);
-            self.show(cx);
+            if self.known(&self.snapshot, &self.filter.read(cx).value()) {
+                self.show(cx);
+            }
         }
         self.view.width = width;
     }
@@ -199,8 +197,33 @@ impl NotebookTree {
         let id = SharedString::from(runtime::encode_path(path));
         self.list
             .update(cx, |l, cx| l.set_current(Some(id.clone()), cx));
-        self.reveal = Some(id);
-        self.show(cx);
+        let filter = self.filter.read(cx).value();
+        let ready = self.known(&self.snapshot, &filter)
+            && !matches!(self.snapshot.entry(path), Some(Entry::Unread(_)));
+        match ready {
+            true => {
+                self.pick = None;
+                self.list.update(cx, |l, cx| l.select(&id, cx));
+            }
+            false => {
+                self.list.update(cx, |l, cx| l.clear_selection(cx));
+                self.pick = Some(id);
+            }
+        }
+    }
+
+    pub(super) fn cancel_pending(&mut self) {
+        self.pick = None;
+        self.creating_folder = None;
+    }
+
+    pub(super) fn ready_for_folder(&self) -> bool {
+        let progress = self.snapshot.progress();
+        let known = match needs_read(self.sort.0, true, "") {
+            true => progress >= Progress::CatchingUp,
+            false => progress >= Progress::Listed,
+        };
+        known && self.hold.is_none()
     }
 
     pub(super) fn notebook(&self) -> &Entity<Notebook> {
@@ -245,6 +268,7 @@ impl NotebookTree {
     }
 
     fn on_list(&mut self, event: &ListEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_pending();
         match event {
             ListEvent::Open(id) => {
                 if let Some(path) = runtime::decode_path(id) {
@@ -328,30 +352,13 @@ impl NotebookTree {
         true
     }
 
-    pub(super) fn edit_later(&mut self, id: SharedString, cx: &mut Context<Self>) {
-        let window = self.window;
-        cx.spawn(async move |this, cx| {
-            let _ = window.update(cx, |_, window, cx| {
-                this.update(cx, |p, cx| p.start_rename(&id, window, cx))
-            });
-        })
-        .detach();
-    }
-
-    pub(super) fn clear_filter(&mut self, cx: &mut Context<Self>) {
-        let (window, filter, page) = (self.window, self.filter.clone(), cx.weak_entity());
-        cx.defer(move |cx| {
-            let _ = window.update(cx, |_, window, cx| {
-                filter.update(cx, |f, cx| f.set_value(String::new(), window, cx))
-            });
-            let _ = page.update(cx, |p, cx| p.resort(cx));
-        });
-    }
-
-    pub(super) fn select(&mut self, id: Option<SharedString>, cx: &mut Context<Self>) {
-        if let Some(id) = id {
-            self.list.update(cx, |l, cx| l.select(&id, cx));
+    pub(super) fn unfilter(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let filtered = !self.filter.read(cx).value().is_empty();
+        if filtered {
+            self.filter
+                .update(cx, |f, cx| f.set_value(String::new(), window, cx));
         }
+        filtered
     }
 
     pub(super) fn known(&self, index: &Index, filter: &str) -> bool {

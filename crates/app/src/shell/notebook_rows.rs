@@ -232,13 +232,3 @@ pub(super) fn relative(root: &Path, path: &Path) -> String {
         .map(|n| n.to_string_lossy());
     names.collect::<Vec<_>>().join("/")
 }
-
-pub(super) fn row_shown(tree: bool, id: &str, kept: &[Item], dirs: &[String]) -> bool {
-    match id.strip_prefix(FOLDER_ID) {
-        Some(rel) => {
-            let under = |f: &str| f == rel || f.starts_with(&format!("{rel}/"));
-            tree && (dirs.iter().any(|d| d == rel) || kept.iter().any(|n| under(&n.folder())))
-        }
-        None => kept.iter().any(|n| runtime::encode_path(n.path()) == id),
-    }
-}

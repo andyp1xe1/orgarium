@@ -187,7 +187,7 @@ impl NotebookTree {
                 super::dashboard_commands::open_new_window(p, cx)
             }
             (Row::Folder(p), Action::NewNoteHere) => self.start_new_note(p, window, cx),
-            (Row::Folder(p), Action::NewFolderHere) => self.new_folder(p, cx),
+            (Row::Folder(p), Action::NewFolderHere) => self.new_folder(p, window, cx),
             (_, Action::RenameTitle) => self.start_rename_title(&id, window, cx),
             (_, Action::RenameFile) => self.start_rename_file(&id, window, cx),
             (_, Action::RenameFolder) => self.start_rename(&id, window, cx),
@@ -204,80 +204,6 @@ impl NotebookTree {
 
     pub(super) fn id(&self, row: &Row) -> SharedString {
         row.to_id(&self.folder)
-    }
-
-    pub(super) fn start_rename(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.waiting(cx) {
-            return;
-        }
-        match self.row(id) {
-            Some(Row::Note(_)) if self.tree() => self.start_rename_file(id, window, cx),
-            Some(Row::Note(_)) => self.start_rename_title(id, window, cx),
-            Some(Row::Folder(p)) => {
-                self.rename_file_only = true;
-                let name = p
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                let hint = match self.pending_new_folder.as_ref() == Some(&p) {
-                    true => Hint::new("Folder name", "create", "discard").cancel_on_blur(),
-                    false => Hint::new("Folder name", "rename", "keep"),
-                };
-                let check = self.name_check(false, cx);
-                self.ask_name(id, &name, hint, check, window, cx);
-            }
-            None => {}
-        }
-    }
-
-    pub(super) fn start_rename_title(
-        &mut self,
-        id: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(Row::Note(p)) = self.row(id).filter(|_| !self.waiting(cx)) else {
-            return;
-        };
-        let (later, at) = (id.to_owned(), p.clone());
-        let then = move |t: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
-            if t.list.read(cx).editing().is_none() {
-                t.ask_title(&later, &at, w, cx);
-            }
-        };
-        if self.after_read(&p, cx, then) {
-            return;
-        }
-        self.ask_title(id, &p, window, cx);
-    }
-
-    fn ask_title(&mut self, id: &str, p: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let note = match self.latest().entry(p) {
-            Some(notebook::Entry::Read(n)) => Some(n),
-            _ => None,
-        };
-        let Some(name) = note.map(|n| n.title.clone()).filter(|_| !self.waiting(cx)) else {
-            return;
-        };
-        self.rename_file_only = false;
-        let hint = Hint::new("Note title", "rename", "keep");
-        self.ask_name(id, &name, hint, super::naming::title_check(), window, cx);
-    }
-
-    pub(super) fn start_rename_file(
-        &mut self,
-        id: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(Row::Note(p)) = self.row(id).filter(|_| !self.waiting(cx)) else {
-            return;
-        };
-        self.rename_file_only = true;
-        let name = notebook::stem(&p);
-        let hint = Hint::new("File name", "rename", "keep");
-        let check = self.name_check(true, cx);
-        self.ask_name(id, &name, hint, check, window, cx);
     }
 
     pub(super) fn rename(
@@ -303,8 +229,9 @@ impl NotebookTree {
         };
         let then = move |p: &mut Self, new_path, cx: &mut Context<Self>| {
             p.pending_new_folder = None;
-            p.reveal = Some(p.id(&row.at(new_path)));
+            let id = p.id(&row.at(new_path));
             p.show(cx);
+            p.list.update(cx, |l, cx| l.select(&id, cx));
         };
         self.answered(id, task, then, window, cx);
     }
@@ -358,11 +285,8 @@ impl NotebookTree {
         if self.waiting(cx) {
             return;
         }
-        let filtered = !self.filter.read(cx).value().is_empty();
-        if filtered {
-            self.filter
-                .update(cx, |f, cx| f.set_value(String::new(), window, cx));
-        }
+        self.cancel_pending();
+        let filtered = self.unfilter(window, cx);
         let check = self.name_check(true, cx);
         self.pending_new_note = Some(dir);
         match filtered {
@@ -415,34 +339,75 @@ impl NotebookTree {
         let task = files::create_named_note(dir, name.to_owned(), cx);
         let then = |p: &mut Self, path: PathBuf, cx: &mut Context<Self>| {
             p.pending_new_note = None;
-            p.reveal = Some(p.id(&Row::Note(path.clone())));
+            let id = p.id(&Row::Note(path.clone()));
             p.show(cx);
+            p.list.update(cx, |l, cx| l.select(&id, cx));
             cx.emit(NotebookEvent::Open(path));
         };
         self.answered(NEW_NOTE_ID, task, then, window, cx);
     }
 
-    pub(super) fn new_folder(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
-        if self.waiting(cx) || !self.trees() {
+    pub(super) fn new_folder(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.list.read(cx).editing().is_some() || !self.trees() {
             return;
         }
-        let task = files::create_folder(dir, cx);
-        self.after(
-            task,
-            |p, path, cx| {
-                p.reveal = Some(p.id(&Row::Folder(path.clone())));
-                p.pending_new_folder = Some(path);
-                p.edit_revealed = true;
-                let (filtered, switched) = (!p.filter.read(cx).value().is_empty(), !p.tree());
-                p.set_tree(true, cx);
-                match (filtered, switched) {
-                    (true, _) => p.clear_filter(cx),
-                    (false, false) => p.show(cx),
-                    (false, true) => {}
-                }
-            },
-            cx,
-        );
+        self.cancel_pending();
+        let wait = (!self.ready_for_folder()).then(|| {
+            let (tx, rx) = async_channel::bounded(1);
+            let sub = cx.subscribe(
+                self.notebook(),
+                move |p, _, _: &runtime::IndexChanged, _| {
+                    if p.ready_for_folder() {
+                        _ = tx.try_send(());
+                    }
+                },
+            );
+            (sub, rx)
+        });
+        let task = cx.spawn_in(window, async move |this, cx| {
+            if let Some((_sub, rx)) = wait
+                && rx.recv().await.is_err()
+            {
+                return;
+            }
+            let Ok(Some(task)) = this.update(cx, |p, cx| {
+                let (dir, _) = p.creating_folder.as_ref()?;
+                p.list
+                    .read(cx)
+                    .editing()
+                    .is_none()
+                    .then(|| files::create_folder(dir.clone(), cx))
+            }) else {
+                return;
+            };
+            let done = task.await;
+            _ = this.update_in(cx, |p, window, cx| match done {
+                Ok(path) => p.name_new_folder(path, window, cx),
+                Err(e) => p.fail(e, cx),
+            });
+        });
+        self.creating_folder = Some((dir, task));
+    }
+
+    fn name_new_folder(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.creating_folder = None;
+        if self.list.read(cx).editing().is_some() {
+            files::discard_new_folder(self.root.clone(), path, cx).detach();
+            return;
+        }
+        self.discard_pending_new_folder(cx);
+        let filtered = self.unfilter(window, cx);
+        match (self.tree(), filtered) {
+            (false, _) => self.set_tree(true, cx),
+            (true, true) => self.resort(cx),
+            (true, false) => self.show(cx),
+        }
+        let id = self.id(&Row::Folder(path.clone()));
+        if self.list.update(cx, |l, cx| l.select(&id, cx)) {
+            self.pending_new_folder = Some(path);
+            self.start_rename(&id, window, cx);
+        }
+        cx.notify();
     }
 
     #[cfg(test)]
@@ -475,7 +440,7 @@ impl NotebookTree {
         then: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
-        self._work = Some(cx.spawn(async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             let done = task.await;
             let _ = this.update(cx, |p, cx| match done {
                 Ok(value) => {
@@ -484,6 +449,7 @@ impl NotebookTree {
                 }
                 Err(e) => p.fail(e.to_string(), cx),
             });
-        }));
+        })
+        .detach();
     }
 }

@@ -290,7 +290,8 @@ impl NotebookTree {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let answers = clash_answers(can_replace, self.shows(&put));
+        let can_rename = self.shows(&put) && (matches!(put.row, Row::Note(_)) || self.tree());
+        let answers = clash_answers(can_replace, can_rename);
         cx.spawn_in(window, async move |this, cx| {
             let Some(choice) = ask(&name(put.row.path()), answers, &this, cx).await else {
                 return;
@@ -360,9 +361,18 @@ impl NotebookTree {
             Ok(to) => {
                 let_go_of(&put, cx);
                 if self.shows(&put) {
-                    self.reveal = Some(self.id(&put.row.at(to)));
-                    self.edit_revealed = choice == Some(Choice::Rename);
+                    let id = self.id(&put.row.at(to));
                     self.show(cx);
+                    let rename =
+                        choice == Some(Choice::Rename) && self.list.read(cx).editing().is_none();
+                    let mut shown = self.list.update(cx, |l, cx| l.select(&id, cx));
+                    if !shown && rename && self.unfilter(window, cx) {
+                        self.resort(cx);
+                        shown = self.list.update(cx, |l, cx| l.select(&id, cx));
+                    }
+                    if shown && rename {
+                        self.start_rename(&id, window, cx);
+                    }
                 }
             }
             Err(Failed::Taken { at: existing, .. }) => {

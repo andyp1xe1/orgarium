@@ -50,7 +50,7 @@ fn new_folder_goes_in_the_selected_folder_types_its_name_in_place_and_goes_on_bl
 
     let filter = with_page(&frame, cx, |p, _| p.filter.clone());
     cx.update(|window, cx| filter.update(cx, |f, cx| f.set_value("standup", window, cx)));
-    with_page(&frame, cx, |p, cx| p.new_folder(meetings.clone(), cx));
+    with_page_in(&frame, cx, |p, w, cx| p.new_folder(meetings.clone(), w, cx));
     cx.run_until_parked();
     assert!(meetings.join("Untitled folder").is_dir());
     assert_eq!(
@@ -58,7 +58,6 @@ fn new_folder_goes_in_the_selected_folder_types_its_name_in_place_and_goes_on_bl
         "",
         "the filter would hide it"
     );
-    rescan(&frame, cx);
     let editing = with_page(&frame, cx, |p, cx| p.list.read(cx).editing());
     assert_eq!(editing.as_deref(), Some("folder:meetings/Untitled folder"));
     cx.simulate_input("Q2");
@@ -67,9 +66,8 @@ fn new_folder_goes_in_the_selected_folder_types_its_name_in_place_and_goes_on_bl
     assert!(meetings.join("Q2").is_dir() && !meetings.join("Untitled folder").exists());
 
     for leave in ["escape", "blur", "refused"] {
-        with_page(&frame, cx, |p, cx| p.new_folder(meetings.clone(), cx));
+        with_page_in(&frame, cx, |p, w, cx| p.new_folder(meetings.clone(), w, cx));
         cx.run_until_parked();
-        rescan(&frame, cx);
         match leave {
             "blur" => blur(cx),
             "refused" => {
@@ -426,7 +424,9 @@ fn new_folder_with_no_filter_keeps_live_note_order() {
     touch("meetings/standup.org", 5000);
     rescan(&frame, cx);
     assert_eq!(meetings(cx), ["meetings/standup.org", "meetings/plan.org"]);
-    with_page(&frame, cx, |p, cx| p.new_folder(work.join("meetings"), cx));
+    with_page_in(&frame, cx, |p, w, cx| {
+        p.new_folder(work.join("meetings"), w, cx)
+    });
     cx.run_until_parked();
     assert_eq!(meetings(cx), ["meetings/standup.org", "meetings/plan.org"]);
 }

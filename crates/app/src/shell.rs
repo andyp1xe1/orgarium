@@ -66,6 +66,8 @@ mod notebook_moves;
 mod notebook_page;
 #[cfg(test)]
 mod notebook_page_tests;
+#[cfg(test)]
+mod notebook_reveal_tests;
 mod notebook_rows;
 mod notebook_tree;
 #[cfg(test)]

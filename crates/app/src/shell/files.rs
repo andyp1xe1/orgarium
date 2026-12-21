@@ -52,9 +52,7 @@ pub(super) fn create_folder(dir: PathBuf, cx: &mut App) -> Task<Result<PathBuf, 
                 folders: vec![path.clone()],
                 ..Default::default()
             };
-            for nb in notebooks_holding([path.as_path()], cx) {
-                nb.update(cx, |n, cx| n.record_arrived(&arrivals, cx));
-            }
+            _ = record_arrived(&arrivals, cx);
         });
         Ok(path)
     })
@@ -248,7 +246,7 @@ async fn move_path_async(
             })
         })
         .await?;
-    let relink = cx.update(|cx| {
+    let (waiters, relink) = cx.update(|cx| {
         let relink = waited.map(|(home, (nb, waited))| {
             let index = nb.read(cx).snapshot().complete().unwrap_or(waited);
             (home, snapshot_for_rewrite(&index, cx))
@@ -262,22 +260,20 @@ async fn move_path_async(
             arrivals.folders.extend(departed.folders);
             arrivals.others.extend(departed.others);
         }
-        let arriving = (arrivals.files.iter())
-            .chain(&arrivals.folders)
-            .chain(&arrivals.others);
-        for nb in notebooks_holding(arriving.map(PathBuf::as_path), cx) {
-            nb.update(cx, |n, cx| n.record_arrived(&arrivals, cx));
-        }
+        let waiters = record_arrived(&arrivals, cx);
         let change = PathChange::Moved {
             from: &from,
             to: &to,
         };
         paths_changed(change, &root, cx);
         refresh_dashboards(cx);
-        relink
+        (waiters, relink)
     });
     if let Some((home, before)) = relink {
         super::move_links::rewrite_after_move(before, &from, &to, home, cx).await;
+    }
+    for w in waiters {
+        w.await;
     }
     Ok(to)
 }
@@ -339,19 +335,23 @@ pub(super) fn copy_path(
     })
 }
 
-async fn arrived(arrivals: runtime::Arrivals, cx: &mut AsyncApp) {
-    let waiters: Vec<_> = cx.update(|cx| {
-        let arriving = (arrivals.files.iter()).chain(&arrivals.folders);
-        let holding = notebooks_holding(arriving.map(PathBuf::as_path), cx);
-        let arrive = |nb: Entity<Notebook>| {
+fn record_arrived(arrivals: &runtime::Arrivals, cx: &mut App) -> Vec<Task<()>> {
+    let arriving = (arrivals.files.iter())
+        .chain(&arrivals.folders)
+        .chain(&arrivals.others);
+    notebooks_holding(arriving.map(PathBuf::as_path), cx)
+        .into_iter()
+        .map(|nb| {
             nb.update(cx, |n, cx| {
-                n.record_arrived(&arrivals, cx);
+                n.record_arrived(arrivals, cx);
                 n.when_refreshed(cx)
             })
-        };
-        holding.into_iter().map(arrive).collect()
-    });
-    for w in waiters {
+        })
+        .collect()
+}
+
+async fn arrived(arrivals: runtime::Arrivals, cx: &mut AsyncApp) {
+    for w in cx.update(|cx| record_arrived(&arrivals, cx)) {
         w.await;
     }
 }

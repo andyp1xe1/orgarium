@@ -226,20 +226,13 @@ fn notes_and_folders_moved_keep_their_place_and_selection_in_the_list() {
 }
 
 #[test]
-fn a_move_takes_a_pending_reveal_and_pick_and_a_name_being_typed_with_it() {
+fn a_move_takes_a_pending_pick_and_a_name_being_typed_with_it() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
     let (plan, moved) = (under(&work, "meetings/plan.org"), under(&work, "plan.org"));
     let was: gpui::SharedString = runtime::encode_path(&plan).into();
     let now: gpui::SharedString = runtime::encode_path(&moved).into();
-    filter(&frame, "nothing like it", cx);
-    with_page(&frame, cx, |p, _| p.reveal = Some(was.clone()));
-    move_now(&work, &plan, &moved, cx);
-    assert_eq!(
-        with_page(&frame, cx, |p, _| p.reveal.take()),
-        Some(now.clone())
-    );
     let walking = std::sync::Arc::new(notebook::Index::partial(
         work.clone(),
         notebook::Progress::Walking,
@@ -249,15 +242,17 @@ fn a_move_takes_a_pending_reveal_and_pick_and_a_name_being_typed_with_it() {
         Vec::new(),
     ));
     let mut moved_event = change_to(&walking, walking.clone());
-    moved_event.moved = vec![(moved.clone(), plan.clone())];
+    moved_event.moved = vec![(plan.clone(), moved.clone())];
     with_page(&frame, cx, |p, cx| {
         p.snapshot = walking.clone();
-        p.pick = Some(Some(now.clone()));
+        p.pick = Some(was.clone());
         p.on_index(&moved_event, cx);
     });
-    assert_eq!(with_page(&frame, cx, |p, _| p.pick.take()), Some(Some(was)));
-    move_now(&work, &moved, &plan, cx);
-    filter(&frame, "", cx);
+    assert_eq!(with_page(&frame, cx, |p, _| p.pick.take()), Some(now));
+    with_page(&frame, cx, |p, cx| {
+        p.snapshot = p.notebook().read(cx).snapshot();
+        p.seed(cx);
+    });
 
     tree(&frame, cx);
     write(&work, "hiring/taken.org", "");
@@ -424,7 +419,7 @@ fn a_new_folder_being_named_is_discarded_where_its_parent_moved() {
     let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
     tree(&frame, cx);
     let meetings = work.join("meetings");
-    with_page(&frame, cx, |p, cx| p.new_folder(meetings.clone(), cx));
+    with_page_in(&frame, cx, |p, w, cx| p.new_folder(meetings.clone(), w, cx));
     cx.run_until_parked();
     rescan(&frame, cx);
     move_now(&work, &meetings, &work.join("aaa"), cx);

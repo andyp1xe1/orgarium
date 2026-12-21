@@ -375,8 +375,8 @@ fn pick_waits_through_catching_up_until_its_unread_note_is_read() {
             let mut t = NotebookTree::new(listing, reach, w, cx);
             t.sort = (Key::Title, false);
             t.snapshot = catching_up.clone();
-            t.pick = Some(Some(plan_id.clone()));
-            t.resort(cx);
+            t.pick = Some(plan_id.clone());
+            t.seed(cx);
             t
         })
     });
