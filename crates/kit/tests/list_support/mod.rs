@@ -5,7 +5,7 @@ pub use gpui::{
     ParentElement, Pixels, Point, Render, SharedString, Styled, TestAppContext, VisualTestContext,
     Window, div, hsla, point, px, size,
 };
-pub use ui_kit::{Cell, Column, Controls, ListEvent, ListState, Moves, Palette, Row, list};
+pub use ui_kit::{Cell, Column, Controls, ListEvent, ListState, Moves, Palette, Remap, Row, list};
 
 gpui::actions!(harness, [Outer]);
 

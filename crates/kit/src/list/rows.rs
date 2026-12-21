@@ -1,8 +1,15 @@
 use super::{Cell, Drawn, ListEvent, ListState, ROW, Row};
-use gpui::{Context, Focusable, Pixels, SharedString, px};
+use gpui::{App, Context, Focusable, Pixels, SharedString, px};
 use gpui::{DeferredScrollToItem, UniformListScrollHandle};
 use gpui_base::{TreeItem, TreeState};
 use std::collections::HashMap;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Remap {
+    Keep,
+    To(SharedString),
+    Gone,
+}
 
 enum Place {
     Top,
@@ -13,48 +20,57 @@ enum Place {
 impl ListState {
     pub fn update_rows(&mut self, rows: &[Row], cx: &mut Context<Self>) {
         self.rows = rows.into();
-        self.rebuild(true, &SharedString::clone, cx);
+        self.rebuild(true, &|id, _| Some(id.clone()), cx);
     }
 
     pub fn reset_rows(&mut self, rows: &[Row], cx: &mut Context<Self>) {
         self.rows = rows.into();
-        self.rebuild(false, &SharedString::clone, cx);
+        self.rebuild(false, &|id, _| Some(id.clone()), cx);
     }
 
-    pub fn remap(&mut self, map: impl Fn(&str) -> Option<SharedString>, cx: &mut Context<Self>) {
-        let moved = |id: &SharedString| map(id).unwrap_or_else(|| id.clone());
-        self.rows = self.rows.iter().map(|r| rekey(r, &moved)).collect();
+    pub fn remap(&mut self, map: impl Fn(&str, &App) -> Remap, cx: &mut Context<Self>) {
+        let keep = |id: &SharedString, cx: &App| match map(id, cx) {
+            Remap::Keep => Some(id.clone()),
+            Remap::To(next) => Some(next),
+            Remap::Gone => None,
+        };
+        self.rows = self
+            .rows
+            .iter()
+            .filter_map(|r| rekey(r, &|id| keep(id, cx)))
+            .collect();
         let expanded = self
             .expanded
             .borrow_mut()
             .drain()
-            .map(|id| moved(&id))
+            .filter_map(|id| keep(&id, cx))
             .collect();
         *self.expanded.borrow_mut() = expanded;
-        self.current = self.current.as_ref().map(moved);
-        self.cut = self.cut.as_ref().map(moved);
+        self.current = self.current.as_ref().and_then(|id| keep(id, cx));
+        self.cut = self.cut.as_ref().and_then(|id| keep(id, cx));
         if !self.waiting(cx)
             && let Some(e) = self.editing.borrow_mut().as_mut()
+            && let Some(next) = keep(&e.id, cx)
         {
-            e.id = moved(&e.id);
+            e.id = next;
         }
-        self.rebuild(true, &moved, cx);
+        self.rebuild(true, &keep, cx);
     }
 
     pub(super) fn redraw(&mut self, cx: &mut Context<Self>) {
-        self.rebuild(true, &SharedString::clone, cx);
+        self.rebuild(true, &|id, _| Some(id.clone()), cx);
     }
 
     fn rebuild(
         &mut self,
         anchor: bool,
-        moved: &impl Fn(&SharedString) -> SharedString,
+        moved: &impl Fn(&SharedString, &App) -> Option<SharedString>,
         cx: &mut Context<Self>,
     ) {
         let tree = self.tree.read(cx);
-        let selected = tree.selected_item().map(|i| moved(&i.id));
+        let selected = tree.selected_item().and_then(|i| moved(&i.id, cx));
         let place = match anchor {
-            true => place(tree, moved),
+            true => place(tree, &|id| moved(id, cx)),
             false => Place::Top,
         };
         let mut drawn = HashMap::new();
@@ -119,21 +135,25 @@ impl ListState {
     }
 }
 
-fn rekey(row: &Row, moved: &impl Fn(&SharedString) -> SharedString) -> Row {
-    Row {
-        id: moved(&row.id),
+fn rekey(row: &Row, moved: &impl Fn(&SharedString) -> Option<SharedString>) -> Option<Row> {
+    Some(Row {
+        id: moved(&row.id)?,
         cells: row.cells.clone(),
-        children: row.children.iter().map(|c| rekey(c, moved)).collect(),
+        children: row
+            .children
+            .iter()
+            .filter_map(|c| rekey(c, moved))
+            .collect(),
         icon: row.icon,
         folder: row.folder,
-    }
+    })
 }
 
-fn place(tree: &TreeState, moved: &impl Fn(&SharedString) -> SharedString) -> Place {
+fn place(tree: &TreeState, moved: &impl Fn(&SharedString) -> Option<SharedString>) -> Place {
     let scroll = tree.scroll_handle().0.borrow();
     if let Some(to) = scroll.deferred_scroll_to_item {
-        return match tree.entry(to.item_index) {
-            Some(entry) => Place::Scroll(moved(&entry.item().id), to),
+        return match tree.entry(to.item_index).and_then(|e| moved(&e.item().id)) {
+            Some(id) => Place::Scroll(id, to),
             None => Place::Rows(px(0.), Vec::new()),
         };
     }
@@ -146,7 +166,7 @@ fn place(tree: &TreeState, moved: &impl Fn(&SharedString) -> SharedString) -> Pl
     let shown = (first..)
         .map_while(|ix| Some((ix, tree.entry(ix)?)))
         .take_while(|(ix, _)| px(ROW) * *ix as f32 + top < height)
-        .map(|(ix, entry)| (moved(&entry.item().id), ix));
+        .filter_map(|(ix, entry)| Some((moved(&entry.item().id)?, ix)));
     Place::Rows(top, shown.collect())
 }
 

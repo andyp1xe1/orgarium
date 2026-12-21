@@ -15,6 +15,7 @@ use gpui::{
 use gpui_base::actions::Confirm;
 use gpui_base::{TreeEvent, TreeItem, TreeState};
 pub use order::LiveOrder;
+pub use rows::Remap;
 use std::cell::{Cell as Slot, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;

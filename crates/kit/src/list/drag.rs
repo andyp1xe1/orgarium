@@ -151,6 +151,12 @@ impl ListState {
 
     fn hover(&mut self, over: Option<Option<SharedString>>, cx: &mut Context<Self>) {
         if self.dropping.over == over {
+            let wants = matches!(&self.dropping.over, Some(Some(f)) if self.can_open(f, cx));
+            match (wants, self.dropping.opening.is_some()) {
+                (true, false) => self.dropping.opening = self.opening(cx),
+                (false, true) => self.dropping.opening = None,
+                _ => {}
+            }
             return;
         }
         self.dropping.over = over;
@@ -158,14 +164,18 @@ impl ListState {
         cx.notify();
     }
 
+    fn can_open(&self, folder: &SharedString, cx: &App) -> bool {
+        let full = self.parents.values().any(|p| *p == *folder);
+        let shut = full && !self.expanded.borrow().contains(folder);
+        let fits = self.drop_target(Some(folder), cx).is_some();
+        shut && fits && !self.dropping.scroll.is_active()
+    }
+
     fn opening(&self, cx: &mut Context<Self>) -> Option<Task<()>> {
         let Some(Some(folder)) = self.dropping.over.clone() else {
             return None;
         };
-        let full = self.parents.values().any(|p| *p == folder);
-        let shut = full && !self.expanded.borrow().contains(&folder);
-        let fits = self.drop_target(Some(&folder), cx).is_some();
-        (shut && fits && !self.dropping.scroll.is_active()).then(|| {
+        self.can_open(&folder, cx).then(|| {
             cx.spawn(async move |s, cx| {
                 cx.background_executor().timer(OPEN_AFTER).await;
                 _ = s.update(cx, |s, cx| match cx.has_active_drag() {

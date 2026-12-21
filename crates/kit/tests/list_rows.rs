@@ -59,7 +59,13 @@ fn answer(h: &Entity<Harness>, id: &str, cx: &mut VisualTestContext) -> bool {
 
 fn remap(h: &Entity<Harness>, from: &'static str, to: &'static str, cx: &mut VisualTestContext) {
     with_list(h, cx, |l, cx| {
-        l.remap(|id| (id == from).then(|| to.into()), cx)
+        l.remap(
+            |id, _| match id == from {
+                true => Remap::To(to.into()),
+                false => Remap::Keep,
+            },
+            cx,
+        )
     });
 }
 
@@ -414,7 +420,10 @@ fn a_moved_folder_takes_its_rows_selection_and_opening_along(cx: &mut TestAppCon
     });
     with_list(&h, cx, |l, cx| {
         l.remap(
-            |id| (id == "f" || id.starts_with("f/")).then(|| format!("g{}", &id[1..]).into()),
+            |id, _| match id == "f" || id.starts_with("f/") {
+                true => Remap::To(format!("g{}", &id[1..]).into()),
+                false => Remap::Keep,
+            },
             cx,
         )
     });
@@ -430,4 +439,25 @@ fn a_moved_folder_takes_its_rows_selection_and_opening_along(cx: &mut TestAppCon
         Some("g/x"),
         "and the rows that follow agree"
     );
+}
+
+#[gpui::test]
+fn a_moved_out_folder_clears_its_expansion_selection_and_edit(cx: &mut TestAppContext) {
+    let (h, cx) = open(cx, vec![folder("f", vec![leaf("f/x")]), leaf("a")]);
+    with_list(&h, cx, |l, cx| l.select(&"f/x".into(), cx));
+    edit(&h, "f/x", cx);
+    assert!(h.read_with(cx, |h, cx| h.list.read(cx).is_expanded("f")));
+    with_list(&h, cx, |l, cx| {
+        l.remap(
+            |id, _| match id == "f" || id.starts_with("f/") {
+                true => Remap::Gone,
+                false => Remap::Keep,
+            },
+            cx,
+        )
+    });
+    assert!(!h.read_with(cx, |h, cx| h.list.read(cx).is_expanded("f")));
+    assert_eq!(selected(&h, cx), None);
+    assert_eq!(editing(&h, cx), None);
+    assert_eq!(events(&h, cx), [ListEvent::EditCancelled]);
 }

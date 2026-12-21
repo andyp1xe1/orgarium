@@ -481,7 +481,10 @@ fn an_empty_folder_expands_on_click_enter_and_arrows_without_emitting_open(
     h.update(cx, |h, cx| {
         h.list.update(cx, |l, cx| {
             l.remap(
-                |id| (id == "folder:empty").then(|| "folder:renamed".into()),
+                |id, _| match id == "folder:empty" {
+                    true => Remap::To("folder:renamed".into()),
+                    false => Remap::Keep,
+                },
                 cx,
             )
         });
