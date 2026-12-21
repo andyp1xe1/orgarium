@@ -32,6 +32,7 @@ pub fn change_to(before: &Index, snapshot: Arc<Index>) -> IndexChanged {
         added: Vec::new(),
         removed: Vec::new(),
         updated: Vec::new(),
+        moved: Vec::new(),
         snapshot,
     };
     for (path, entry) in &new {
@@ -66,6 +67,9 @@ pub fn check_delta(before: &Index, event: &IndexChanged) -> Result<(), String> {
     sorted("added", added)?;
     sorted("removed", removed)?;
     sorted("updated", updated)?;
+    if let Some((from, _)) = event.moved.iter().find(|(from, to)| from == to) {
+        return Err(format!("moved contains a no-op {from:?}"));
+    }
     let after = entries(&event.snapshot);
     let mut applied = entries(before);
     for path in removed {

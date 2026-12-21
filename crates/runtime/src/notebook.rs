@@ -176,7 +176,7 @@ impl Notebook {
     pub fn record_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) -> Arrivals {
         self.pending_refresh.retain(|p| !p.starts_with(from));
         let filter = Arc::clone(&self.filter);
-        let keep = |p: &Path| filter.covers(p, false);
+        let keep = |p: &Path, is_dir| filter.covers(p, is_dir);
         let (changed, arrivals, reread) = self.index.moved(from, to, keep);
         if changed {
             self.publish(cx);

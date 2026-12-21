@@ -97,7 +97,7 @@ fn mutate(idx: &mut LiveIndex, scan: &mut Option<Scan>, rng: &mut Rng, root: &Pa
                 ),
             };
             let keep = rng.one_in(4);
-            idx.moved(&from, &to, |p| !keep || p.starts_with(root.join("sub")))
+            idx.moved(&from, &to, |p, _| !keep || p.starts_with(root.join("sub")))
                 .0
         }
         5 => idx.remove_under(&root.join(rng.pick(&DIRS[1..]))),
@@ -273,9 +273,15 @@ async fn a_move_removes_the_old_paths_and_adds_the_new(cx: &mut TestAppContext) 
     for p in [&a, &x, &y] {
         fs::write(p, "#+title: T\n").unwrap();
     }
+    let empty = root.join("empty");
+    fs::create_dir(&empty).unwrap();
     let (nb, log, _sub) = open(&root, cx);
     cx.run_until_parked();
 
+    let other = tempfile::tempdir().unwrap();
+    let outside = runtime::canonicalize(other.path()).unwrap();
+    let hidden = root.join(".hidden");
+    fs::create_dir(&hidden).unwrap();
     let moves = [
         (
             a.clone(),
@@ -289,6 +295,14 @@ async fn a_move_removes_the_old_paths_and_adds_the_new(cx: &mut TestAppContext) 
             vec![x, y],
             vec![sub2.join("x.org"), sub2.join("y.org")],
         ),
+        (empty.clone(), root.join("empty2"), vec![], vec![]),
+        (root.join("empty2"), hidden.join("empty2"), vec![], vec![]),
+        (
+            root.join("b.org"),
+            outside.join("b.org"),
+            vec![root.join("b.org")],
+            vec![],
+        ),
     ];
     for (from, to, removed, added) in moves {
         log.lock().unwrap().clear();
@@ -298,8 +312,11 @@ async fn a_move_removes_the_old_paths_and_adds_the_new(cx: &mut TestAppContext) 
         let events = log.lock().unwrap().clone();
         assert_eq!(events.len(), 1, "{from:?}: one change");
         assert_eq!((&events[0].removed, &events[0].added), (&removed, &added));
+        assert_eq!(events[0].moved, [(from, to)]);
         assert!(events[0].updated.is_empty());
     }
+    let folders = nb.read_with(cx, |n, _| n.snapshot().folders_so_far().to_vec());
+    assert!(!folders.contains(&hidden.join("empty2")));
 }
 
 #[gpui::test]

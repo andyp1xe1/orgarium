@@ -97,7 +97,9 @@ fn a_note_listed_but_unread_is_never_taken_for_one_read() {
             Step::Unreadable => _ = idx.apply_changes(scan, vec![], vec![a.clone()]),
             Step::Unfinished => {}
             Step::LiveEdit => _ = idx.upsert(a.clone(), parsed()),
-            Step::Moved(to) => (_, arrivals, reread) = idx.moved(&a, Path::new(to), is_note),
+            Step::Moved(to) => {
+                (_, arrivals, reread) = idx.moved(&a, Path::new(to), |p, _| is_note(p))
+            }
             Step::Removed => _ = idx.remove_under(&a),
         }
         if late_read {
@@ -337,7 +339,7 @@ fn the_first_scan_ends_once_and_a_rescan_never_takes_back_a_read_notebook() {
                 Read(g, name) => _ = idx.apply_changes(g, vec![(at(name), note(name))], vec![]),
                 Finish(g, names) => _ = idx.finish_scan(g, &names.iter().map(|n| at(n)).collect()),
                 Arrive(name) => _ = idx.list_arrived(&[at(name)]),
-                Move(from, to) => _ = idx.moved(&at(from), &at(to), is_note),
+                Move(from, to) => _ = idx.moved(&at(from), &at(to), |p, _| is_note(p)),
             }
             let snap = idx.snapshot();
             assert_eq!(idx.progress(), *progress, "{case}, step {i}");

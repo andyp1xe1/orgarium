@@ -45,6 +45,7 @@ pub struct LiveIndex {
     scan_floor: u64,
     first: FirstScan,
     dirty: BTreeMap<PathBuf, Option<State>>,
+    moved: Vec<(PathBuf, PathBuf)>,
 }
 
 impl LiveIndex {
@@ -58,6 +59,7 @@ impl LiveIndex {
             scan_floor: 0,
             first: FirstScan::Walking(None),
             dirty: BTreeMap::new(),
+            moved: Vec::new(),
         }
     }
 
@@ -247,17 +249,19 @@ impl LiveIndex {
         &mut self,
         from: &Path,
         to: &Path,
-        keep_file: impl Fn(&Path) -> bool,
+        keep: impl Fn(&Path, bool) -> bool,
     ) -> (bool, Arrivals, Vec<PathBuf>) {
         let g = self.next_gen();
         let mut out = Arrivals::default();
-        let (moved_files, reread) = self.remap_files(from, to, g, keep_file, &mut out);
+        let (moved_files, reread) = self.remap_files(from, to, g, |p| keep(p, false), &mut out);
         let dirs = self.folders.remap(from, to, g);
         let others = self.others.remap(from, to, g);
         let changed = moved_files || !dirs.is_empty() || !others.is_empty();
         for next in dirs {
             match self.scope.holds(&next) {
-                true if self.holds_folder(&next) => _ = self.folders.mark(next, g, true),
+                true if self.holds_folder(&next) && keep(&next, true) => {
+                    _ = self.folders.mark(next, g, true);
+                }
                 true => {}
                 false => out.folders.push(next),
             }
@@ -267,6 +271,9 @@ impl LiveIndex {
                 true => _ = self.others.mark(next, g, true),
                 false => out.others.push(next),
             }
+        }
+        if changed && from != to {
+            self.moved.push((from.to_path_buf(), to.to_path_buf()));
         }
         (changed, out, reread)
     }
@@ -355,6 +362,7 @@ impl LiveIndex {
             added: Vec::new(),
             removed: Vec::new(),
             updated: Vec::new(),
+            moved: std::mem::take(&mut self.moved),
             snapshot: self.snapshot(),
         };
         for (path, before) in std::mem::take(&mut self.dirty) {
