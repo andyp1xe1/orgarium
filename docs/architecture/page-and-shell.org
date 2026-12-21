@@ -6,4 +6,4 @@ In [[file:./map.org][the ownership map]].
 
 * Today
 
-Today ~Drawer::trees~, ~Drawer::left_on_note~, ~Frame::home~ and ~Drawer::home~ are separate, ~page_of~ rebuilds tab pages on visit, ~Frame::home~ refreshes Home on each visit, ~NotebookPage~ caches name and folder, and ~Trail~ misses ~ConfigChanged~ and ~Listing.selected~ ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]). ~follow_move~ omits hidden kept pages ([[https://github.com/andyp1xe1/orgarium/issues/218][#218]]). ~Shell~, ~Drawer~ and ~Trail::passing~ hold sticky navigation intent (plan follow-up "Navigation intent as data").
+Today ~Drawer::trees~, ~Drawer::left_on_note~, ~Frame::home~ and ~Drawer::home~ are separate, ~page_of~ rebuilds tab pages on visit, ~Frame::home~ refreshes Home on each visit, ~NotebookPage~ caches name and folder, and ~Trail~ misses ~ConfigChanged~ and ~Listing.selected~ ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]). ~Shell~, ~Drawer~ and ~Trail::passing~ hold sticky navigation intent (plan follow-up "Navigation intent as data").

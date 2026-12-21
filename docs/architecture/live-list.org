@@ -4,7 +4,7 @@ In [[file:./map.org][the ownership map]].
 
 Owner: keys-only ~LiveOrder<K>~ and anchored ~ListState~ in ~ui-kit~ (~crates/kit/src/list/~). It lives on the UI thread. Each ~NotebookTree~, each ~Dashboard~, and views (item 5) hold it beside the owner's ~Arc~ snapshot.
 
-~ListState~ keeps no change for a later rebuild. A move of ids reaches it whole through ~remap~ (~Remap::{Keep, To, Gone}~) and applies at once to the rows, the open folders, the selection, the scroll and a name being typed, dropping moved-out ids before the owner's ~update_rows~.
+~ListState~ keeps no change for a later rebuild. A move of ids reaches it whole through ~remap~ (~Remap::{Keep, To, Gone}~) and applies at once to the rows, the open folders, the selection, the scroll and a name being typed, dropping moved-out ids before the owner's ~update_rows~. A shown ~NotebookTree~ holds its snapshot and queues incoming moves while a newer snapshot is not ready or leaves a shown read note unread, then applies queued moves and reconciles in place.
 
 * Today
 
