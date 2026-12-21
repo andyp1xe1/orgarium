@@ -1,6 +1,6 @@
 #+title: Row reveal and initial selection
 
-Draft.
+Signed off 2026-12-21.
 
 Part of [[https://github.com/andyp1xe1/orgarium/issues/221][#221]]. Stacked on #281.
 
