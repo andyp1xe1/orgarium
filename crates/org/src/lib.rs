@@ -2,6 +2,7 @@ mod closers;
 mod entities;
 mod heading;
 mod inline;
+mod keywords;
 mod lines;
 mod link;
 pub use link::{escape as escape_link, unescape as unescape_link};
@@ -17,6 +18,7 @@ mod write;
 
 pub use heading::{HeadingParts, heading_parts, priority_text};
 pub use inline::{POST as MARK_POST, PRE as MARK_PRE, is_ws as is_mark_space};
+pub use keywords::keywords;
 pub use lines::{columns, width};
 use org_model::{Document, Priority, Rich, Table, Timestamp};
 pub use parse::Context;

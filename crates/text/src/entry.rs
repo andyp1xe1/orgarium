@@ -102,18 +102,16 @@ pub(crate) fn file_properties(doc: &Document) -> impl DoubleEndedIterator<Item =
     })
 }
 
-/// As `org-set-regexps-and-options` reads `#+STARTUP:`: each word of each line, in order.
 pub(crate) fn startup_options(doc: &Document) -> impl Iterator<Item = String> {
-    doc.blocks
-        .iter()
-        .filter_map(|b| match &b.kind {
-            BlockKind::Keyword(k) if k.key.eq_ignore_ascii_case("startup") => {
-                Some(k.value.text.as_str())
-            }
-            _ => None,
+    let blanks = [' ', '\t', '\n', '\r', '\x0b', '\x0c'];
+    org_syntax::keywords(&doc.blocks, |k| k.key.eq_ignore_ascii_case("startup"))
+        .into_iter()
+        .flat_map(move |k| {
+            (k.value.text.split(blanks))
+                .filter(|w| !w.is_empty())
+                .map(str::to_ascii_lowercase)
+                .collect::<Vec<_>>()
         })
-        .flat_map(str::split_whitespace)
-        .map(str::to_ascii_lowercase)
 }
 
 pub(crate) fn body_bounds(text: &str, range: Range<usize>) -> Option<(usize, usize)> {

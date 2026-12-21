@@ -32,43 +32,13 @@ pub fn todo_line(value: &str) -> (Vec<String>, Vec<String>) {
 }
 
 pub fn todo_declarations(blocks: &[Block]) -> Vec<Keyword> {
-    let mut out = Vec::new();
-    for b in blocks {
-        match &b.kind {
-            BlockKind::Keyword(k) if declares(k) => out.push(k.clone()),
-            BlockKind::Literal(l) if l.kind == LiteralKind::Dynamic => {
-                let body = l.text.split_once('\n').map_or("", |(_, rest)| rest);
-                let body = body.trim_end_matches('\n');
-                inside(&body[..body.rfind('\n').map_or(0, |n| n + 1)], &mut out);
-            }
-            BlockKind::Drawer(d) => {
-                if let DrawerBody::Lines(lines) = &d.body {
-                    inside(lines, &mut out);
-                }
-            }
-            _ => {}
-        }
-    }
-    out
+    crate::keywords::keywords(blocks, declares)
 }
 
 fn declares(k: &Keyword) -> bool {
     ["todo", "seq_todo", "typ_todo"]
         .iter()
         .any(|t| k.key.eq_ignore_ascii_case(t))
-}
-
-fn inside(text: &str, out: &mut Vec<Keyword>) {
-    if !text.to_ascii_lowercase().contains("todo:") {
-        return;
-    }
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let cx = crate::parse::Context {
-        todo: None,
-        top_level: false,
-    };
-    let doc = crate::parse::blocks(&lines, &cx);
-    out.extend(todo_declarations(&doc.blocks));
 }
 
 /// Org reads every `#+TYP_TODO:`, then `#+TODO:`, then `#+SEQ_TODO:`, each in file order.

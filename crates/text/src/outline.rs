@@ -55,7 +55,6 @@ impl TextEditor {
     }
 }
 
-/// As `org-odd-levels-only`, which `#+STARTUP: odd` sets and `oddeven` clears.
 fn odd_levels(doc: &Document) -> bool {
     let mut odd = false;
     for option in startup_options(doc) {
@@ -68,7 +67,6 @@ fn odd_levels(doc: &Document) -> bool {
     odd
 }
 
-/// As `org-get-valid-level` with a change of one level.
 fn valid_level(level: usize, demote: bool, odd: bool) -> usize {
     match (demote, odd) {
         (true, false) => level + 1,
