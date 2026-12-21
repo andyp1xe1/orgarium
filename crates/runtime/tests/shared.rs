@@ -28,7 +28,7 @@ fn a_snapshot_shares_every_note_a_change_left_alone_with_the_one_before() {
     let before = idx.snapshot();
 
     idx.upsert(a.clone(), parsed(&a, "#+title: A again\n"));
-    idx.moved(&c, &root.join("d.org"), |_, _| true);
+    idx.moved(&c, &root.join("d.org"));
     let rescan = idx.next_gen();
     idx.apply_changes(
         rescan,

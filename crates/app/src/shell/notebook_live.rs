@@ -3,7 +3,7 @@ use super::notebook_rows::{Item, compare, folders, matches, needs_read, note_row
 use super::notebook_tree::{Key, NotebookEvent, NotebookTree};
 use gpui::{App, Context};
 use notebook::{Entry, Index};
-use runtime::{IndexChanged, Notebook};
+use runtime::IndexChanged;
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,7 +18,7 @@ impl NotebookTree {
     pub(super) fn on_index(&mut self, event: &IndexChanged, cx: &mut Context<Self>) {
         let filter = self.filter.read(cx).value().to_string();
         let shown = self.known(&self.snapshot, &filter);
-        self.follow_drafts(&event.moved, cx);
+        self.follow_drafts(&event.moved, &event.snapshot, cx);
         if shown && self.should_hold(&event.snapshot, &event.moved, &filter) {
             let started = self.hold.is_none();
             let hold = self.hold.get_or_insert_with(|| Hold {
@@ -34,9 +34,9 @@ impl NotebookTree {
         }
         let hold = self.hold.take();
         if let Some(hold) = &hold {
-            self.apply_moves(&hold.moves, cx);
+            self.apply_moves(&hold.moves, &event.snapshot, cx);
         }
-        self.apply_moves(&event.moved, cx);
+        self.apply_moves(&event.moved, &event.snapshot, cx);
         self.snapshot = event.snapshot.clone();
         if !shown {
             if self.known(&self.snapshot, &filter) {
@@ -69,13 +69,12 @@ impl NotebookTree {
         })
     }
 
-    fn follow_drafts(&mut self, moves: &[(PathBuf, PathBuf)], cx: &mut Context<Self>) {
+    fn follow_drafts(&mut self, moves: &[(PathBuf, PathBuf)], snap: &Index, cx: &mut Context<Self>) {
         let mut dropped = false;
         for (from, to) in moves {
             if let Some(dir) = self.pending_new_note.take() {
-                let nb = self.notebook().read(cx);
                 self.pending_new_note = match notebook::remap_path(&dir, from, to) {
-                    Some(next) if listed_dir(&self.folder, nb, &next) => Some(next),
+                    Some(next) if listed_dir(&self.folder, snap, &next) => Some(next),
                     Some(_) => {
                         dropped = true;
                         None
@@ -101,17 +100,16 @@ impl NotebookTree {
         }
     }
 
-    fn apply_moves(&mut self, moves: &[(PathBuf, PathBuf)], cx: &mut Context<Self>) {
+    fn apply_moves(&mut self, moves: &[(PathBuf, PathBuf)], snap: &Index, cx: &mut Context<Self>) {
         for (from, to) in moves {
-            self.apply_move(from, to, cx);
+            self.apply_move(from, to, snap, cx);
         }
     }
 
-    fn apply_move(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
-        let nb = self.notebook().clone();
+    fn apply_move(&mut self, from: &Path, to: &Path, snap: &Index, cx: &mut Context<Self>) {
         let folder = self.folder.clone();
-        let kept_note = |p: &Path, cx: &App| listed_note(&folder, nb.read(cx), p);
-        let kept_dir = |p: &Path, cx: &App| listed_dir(&folder, nb.read(cx), p);
+        let kept_note = |p: &Path, _: &App| listed_note(&folder, snap, p);
+        let kept_dir = |p: &Path, _: &App| listed_dir(&folder, snap, p);
         if let Some(cur) = self.current.take() {
             self.current = match notebook::remap_path(&cur, from, to) {
                 Some(next) if kept_note(&next, cx) => Some(next),
@@ -181,7 +179,7 @@ impl NotebookTree {
 
     pub(super) fn seed(&mut self, cx: &mut Context<Self>) {
         if let Some(hold) = self.hold.take() {
-            self.apply_moves(&hold.moves, cx);
+            self.apply_moves(&hold.moves, &hold.snapshot, cx);
             self.snapshot = hold.snapshot;
         }
         let filter = self.filter.read(cx).value().to_string();
@@ -277,12 +275,12 @@ impl NotebookTree {
     }
 }
 
-fn listed_note(folder: &Path, nb: &Notebook, path: &Path) -> bool {
-    path.starts_with(folder) && nb.covers(path) != Some(false)
+fn listed_note(folder: &Path, snap: &Index, path: &Path) -> bool {
+    path.starts_with(folder) && snap.covers(path, false) != Some(false)
 }
 
-fn listed_dir(folder: &Path, nb: &Notebook, path: &Path) -> bool {
-    path.starts_with(folder) && (path == folder || nb.covers(&path.join("_.org")) != Some(false))
+fn listed_dir(folder: &Path, snap: &Index, path: &Path) -> bool {
+    path.starts_with(folder) && (path == folder || snap.covers(path, true) != Some(false))
 }
 
 fn follow_moves(path: &Path, moves: &[(PathBuf, PathBuf)]) -> PathBuf {

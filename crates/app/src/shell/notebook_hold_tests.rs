@@ -10,7 +10,7 @@ use super::notebook_tree::{Key, NotebookTree};
 use super::notebook_tree_tests::tree;
 use super::tests::{app, real};
 use gpui::{AppContext, Entity, VisualTestContext};
-use notebook::{Complete, Entry, Index, Listed, Progress};
+use notebook::{Complete, Entry, Index, Listed, Progress, Scope};
 use runtime::spine::Reach;
 use runtime::test_support::delta::change_to;
 use std::fs;
@@ -43,14 +43,16 @@ fn listed(read: &Index, leave: &[&Path], add: &[&Path]) -> Arc<Index> {
         .collect();
     let folders = read.folders_so_far().to_vec();
     let root = read.root().to_path_buf();
-    Arc::new(Index::partial(
+    let rules = Scope::Folder(root.clone()).scan(|| false).filter;
+    let index = Index::partial(
         root,
         Progress::Listed,
         Vec::new(),
         unread,
         folders,
         Vec::new(),
-    ))
+    );
+    Arc::new(index.with_rules(Arc::new(rules)))
 }
 
 #[test]
@@ -487,7 +489,7 @@ fn a_move_and_removal_in_one_change_leaves_no_stale_key() {
         p.snapshot = start;
         p.resort(cx);
     });
-    idx.moved(&a, &b, |_, _| true);
+    idx.moved(&a, &b);
     idx.remove_under(&b);
     let delta = idx.take_delta();
     with_page(&frame, cx, |p, cx| p.on_index(&delta, cx));

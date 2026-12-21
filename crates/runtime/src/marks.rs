@@ -60,6 +60,15 @@ impl Marks {
         changed
     }
 
+    pub fn keep_only(&mut self, keep: impl Fn(&Path) -> bool, g: u64) -> bool {
+        let gone: Vec<PathBuf> = self.on().filter(|p| !keep(p)).cloned().collect();
+        let changed = !gone.is_empty();
+        for p in gone {
+            self.0.insert(p, (g, false));
+        }
+        changed
+    }
+
     pub fn on(&self) -> impl Iterator<Item = &PathBuf> {
         self.0.iter().filter(|(_, (_, on))| *on).map(|(p, _)| p)
     }

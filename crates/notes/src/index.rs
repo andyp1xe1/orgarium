@@ -1,5 +1,5 @@
 use crate::paths::relative;
-use crate::{Link, LinkTarget, Listed, Note, Scope, notes_read, parse_link, read_text, rewrite};
+use crate::{Filter, Link, LinkTarget, Listed, Note, Scope, notes_read, parse_link, read_text, rewrite};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -67,6 +67,7 @@ struct Core {
     notes: Vec<Arc<Note>>,
     folders: Vec<PathBuf>,
     others: Vec<PathBuf>,
+    rules: Option<Arc<Filter>>,
     maps: OnceLock<Maps>,
 }
 
@@ -83,6 +84,7 @@ impl Core {
             notes,
             folders,
             others,
+            rules: None,
             maps: OnceLock::new(),
         }
     }
@@ -177,10 +179,28 @@ impl Index {
         })))
     }
 
+    pub fn with_rules(self, rules: Arc<Filter>) -> Self {
+        match self.0 {
+            Inner::Partial(mut p) => {
+                p.core.rules = Some(rules);
+                Self(Inner::Partial(p))
+            }
+            Inner::Complete(c) => Self::from(c.with_rules(rules)),
+        }
+    }
+
     fn core(&self) -> &Core {
         match &self.0 {
             Inner::Partial(p) => &p.core,
             Inner::Complete(c) => &c.0,
+        }
+    }
+
+    pub fn covers(&self, path: &Path, is_dir: bool) -> Option<bool> {
+        let rules = self.core().rules.as_deref()?;
+        match rules.covers(path, is_dir) {
+            false => Some(false),
+            true => rules.known().then_some(true),
         }
     }
 
@@ -275,6 +295,11 @@ impl Complete {
         self
     }
 
+    pub fn with_rules(mut self, rules: Arc<Filter>) -> Self {
+        Arc::make_mut(&mut self.0).rules = Some(rules);
+        self
+    }
+
     pub fn scan(root: &Path) -> Self {
         let mut notes = Vec::new();
         let scan = Scope::Folder(root.to_path_buf()).scan(|| false);
@@ -284,7 +309,8 @@ impl Complete {
             }
         }
         let index = Self::from_notes(root.to_path_buf(), notes);
-        index.with_folders(scan.folders).with_others(scan.others)
+        let index = index.with_folders(scan.folders).with_others(scan.others);
+        index.with_rules(Arc::new(scan.filter))
     }
 
     fn core(&self) -> &Core {

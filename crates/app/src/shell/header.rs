@@ -243,8 +243,9 @@ impl Frame {
                 let s = shell.read(cx);
                 let title = s.title(cx);
                 let stem = s.name();
+                let name = s.path.as_path().file_name().map(|n| n.to_string_lossy().into_owned());
                 let file = (show_file && !notebook::stem_matches_title(&stem, &title))
-                    .then(|| format!("· {stem}.org"));
+                    .then(|| format!("· {}", name.unwrap_or_else(|| format!("{stem}.org"))));
                 (Some(title), file)
             }
             _ => (None, None),

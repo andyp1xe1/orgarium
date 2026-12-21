@@ -75,6 +75,11 @@ pub fn check_title(title: &str) -> Result<&str, String> {
     }
 }
 
+pub fn is_note(name: &str) -> bool {
+    let at = name.len().saturating_sub(4);
+    name.get(at..).is_some_and(|ext| ext.eq_ignore_ascii_case(".org"))
+}
+
 pub fn same_name(a: &Path, b: &Path) -> bool {
     let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
     a.parent() == b.parent() && name(a) == name(b)
@@ -136,13 +141,13 @@ pub fn stem_matches_title(stem: &str, title: &str) -> bool {
 
 pub fn renamed_path(path: &Path, name: &str, note: bool) -> Result<PathBuf, String> {
     let name = check_name(name)?;
-    let org = name.to_ascii_lowercase().ends_with(".org");
-    let name = if note && !org {
-        format!("{name}.org")
-    } else {
-        name.to_owned()
-    };
-    Ok(path.with_file_name(name))
+    if !note || is_note(name) {
+        return Ok(path.with_file_name(name));
+    }
+    let own = path.file_name().map(|n| n.to_string_lossy());
+    let own = own.filter(|n| is_note(n));
+    let ext = own.as_deref().map_or(".org", |n| &n[n.len() - 4..]);
+    Ok(path.with_file_name(format!("{name}{ext}")))
 }
 
 pub fn set_title_edits(src: &str, new_title: &str) -> Vec<(Range<usize>, String)> {

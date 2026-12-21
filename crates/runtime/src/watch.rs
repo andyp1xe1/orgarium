@@ -67,11 +67,11 @@ pub(crate) async fn debounce_loop(
 ) {
     let (mut paths, mut rescan) = (BTreeSet::new(), false);
     while let Ok(first) = rx.recv().await {
-        let Ok(filter) = this.read_with(cx, |nb, _| nb.filter()) else {
+        cx.background_executor().timer(WATCH_DEBOUNCE).await;
+        let Ok(filter) = this.read_with(cx, |nb, _| nb.rules()) else {
             return;
         };
         collect(first, &filter, &mut paths, &mut rescan);
-        cx.background_executor().timer(WATCH_DEBOUNCE).await;
         while let Ok(more) = rx.try_recv() {
             collect(more, &filter, &mut paths, &mut rescan);
         }

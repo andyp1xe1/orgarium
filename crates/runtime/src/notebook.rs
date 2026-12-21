@@ -27,7 +27,6 @@ impl Drop for CancelOnDrop {
 
 pub struct Notebook {
     scope: Scope,
-    filter: Arc<Filter>,
     index: LiveIndex,
     snapshot: Arc<Index>,
     store: Entity<DocumentStore>,
@@ -93,7 +92,6 @@ impl Notebook {
                 }
             });
             Self {
-                filter: Arc::new(scope.filter()),
                 scope,
                 index,
                 snapshot,
@@ -127,16 +125,8 @@ impl Notebook {
         &self.scope
     }
 
-    pub fn covers(&self, path: &Path) -> Option<bool> {
-        let rules_read = matches!(self.scope, Scope::Loose(_)) || self.index.walked();
-        match self.filter.covers(path, false) {
-            false => Some(false),
-            true => rules_read.then_some(true),
-        }
-    }
-
-    pub(crate) fn filter(&self) -> Arc<Filter> {
-        Arc::clone(&self.filter)
+    pub(crate) fn rules(&self) -> Arc<Filter> {
+        Arc::clone(self.index.rules())
     }
 
     pub fn update_from_doc(
@@ -175,9 +165,7 @@ impl Notebook {
 
     pub fn record_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) -> Arrivals {
         self.pending_refresh.retain(|p| !p.starts_with(from));
-        let filter = Arc::clone(&self.filter);
-        let keep = |p: &Path, is_dir| filter.covers(p, is_dir);
-        let (changed, arrivals, reread) = self.index.moved(from, to, keep);
+        let (changed, arrivals, reread) = self.index.moved(from, to);
         if changed {
             self.publish(cx);
         }
@@ -186,19 +174,7 @@ impl Notebook {
     }
 
     pub fn record_arrived(&mut self, arrivals: &Arrivals, cx: &mut Context<Self>) {
-        let mut changed = false;
-        for dir in (arrivals.folders.iter()).filter(|d| self.filter.holds(d, true)) {
-            changed |= self.index.add_folder(dir.clone());
-        }
-        let mut notes = Vec::new();
-        for file in arrivals.files.iter().chain(&arrivals.others) {
-            if self.filter.covers(file, false) {
-                notes.push(file.clone());
-            } else if self.filter.holds(file, false) {
-                changed |= self.index.mark_other(file.clone(), true);
-            }
-        }
-        changed |= self.index.list_arrived(&notes);
+        let (changed, notes) = self.index.arrived(arrivals);
         if changed {
             self.publish(cx);
         }
@@ -221,7 +197,7 @@ impl Notebook {
     ) {
         let mut added = false;
         for path in paths {
-            if self.filter.covers(&path, false) {
+            if self.index.takes_note(&path) {
                 self.pending_refresh.insert(path);
                 added = true;
             }
@@ -276,7 +252,7 @@ impl Notebook {
     fn mark_others(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         let others = paths
             .iter()
-            .filter(|p| !self.filter.covers(p, false) && self.filter.holds(p, false));
+            .filter(|p| self.index.takes_other(p));
         let marks: Vec<(PathBuf, bool)> = others.map(|p| (p.clone(), p.exists())).collect();
         let mut changed = false;
         for (path, there) in marks {
@@ -315,12 +291,13 @@ impl Notebook {
                 return;
             }
             let Ok(files) = this.update(cx, |nb, cx| {
-                nb.filter = Arc::new(filter);
-                let dirs = nb.index.set_folders(scan_gen, folders);
-                let listed = nb.index.list(scan_gen, &files);
-                if nb.index.set_others(scan_gen, others) | dirs | listed {
-                    nb.publish(cx);
-                }
+                nb.index.set_rules(Arc::new(filter));
+                let index = &nb.index;
+                nb.pending_refresh.retain(|p| index.takes_note(p));
+                nb.index.set_folders(scan_gen, folders);
+                nb.index.list(scan_gen, &files);
+                nb.index.set_others(scan_gen, others);
+                nb.publish(cx);
                 nb.index
                     .unread_first(files.into_iter().map(|n| n.path).collect())
             }) else {

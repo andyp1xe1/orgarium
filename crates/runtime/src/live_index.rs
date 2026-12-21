@@ -1,6 +1,6 @@
 use crate::changed::IndexChanged;
 use crate::marks::Marks;
-use notebook::{Complete, Index, Listed, Note, Progress, Scope};
+use notebook::{Complete, Filter, Index, Listed, Note, Progress, Scope};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -38,6 +38,7 @@ enum FirstScan {
 #[derive(Clone, Debug)]
 pub struct LiveIndex {
     scope: Scope,
+    rules: Arc<Filter>,
     files: BTreeMap<PathBuf, (u64, State)>,
     folders: Marks,
     others: Marks,
@@ -51,6 +52,7 @@ pub struct LiveIndex {
 impl LiveIndex {
     pub fn new(scope: Scope) -> Self {
         Self {
+            rules: Arc::new(scope.filter()),
             scope,
             files: BTreeMap::new(),
             folders: Marks::default(),
@@ -67,8 +69,37 @@ impl LiveIndex {
         self.scope.root()
     }
 
+    pub fn rules(&self) -> &Arc<Filter> {
+        &self.rules
+    }
+
+    pub fn takes_note(&self, path: &Path) -> bool {
+        self.rules.covers(path, false)
+    }
+
+    pub fn takes_other(&self, path: &Path) -> bool {
+        !self.rules.covers(path, false) && self.rules.holds(path, false)
+    }
+
     fn holds_folder(&self, dir: &Path) -> bool {
-        matches!(self.scope, Scope::Folder(_)) && self.scope.holds(dir) && dir != self.root()
+        let kept = || self.rules.holds(dir, true);
+        matches!(self.scope, Scope::Folder(_)) && dir != self.root() && self.scope.holds(dir) && kept()
+    }
+
+    pub fn set_rules(&mut self, rules: Arc<Filter>) -> bool {
+        self.rules = rules;
+        let g = self.next_gen();
+        let left: Vec<PathBuf> = (self.files.iter())
+            .filter(|(p, (_, s))| s.shown().is_some() && !self.rules.covers(p, false))
+            .map(|(p, _)| p.clone())
+            .collect();
+        let mut changed = !left.is_empty();
+        for path in left {
+            self.write(path, g, State::Gone);
+        }
+        let rules = Arc::clone(&self.rules);
+        changed |= self.folders.keep_only(|p| rules.holds(p, true), g);
+        changed | self.others.keep_only(|p| !rules.covers(p, false) && rules.holds(p, false), g)
     }
 
     pub fn next_gen(&mut self) -> u64 {
@@ -104,6 +135,10 @@ impl LiveIndex {
     }
 
     fn set(&mut self, path: PathBuf, op_gen: u64, next: State) -> bool {
+        let next = match next.shown().is_some() && !self.takes_note(&path) {
+            true => State::Gone,
+            false => next,
+        };
         if let Some((at, state)) = self.files.get_mut(&path)
             && *state == next
         {
@@ -171,10 +206,6 @@ impl LiveIndex {
         self.first == FirstScan::Walking(Some(scan_gen))
     }
 
-    pub fn walked(&self) -> bool {
-        !matches!(self.first, FirstScan::Walking(_))
-    }
-
     pub fn progress(&self) -> Progress {
         let unread = || (self.files.values()).any(|(_, s)| matches!(s, State::Listed(_)));
         match self.first {
@@ -200,6 +231,22 @@ impl LiveIndex {
             changed |= self.list_one(op_gen, note.path.clone(), note.modified);
         }
         changed
+    }
+
+    pub fn arrived(&mut self, arrivals: &Arrivals) -> (bool, Vec<PathBuf>) {
+        let mut changed = false;
+        for dir in &arrivals.folders {
+            changed |= self.add_folder(dir.clone());
+        }
+        let mut notes = Vec::new();
+        for file in arrivals.files.iter().chain(&arrivals.others) {
+            match self.takes_note(file) {
+                true => notes.push(file.clone()),
+                false => changed |= self.mark_other(file.clone(), true),
+            }
+        }
+        changed |= self.list_arrived(&notes);
+        (changed, notes)
     }
 
     pub fn list_arrived(&mut self, files: &[PathBuf]) -> bool {
@@ -238,28 +285,23 @@ impl LiveIndex {
     }
 
     pub fn mark_other(&mut self, path: PathBuf, on: bool) -> bool {
-        if !self.scope.holds(&path) {
+        if !self.scope.holds(&path) || (on && !self.takes_other(&path)) {
             return false;
         }
         let g = self.next_gen();
         self.others.mark(path, g, on)
     }
 
-    pub fn moved(
-        &mut self,
-        from: &Path,
-        to: &Path,
-        keep: impl Fn(&Path, bool) -> bool,
-    ) -> (bool, Arrivals, Vec<PathBuf>) {
+    pub fn moved(&mut self, from: &Path, to: &Path) -> (bool, Arrivals, Vec<PathBuf>) {
         let g = self.next_gen();
         let mut out = Arrivals::default();
-        let (moved_files, reread) = self.remap_files(from, to, g, |p| keep(p, false), &mut out);
+        let (moved_files, reread) = self.remap_files(from, to, g, &mut out);
         let dirs = self.folders.remap(from, to, g);
         let others = self.others.remap(from, to, g);
         let changed = moved_files || !dirs.is_empty() || !others.is_empty();
         for next in dirs {
             match self.scope.holds(&next) {
-                true if self.holds_folder(&next) && keep(&next, true) => {
+                true if self.holds_folder(&next) => {
                     _ = self.folders.mark(next, g, true);
                 }
                 true => {}
@@ -268,7 +310,8 @@ impl LiveIndex {
         }
         for next in others {
             match self.scope.holds(&next) {
-                true => _ = self.others.mark(next, g, true),
+                true if self.takes_other(&next) => _ = self.others.mark(next, g, true),
+                true => {}
                 false => out.others.push(next),
             }
         }
@@ -283,7 +326,6 @@ impl LiveIndex {
         from: &Path,
         to: &Path,
         g: u64,
-        keep_file: impl Fn(&Path) -> bool,
         out: &mut Arrivals,
     ) -> (bool, Vec<PathBuf>) {
         let moved: Vec<(PathBuf, PathBuf, State)> = (self.files.iter())
@@ -300,7 +342,7 @@ impl LiveIndex {
         let mut reread = Vec::new();
         for (old, next, state) in moved.iter().cloned() {
             self.write(old, g, State::Gone);
-            match (self.scope.holds(&next), keep_file(&next)) {
+            match (self.scope.holds(&next), self.takes_note(&next)) {
                 (true, false) => {}
                 (true, true) => {
                     if matches!(state, State::Listed(_)) {
@@ -391,13 +433,14 @@ impl LiveIndex {
         }
         let folders = self.folders.on().cloned().collect();
         let others = self.others.on().cloned().collect();
-        Arc::new(match self.progress() {
+        let index = match self.progress() {
             Progress::Read => {
                 let complete = Complete::from_shared(root, notes).with_folders(folders);
                 Index::from(complete.with_others(others))
             }
             stage => Index::partial(root, stage, notes, unread, folders, others),
-        })
+        };
+        Arc::new(index.with_rules(Arc::clone(&self.rules)))
     }
 }
 

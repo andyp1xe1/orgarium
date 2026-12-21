@@ -170,7 +170,7 @@ fn copy_link(_: &Path, _: &Path) -> io::Result<Made> {
 
 fn copied_bytes(src: &Path, relink: Option<Relink>) -> io::Result<Vec<u8>> {
     let bytes = fs::read(src)?;
-    if src.extension().is_none_or(|e| e != "org") {
+    if src.file_name().is_none_or(|n| !notebook::is_note(&n.to_string_lossy())) {
         return Ok(bytes);
     }
     let text = match String::from_utf8(bytes) {

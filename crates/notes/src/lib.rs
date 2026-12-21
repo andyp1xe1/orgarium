@@ -13,7 +13,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 pub use title::{
-    apply_edits, check_name, check_title, explicit_title, explicit_title_in, free_path,
+    apply_edits, check_name, check_title, explicit_title, explicit_title_in, free_path, is_note,
     new_note_content, renamed_path, same_name, sanitize_filename, set_title_edits, stem,
     stem_matches_title, taken, title,
 };

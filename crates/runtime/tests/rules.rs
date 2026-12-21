@@ -82,8 +82,8 @@ async fn gitignore_edit_during_rescan_updates_rules_notes_folders_and_others_tog
     assert!(pause.try_take_started(), "walk paused");
     let before = nb.read_with(cx, |n, _| n.snapshot());
     assert!(before.entry(&drop_a).is_some() && before.entry(&later).is_none());
-    assert_eq!(nb.read_with(cx, |n, _| n.covers(&drop_a)), Some(true));
-    assert_eq!(nb.read_with(cx, |n, _| n.covers(&later)), Some(false));
+    assert_eq!(nb.read_with(cx, |n, _| n.snapshot().covers(&drop_a, false)), Some(true));
+    assert_eq!(nb.read_with(cx, |n, _| n.snapshot().covers(&later, false)), Some(false));
 
     pause.release();
     cx.run_until_parked();
@@ -116,7 +116,7 @@ async fn rules_only_gitignore_edit_emits_index_changed(cx: &mut TestAppContext) 
     log.lock().unwrap().clear();
 
     let future = root.join("future.org");
-    assert_eq!(nb.read_with(cx, |n, _| n.covers(&future)), Some(true));
+    assert_eq!(nb.read_with(cx, |n, _| n.snapshot().covers(&future, false)), Some(true));
     fs::write(root.join(".gitignore"), "future.org\n").unwrap();
     nb.update(cx, |n, cx| n.dispatch_watch_event(&WatchEvent::Rescan, cx));
     cx.run_until_parked();
@@ -124,7 +124,7 @@ async fn rules_only_gitignore_edit_emits_index_changed(cx: &mut TestAppContext) 
     let events = log.lock().unwrap().clone();
     assert!(!events.is_empty(), "rules-only change must publish");
     assert!(events.iter().all(IndexChanged::is_empty));
-    assert_eq!(nb.read_with(cx, |n, _| n.covers(&future)), Some(false));
+    assert_eq!(nb.read_with(cx, |n, _| n.snapshot().covers(&future, false)), Some(false));
 }
 
 #[gpui::test]

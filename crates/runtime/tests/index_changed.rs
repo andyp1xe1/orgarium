@@ -96,9 +96,7 @@ fn mutate(idx: &mut LiveIndex, scan: &mut Option<Scan>, rng: &mut Rng, root: &Pa
                     root.join(rng.pick(&DIRS[1..])),
                 ),
             };
-            let keep = rng.one_in(4);
-            idx.moved(&from, &to, |p, _| !keep || p.starts_with(root.join("sub")))
-                .0
+            idx.moved(&from, &to).0
         }
         5 => idx.remove_under(&root.join(rng.pick(&DIRS[1..]))),
         6 => match rng.one_in(2) {
@@ -359,12 +357,12 @@ async fn a_notebook_covers_its_tracked_notes_only(cx: &mut TestAppContext) {
     let (nb, _log, _sub) = open(&root, cx);
     let ignored = under(&root, "build/c.org");
     assert_eq!(
-        nb.read_with(cx, |n, _| n.covers(&ignored)),
+        nb.read_with(cx, |n, _| n.snapshot().covers(&ignored, false)),
         None,
         "no rules read yet"
     );
     let hidden = under(&root, ".hidden/d.org");
-    let early = nb.read_with(cx, |n, _| n.covers(&hidden));
+    let early = nb.read_with(cx, |n, _| n.snapshot().covers(&hidden, false));
     assert_eq!(early, Some(false), "no rule admits it");
     cx.run_until_parked();
 
@@ -377,11 +375,11 @@ async fn a_notebook_covers_its_tracked_notes_only(cx: &mut TestAppContext) {
     ];
     for (rel, covered) in cases {
         let path = root.join(rel);
-        let found = nb.read_with(cx, |n, _| n.covers(&path));
+        let found = nb.read_with(cx, |n, _| n.snapshot().covers(&path, false));
         assert_eq!(found, Some(covered), "{rel}");
     }
     let outside = root.parent().unwrap().join("elsewhere.org");
-    assert_eq!(nb.read_with(cx, |n, _| n.covers(&outside)), Some(false));
+    assert_eq!(nb.read_with(cx, |n, _| n.snapshot().covers(&outside, false)), Some(false));
 }
 
 #[gpui::test]
@@ -395,7 +393,7 @@ async fn a_loose_note_is_covered_at_once_and_its_neighbours_are_not(cx: &mut Tes
         let (_tx, rx) = async_channel::unbounded();
         let scope = Scope::Loose(note.clone());
         let nb = cx.update(|cx| Notebook::open(scope, store, WatchSource::Channel(rx), cx));
-        let covers = |p: &Path, cx: &mut TestAppContext| nb.read_with(cx, |n, _| n.covers(p));
+        let covers = |p: &Path, cx: &mut TestAppContext| nb.read_with(cx, |n, _| n.snapshot().covers(p, false));
         assert_eq!(covers(&note, cx), Some(true), "{name}: no rules to wait for");
         assert_eq!(covers(&root.join("other.org"), cx), Some(false), "{name}");
         cx.run_until_parked();

@@ -91,7 +91,7 @@ pub(crate) fn file_link(target: &str) -> Option<FileLink<'_>> {
         Some((file, suffix)) => (file, Some(suffix)),
         None => (rest, None),
     };
-    let local = prefixed || (file.ends_with(".org") && !file.contains(':'));
+    let local = prefixed || (crate::is_note(file) && !file.contains(':'));
     (local && !file.is_empty()).then_some(FileLink {
         prefixed,
         file,

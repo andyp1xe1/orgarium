@@ -75,7 +75,6 @@ fn a_note_listed_but_unread_is_never_taken_for_one_read() {
         ),
         case(Step::Removed, true, None, &[], &[]),
     ];
-    let is_note = |p: &Path| p.extension().is_some_and(|e| e == "org");
     for Case {
         step,
         late_read,
@@ -98,7 +97,7 @@ fn a_note_listed_but_unread_is_never_taken_for_one_read() {
             Step::Unfinished => {}
             Step::LiveEdit => _ = idx.upsert(a.clone(), parsed()),
             Step::Moved(to) => {
-                (_, arrivals, reread) = idx.moved(&a, Path::new(to), |p, _| is_note(p))
+                (_, arrivals, reread) = idx.moved(&a, Path::new(to))
             }
             Step::Removed => _ = idx.remove_under(&a),
         }
@@ -325,7 +324,6 @@ fn the_first_scan_ends_once_and_a_rescan_never_takes_back_a_read_notebook() {
         false => root.join(format!("{name}.org")),
     };
     let note = |name: &str| notes_in(&org_syntax::parse("#+title: T\n"), &at(name));
-    let is_note = |p: &Path| p.extension().is_some_and(|e| e == "org");
     for (case, ops) in FIRST_SCANS {
         let mut idx = LiveIndex::new(Scope::Folder(root.clone()));
         while idx.next_gen() < 8 {}
@@ -339,7 +337,7 @@ fn the_first_scan_ends_once_and_a_rescan_never_takes_back_a_read_notebook() {
                 Read(g, name) => _ = idx.apply_changes(g, vec![(at(name), note(name))], vec![]),
                 Finish(g, names) => _ = idx.finish_scan(g, &names.iter().map(|n| at(n)).collect()),
                 Arrive(name) => _ = idx.list_arrived(&[at(name)]),
-                Move(from, to) => _ = idx.moved(&at(from), &at(to), |p, _| is_note(p)),
+                Move(from, to) => _ = idx.moved(&at(from), &at(to)),
             }
             let snap = idx.snapshot();
             assert_eq!(idx.progress(), *progress, "{case}, step {i}");

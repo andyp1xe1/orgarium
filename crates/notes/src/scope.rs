@@ -55,7 +55,7 @@ impl Scope {
         Filter {
             scope: self.clone(),
             rules: Vec::new(),
-            git: false,
+            git: None,
         }
     }
 
@@ -77,8 +77,9 @@ impl Scope {
             }
             Scope::Folder(root) => root,
         };
-        if let Some(repo) = repository(root) {
-            filter.git = true;
+        let repo = repository(root);
+        filter.git = Some(repo.is_some());
+        if let Some(repo) = repo {
             filter
                 .rules
                 .push(GitignoreBuilder::new(repo).build_global().0);
@@ -99,7 +100,7 @@ impl Scope {
                 break;
             }
             enter(&dir);
-            if filter.git {
+            if filter.git == Some(true) {
                 filter.read_rules(&dir, &dir.join(".gitignore"));
             }
             let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -170,13 +171,18 @@ pub struct Filter {
     scope: Scope,
     /// Shallowest first, so a deeper one overrides, as in git.
     rules: Vec<Gitignore>,
-    git: bool,
+    git: Option<bool>,
 }
 
 impl Filter {
     pub fn covers(&self, path: &Path, is_dir: bool) -> bool {
-        let note = is_dir || path.extension().is_some_and(|e| e == "org");
+        let named = || path.file_name().is_some_and(|n| crate::is_note(&n.to_string_lossy()));
+        let note = is_dir || matches!(self.scope, Scope::Loose(_)) || named();
         note && self.holds(path, is_dir)
+    }
+
+    pub fn known(&self) -> bool {
+        matches!(self.scope, Scope::Loose(_)) || self.git.is_some()
     }
 
     pub fn holds(&self, path: &Path, is_dir: bool) -> bool {
@@ -192,7 +198,8 @@ impl Filter {
     }
 
     pub fn is_rule(&self, path: &Path) -> bool {
-        self.git && path.file_name().is_some_and(|n| n == ".gitignore") && self.scope.holds(path)
+        let rule = path.file_name().is_some_and(|n| n == ".gitignore");
+        self.git != Some(false) && rule && self.scope.holds(path)
     }
 
     /// As git decides: an ignored folder's contents stay ignored.
