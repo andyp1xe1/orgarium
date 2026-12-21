@@ -69,13 +69,6 @@ impl NotebookTree {
         cx.set_global(Dragging(clip.map(|clip| (list, tree, clip))));
     }
 
-    /// Whether what is dragged would move into the folder, or ask first there. A list,
-    /// which shows no folders, takes only what comes from another tab, and only when it
-    /// then shows it.
-    pub(super) fn takes_drop(&self, dir: &Path, cx: &App) -> bool {
-        can_drop(self.view.tree, &self.tab, self.list.entity_id(), dir, cx)
-    }
-
     pub(super) fn hands_off(&self, cx: &App) -> Option<runtime::spine::Put> {
         spine_put_of(&self.tab, cx).filter(|p| p.tab != self.tab)
     }

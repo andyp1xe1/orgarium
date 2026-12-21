@@ -102,7 +102,7 @@ fn a_view_takes_a_drop_only_where_it_then_shows_it() {
     with_page(&frame, cx, |p, cx| p.start_drag(&release, cx));
     for (id, takes) in [("hiring", false), ("aside", false), ("meetings", true)] {
         show(&frame, &key(id), cx);
-        let lit = with_page(&frame, cx, |p, cx| p.takes_drop(&p.dir_at(None), cx));
+        let lit = with_page(&frame, cx, |p, cx| p.moves()(None, cx));
         assert_eq!(lit, takes, "{id}'s list");
     }
     show(&frame, &Key::Notebook(work.clone()), cx);
