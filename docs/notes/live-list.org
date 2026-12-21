@@ -99,7 +99,7 @@ pub struct RecentSnapshot { entries: Vec<RecentEntry> } // entries() -> &[Recent
 #+begin_src rust
 // notes/src/title.rs, beside same_name:
 pub fn is_note(name: &str) -> bool; // a file name or link target ending in .org, in any case
-// notes/src/index.rs, replacing piece 1's covers(path); is_dir asks of a folder by holds:
+// notes/src/index.rs (as in piece 1); is_dir asks of a folder by holds:
 impl Index { pub fn covers(&self, path: &Path, is_dir: bool) -> Option<bool>; }
 #+end_src
 
