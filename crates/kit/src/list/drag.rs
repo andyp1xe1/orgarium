@@ -180,7 +180,6 @@ impl ListState {
         if self.expanded.borrow_mut().insert(folder) {
             self.redraw(cx);
         }
-        self.rehover(cx);
     }
 
     fn can_scroll(&self, delta: Pixels, cx: &App) -> bool {
