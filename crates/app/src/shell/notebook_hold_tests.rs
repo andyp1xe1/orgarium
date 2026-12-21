@@ -1,11 +1,17 @@
 use super::frame::Frame;
-use super::notebook_commands_tests::{page_on_plan, selected, with_page};
+use super::history::Listing;
+use super::notebook_commands_tests::{
+    page_on_plan, rescan, selected, unread_only, with_page, with_page_in,
+};
 use super::notebook_live_tests::by;
-use super::notebook_rows::relative;
-use super::notebook_tree::Key;
+use super::notebook_page_tests::drawn;
+use super::notebook_rows::{Item, relative};
+use super::notebook_tree::{Key, NotebookTree};
+use super::notebook_tree_tests::tree;
 use super::tests::{app, real};
-use gpui::{Entity, VisualTestContext};
+use gpui::{AppContext, Entity, VisualTestContext};
 use notebook::{Complete, Entry, Index, Listed, Progress};
+use runtime::spine::Reach;
 use runtime::test_support::delta::change_to;
 use std::fs;
 use std::path::Path;
@@ -100,4 +106,289 @@ fn a_shown_list_holds_its_rows_while_its_notebook_reads_again_and_then_catches_u
         .collect();
     assert_eq!(shown(&frame, &work, cx), caught_up);
     assert_eq!(selected(&frame, cx), Some(plan));
+}
+
+#[test]
+fn a_held_list_stays_held_through_catching_up_until_its_rows_are_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    with_page(&frame, cx, |p, cx| p.set_tree(false, cx));
+    by(&frame, Key::Title, cx);
+    let plan = runtime::encode_path(&under(&work, "meetings/plan.org"));
+    with_page(&frame, cx, |p, cx| {
+        p.list
+            .update(cx, |l, cx| l.select(&plan.clone().into(), cx))
+    });
+    let before = shown(&frame, &work, cx);
+    let notebook = with_page(&frame, cx, |p, _| p.notebook().clone());
+    let read = notebook.read_with(cx, |n, _| n.snapshot());
+    let unread = listed(&read, &[], &[]);
+    notebook.update(cx, |_, cx| cx.emit(change_to(&read, unread.clone())));
+    cx.run_until_parked();
+
+    let done = read.complete().unwrap();
+    let backend = under(&work, "hiring/2025/backend.org");
+    let read_one: Vec<_> = done
+        .notes()
+        .iter()
+        .filter(|n| n.path == backend)
+        .cloned()
+        .collect();
+    let unread_rest: Vec<_> = done
+        .notes()
+        .iter()
+        .filter(|n| !n.heading && n.path != backend)
+        .map(|n| Listed {
+            path: n.path.clone(),
+            modified: n.modified,
+        })
+        .collect();
+    let catching_up = Arc::new(Index::partial(
+        work.clone(),
+        Progress::CatchingUp,
+        read_one,
+        unread_rest,
+        done.folders().to_vec(),
+        done.others().to_vec(),
+    ));
+    notebook.update(cx, |_, cx| cx.emit(change_to(&unread, catching_up.clone())));
+    cx.run_until_parked();
+    assert_eq!(shown(&frame, &work, cx), before);
+    assert_eq!(selected(&frame, cx), Some(plan.clone()));
+
+    notebook.update(cx, |_, cx| cx.emit(change_to(&catching_up, read)));
+    cx.run_until_parked();
+    assert_eq!(shown(&frame, &work, cx), before);
+    assert_eq!(selected(&frame, cx), Some(plan));
+}
+
+#[test]
+fn a_move_while_holding_survives_redraw_and_lands_in_place_on_catch_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    with_page(&frame, cx, |p, cx| p.set_tree(false, cx));
+    by(&frame, Key::Title, cx);
+    let (plan, q2) = (
+        under(&work, "meetings/plan.org"),
+        under(&work, "meetings/q2.org"),
+    );
+    let plan_id = runtime::encode_path(&plan);
+    with_page(&frame, cx, |p, cx| {
+        p.list
+            .update(cx, |l, cx| l.select(&plan_id.clone().into(), cx))
+    });
+    let notebook = with_page(&frame, cx, |p, _| p.notebook().clone());
+    let read = notebook.read_with(cx, |n, _| n.snapshot());
+    let unread = listed(&read, &[], &[]);
+    notebook.update(cx, |_, cx| cx.emit(change_to(&read, unread.clone())));
+    cx.run_until_parked();
+
+    let moved_unread = listed(&read, &[&plan], &[&q2]);
+    let mut delta = change_to(&unread, moved_unread.clone());
+    delta.moved = vec![(plan.clone(), q2.clone())];
+    notebook.update(cx, |_, cx| cx.emit(delta));
+    cx.run_until_parked();
+    with_page(&frame, cx, |p, cx| p.show(cx));
+    cx.run_until_parked();
+    assert_eq!(selected(&frame, cx), Some(plan_id.clone()));
+    assert!(drawn(cx, &format!("row-{plan_id}")));
+
+    fs::rename(&plan, &q2).unwrap();
+    let caught = Arc::new(Index::from(Complete::scan(&work)));
+    notebook.update(cx, |_, cx| cx.emit(change_to(&moved_unread, caught)));
+    cx.run_until_parked();
+    let order: Vec<String> = shown(&frame, &work, cx)
+        .into_iter()
+        .map(|(p, _)| p)
+        .collect();
+    assert_eq!(
+        order,
+        [
+            "hiring/2025/backend.org",
+            "meetings/q2.org",
+            "release.org",
+            "meetings/standup.org",
+        ]
+    );
+    let q2_id = runtime::encode_path(&q2);
+    assert_eq!(selected(&frame, cx), Some(q2_id.clone()));
+    assert!(drawn(cx, &format!("row-{q2_id}")));
+}
+
+#[test]
+fn copy_link_and_rename_title_read_the_latest_snapshot_while_holding() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    tree(&frame, cx);
+    let release = work.join("release.org");
+    fs::write(
+        &release,
+        ":PROPERTIES:\n:ID: rel-1\n:END:\n#+title: Release checklist\n",
+    )
+    .unwrap();
+    rescan(&frame, cx);
+    let notebook = with_page(&frame, cx, |p, _| p.notebook().clone());
+    let read = notebook.read_with(cx, |n, _| n.snapshot());
+    let unread = listed(&read, &[], &[]);
+    notebook.update(cx, |_, cx| cx.emit(change_to(&read, unread.clone())));
+    cx.run_until_parked();
+    let walking = Arc::new(Index::partial(
+        work.clone(),
+        Progress::Walking,
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+    ));
+    notebook.update(cx, |_, cx| cx.emit(change_to(&unread, walking.clone())));
+    cx.run_until_parked();
+    let release_note: Vec<_> = read
+        .complete()
+        .unwrap()
+        .notes()
+        .iter()
+        .filter(|n| n.path == release)
+        .cloned()
+        .collect();
+    let refreshed = Arc::new(Index::partial(
+        work.clone(),
+        Progress::Walking,
+        release_note,
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+    ));
+    notebook.update(cx, |_, cx| cx.emit(change_to(&walking, refreshed)));
+    cx.run_until_parked();
+
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
+    with_page(&frame, cx, |p, cx| p.copy_link_for_test(&release, cx));
+    cx.run_until_parked();
+    let got = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+    assert_eq!(got.as_deref(), Some("[[id:rel-1][Release checklist]]"));
+
+    let release_id = runtime::encode_path(&release);
+    with_page_in(&frame, cx, |p, w, cx| {
+        p.start_rename_title(&release_id, w, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        with_page(&frame, cx, |p, cx| p.list.read(cx).editing()).as_deref(),
+        Some(release_id.as_str())
+    );
+}
+
+#[test]
+fn a_read_list_sorted_by_modified_holds_its_titles_and_tags_through_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    with_page(&frame, cx, |p, cx| p.set_tree(false, cx));
+    by(&frame, Key::Modified, cx);
+    let notebook = with_page(&frame, cx, |p, _| p.notebook().clone());
+    let read = notebook.read_with(cx, |n, _| n.snapshot());
+    let unread = listed(&read, &[], &[]);
+    notebook.update(cx, |_, cx| cx.emit(change_to(&read, unread)));
+    cx.run_until_parked();
+    let (title, tags) = with_page(&frame, cx, |p, _| {
+        let entry = p
+            .snapshot
+            .entry(&under(&work, "meetings/plan.org"))
+            .unwrap();
+        let item = Item {
+            entry,
+            under: &p.folder,
+        };
+        (item.title().into_owned(), item.tags().to_vec())
+    });
+    assert_eq!(title, "Quarterly planning");
+    assert_eq!(tags, ["planning", "q1"]);
+}
+
+#[test]
+fn empty_waits_for_unread_notes_at_catching_up_and_ignores_blank_filters() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    with_page(&frame, cx, |p, cx| p.set_tree(false, cx));
+    by(&frame, Key::Title, cx);
+    let notebook = with_page(&frame, cx, |p, _| p.notebook().clone());
+    let read = notebook.read_with(cx, |n, _| n.snapshot());
+    let catching_up = Arc::new(unread_only(
+        &work,
+        Listed {
+            path: under(&work, "meetings/plan.org"),
+            modified: None,
+        },
+    ));
+    notebook.update(cx, |_, cx| cx.emit(change_to(&read, catching_up)));
+    cx.run_until_parked();
+    for text in ["plan", "   "] {
+        with_page_in(&frame, cx, |p, w, cx| {
+            p.filter.update(cx, |f, cx| f.set_value(text, w, cx));
+            p.resort(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(with_page(&frame, cx, |p, cx| p.empty(cx)), "", "{text:?}");
+    }
+}
+
+#[test]
+fn pick_waits_through_catching_up_until_its_unread_note_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    let notebook = with_page(&frame, cx, |p, _| p.notebook().clone());
+    let read = notebook.read_with(cx, |n, _| n.snapshot());
+    let done = read.complete().unwrap();
+    let backend = under(&work, "hiring/2025/backend.org");
+    let plan = under(&work, "meetings/plan.org");
+    let catching_up = Arc::new(Index::partial(
+        work.clone(),
+        Progress::CatchingUp,
+        done.notes()
+            .iter()
+            .filter(|n| n.path == backend)
+            .cloned()
+            .collect(),
+        vec![Listed {
+            path: plan.clone(),
+            modified: None,
+        }],
+        done.folders().to_vec(),
+        done.others().to_vec(),
+    ));
+    let tab = with_page(&frame, cx, |p, _| p.tab.clone());
+    let plan_id: gpui::SharedString = runtime::encode_path(&plan).into();
+    let listing = Listing {
+        tab,
+        filter: String::new(),
+        selected: Some(plan_id.clone()),
+    };
+    let reach = Reach {
+        root: work.clone(),
+        folder: work.clone(),
+        inbox: work.clone(),
+        tree: false,
+    };
+    let t = cx.update(|w, cx| {
+        cx.new(|cx| {
+            let mut t = NotebookTree::new(listing, reach, w, cx);
+            t.sort = (Key::Title, false);
+            t.snapshot = catching_up.clone();
+            t.pick = Some(Some(plan_id.clone()));
+            t.resort(cx);
+            t
+        })
+    });
+    cx.run_until_parked();
+    notebook.update(cx, |_, cx| cx.emit(change_to(&catching_up, read)));
+    cx.run_until_parked();
+    assert_eq!(
+        t.read_with(cx, |t, cx| t.list.read(cx).selected(cx)),
+        Some(plan_id)
+    );
 }

@@ -233,13 +233,31 @@ fn a_move_takes_a_pending_reveal_and_pick_and_a_name_being_typed_with_it() {
     let (plan, moved) = (under(&work, "meetings/plan.org"), under(&work, "plan.org"));
     let was: gpui::SharedString = runtime::encode_path(&plan).into();
     let now: gpui::SharedString = runtime::encode_path(&moved).into();
-    let kept = with_page(&frame, cx, |p, cx| {
-        p.reveal = Some(was.clone());
-        p.pick = Some(Some(was.clone()));
-        p.on_path_moved(&plan, &moved, cx);
-        (p.reveal.take(), p.pick.take())
+    filter(&frame, "nothing like it", cx);
+    with_page(&frame, cx, |p, _| p.reveal = Some(was.clone()));
+    move_now(&work, &plan, &moved, cx);
+    assert_eq!(
+        with_page(&frame, cx, |p, _| p.reveal.take()),
+        Some(now.clone())
+    );
+    let walking = std::sync::Arc::new(notebook::Index::partial(
+        work.clone(),
+        notebook::Progress::Walking,
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+    ));
+    let mut moved_event = change_to(&walking, walking.clone());
+    moved_event.moved = vec![(moved.clone(), plan.clone())];
+    with_page(&frame, cx, |p, cx| {
+        p.snapshot = walking.clone();
+        p.pick = Some(Some(now.clone()));
+        p.on_index(&moved_event, cx);
     });
-    assert_eq!(kept, (Some(now.clone()), Some(Some(now))));
+    assert_eq!(with_page(&frame, cx, |p, _| p.pick.take()), Some(Some(was)));
+    move_now(&work, &moved, &plan, cx);
+    filter(&frame, "", cx);
 
     tree(&frame, cx);
     write(&work, "hiring/taken.org", "");
@@ -332,7 +350,9 @@ fn a_drawer_tree_left_for_another_tab_keeps_its_rows_selection_and_open_folders(
     let mut app = app();
     let (_, work, cx) = plan(&mut app, &real(&dir));
     on_spine(cx);
-    let trees = frame(cx).read_with(cx, |f: &Frame, _| f.drawer.all_trees());
+    let trees: Vec<_> = frame(cx).read_with(cx, |f: &Frame, _| {
+        f.drawer.trees.values().map(|(t, _)| t.clone()).collect()
+    });
     let t = (trees.into_iter())
         .find(|t| t.read_with(cx, |t, _| t.folder.ends_with("work")))
         .unwrap();
@@ -422,7 +442,9 @@ fn a_drawer_tree_beside_an_open_note_keeps_a_moved_note_s_row_and_selection() {
     let mut app = app();
     let (_, work, cx) = plan(&mut app, &real(&dir));
     on_spine(cx);
-    let trees = frame(cx).read_with(cx, |f: &Frame, _| f.drawer.all_trees());
+    let trees: Vec<_> = frame(cx).read_with(cx, |f: &Frame, _| {
+        f.drawer.trees.values().map(|(t, _)| t.clone()).collect()
+    });
     let t = (trees.into_iter())
         .find(|t| t.read_with(cx, |t, _| t.folder.ends_with("work")))
         .unwrap();

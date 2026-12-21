@@ -378,8 +378,7 @@ fn the_current_note_moved_out_of_the_tree_is_no_longer_marked_there() {
     let outside = dir.path().join("elsewhere");
     fs::create_dir_all(&outside).unwrap();
     let outside = outside.canonicalize().unwrap().join("plan.org");
-    with_page(&frame, cx, |p, cx| p.on_path_moved(&plan, &outside, cx));
-    fs::rename(&plan, &outside).unwrap();
+    move_now(&work, &plan, &outside, cx);
     fs::write(&plan, "#+title: A new plan\n").unwrap();
     rescan(&frame, cx);
     blur(cx);
@@ -387,4 +386,99 @@ fn the_current_note_moved_out_of_the_tree_is_no_longer_marked_there() {
         !marked(cx, &id),
         "a new note at the old path is not the current one"
     );
+}
+
+#[test]
+fn new_folder_with_no_filter_keeps_live_note_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    tree(&frame, cx);
+    let touch = |rel: &str, secs: i64| {
+        let f = fs::File::options()
+            .write(true)
+            .open(under(&work, rel))
+            .unwrap();
+        let now = std::time::SystemTime::now();
+        let at = match secs < 0 {
+            true => now - std::time::Duration::from_secs(secs.unsigned_abs()),
+            false => now + std::time::Duration::from_secs(secs as u64),
+        };
+        f.set_modified(at).unwrap();
+    };
+    touch("meetings/standup.org", -5000);
+    touch("meetings/plan.org", -1000);
+    rescan(&frame, cx);
+    with_page(&frame, cx, |p, cx| {
+        p.sort = (super::notebook_tree::Key::Modified, false);
+        p.resort(cx);
+    });
+    cx.run_until_parked();
+    let meetings = |cx: &mut VisualTestContext| -> Vec<String> {
+        with_page(&frame, cx, |p, _| {
+            (p.order.keys().iter())
+                .map(|k| super::notebook_rows::relative(&work, k))
+                .filter(|k| k.starts_with("meetings/"))
+                .collect()
+        })
+    };
+    assert_eq!(meetings(cx), ["meetings/standup.org", "meetings/plan.org"]);
+    touch("meetings/standup.org", 5000);
+    rescan(&frame, cx);
+    assert_eq!(meetings(cx), ["meetings/standup.org", "meetings/plan.org"]);
+    with_page(&frame, cx, |p, cx| p.new_folder(work.join("meetings"), cx));
+    cx.run_until_parked();
+    assert_eq!(meetings(cx), ["meetings/standup.org", "meetings/plan.org"]);
+}
+
+#[test]
+fn a_new_note_draft_cancels_when_its_folder_moves_out_or_to_a_hidden_folder() {
+    for hidden in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = real(&dir);
+        let mut app = app();
+        let (frame, work, cx) = page_on_plan(&mut app, &root);
+        tree(&frame, cx);
+        let meetings = work.join("meetings");
+        with_page_in(&frame, cx, |p, w, cx| p.new_note(meetings.clone(), w, cx));
+        cx.run_until_parked();
+        let dest = match hidden {
+            true => {
+                fs::create_dir(work.join(".hidden")).unwrap();
+                under(&work, ".hidden/meetings")
+            }
+            false => {
+                let other = root.join("other");
+                fs::create_dir_all(&other).unwrap();
+                other.join("meetings")
+            }
+        };
+        move_now(&work, &meetings, &dest, cx);
+        let state = with_page(&frame, cx, |p, cx| {
+            (p.list.read(cx).editing(), p.pending_new_note.clone())
+        });
+        assert_eq!(state, (None, None), "hidden={hidden}");
+    }
+}
+
+#[test]
+fn a_folder_moved_out_of_the_notebook_clears_its_expanded_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &root);
+    tree(&frame, cx);
+    let plan = runtime::encode_path(&under(&work, "meetings/plan.org"));
+    with_page(&frame, cx, |p, cx| {
+        p.list.update(cx, |l, cx| l.select(&plan.into(), cx));
+    });
+    assert!(with_page(&frame, cx, |p, cx| {
+        p.list.read(cx).is_expanded("folder:meetings")
+    }));
+    let outside = root.join("other");
+    fs::create_dir_all(&outside).unwrap();
+    move_now(&work, &work.join("meetings"), &outside.join("meetings"), cx);
+    assert!(!with_page(&frame, cx, |p, cx| {
+        p.list.read(cx).is_expanded("folder:meetings")
+    }));
 }

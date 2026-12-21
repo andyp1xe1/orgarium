@@ -42,6 +42,31 @@ impl Row {
             Row::Folder(_) => Row::Folder(path),
         }
     }
+
+    pub(super) fn from_id(folder: &Path, id: &str) -> Option<Row> {
+        let Some(rel) = id.strip_prefix(FOLDER_ID) else {
+            return runtime::decode_path(id).map(Row::Note);
+        };
+        let parts = rel.split('/').filter(|s| !s.is_empty());
+        Some(Row::Folder(
+            parts.fold(folder.to_path_buf(), |p, s| p.join(s)),
+        ))
+    }
+
+    pub(super) fn to_id(&self, folder: &Path) -> SharedString {
+        match self {
+            Row::Note(p) => runtime::encode_path(p).into(),
+            Row::Folder(p) => {
+                let rel: Vec<_> = p
+                    .strip_prefix(folder)
+                    .unwrap_or(p)
+                    .iter()
+                    .map(|n| n.to_string_lossy())
+                    .collect();
+                format!("{FOLDER_ID}{}", rel.join("/")).into()
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,14 +91,7 @@ pub(super) const NEW_NOTE_ID: &str = "new-note:";
 
 impl NotebookTree {
     pub(super) fn row(&self, id: &str) -> Option<Row> {
-        match id.strip_prefix(FOLDER_ID) {
-            Some(rel) => Some(Row::Folder(
-                rel.split('/')
-                    .filter(|s| !s.is_empty())
-                    .fold(self.folder.clone(), |p, part| p.join(part)),
-            )),
-            None => runtime::decode_path(id).map(Row::Note),
-        }
+        Row::from_id(&self.folder, id)
     }
 
     pub(super) fn show_menu(
@@ -185,14 +203,7 @@ impl NotebookTree {
     }
 
     pub(super) fn id(&self, row: &Row) -> SharedString {
-        match row {
-            Row::Note(p) => runtime::encode_path(p).into(),
-            Row::Folder(p) => {
-                let rel = p.strip_prefix(&self.folder).unwrap_or(p);
-                let rel: Vec<_> = rel.iter().map(|n| n.to_string_lossy()).collect();
-                format!("{FOLDER_ID}{}", rel.join("/")).into()
-            }
-        }
+        row.to_id(&self.folder)
     }
 
     pub(super) fn start_rename(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -241,7 +252,7 @@ impl NotebookTree {
     }
 
     fn ask_title(&mut self, id: &str, p: &Path, window: &mut Window, cx: &mut Context<Self>) {
-        let note = match self.snapshot.entry(p) {
+        let note = match self.latest().entry(p) {
             Some(notebook::Entry::Read(n)) => Some(n),
             _ => None,
         };
@@ -303,7 +314,7 @@ impl NotebookTree {
             return;
         };
         let task = files::trash_path(self.root.clone(), row.path().clone(), cx);
-        self.after(task, |_, _| {}, cx);
+        self.after(task, |_, (), _| {}, cx);
     }
 
     fn made(&self, dir: &Path, cx: &App) -> bool {
@@ -378,7 +389,7 @@ impl NotebookTree {
     pub(super) fn discard_pending_new_folder(&mut self, cx: &mut Context<Self>) {
         if let Some(path) = self.pending_new_folder.take() {
             let task = files::discard_new_folder(self.root.clone(), path, cx);
-            self.after(task, |p, cx| p.show(cx), cx);
+            self.after(task, |p, (), cx| p.show(cx), cx);
         }
     }
 
@@ -416,14 +427,19 @@ impl NotebookTree {
             return;
         }
         let task = files::create_folder(dir, cx);
-        self.after_path(
+        self.after(
             task,
             |p, path, cx| {
                 p.reveal = Some(p.id(&Row::Folder(path.clone())));
                 p.pending_new_folder = Some(path);
                 p.edit_revealed = true;
-                p.clear_filter(cx);
+                let (filtered, switched) = (!p.filter.read(cx).value().is_empty(), !p.tree());
                 p.set_tree(true, cx);
+                match (filtered, switched) {
+                    (true, _) => p.clear_filter(cx),
+                    (false, false) => p.show(cx),
+                    (false, true) => {}
+                }
             },
             cx,
         );
@@ -442,7 +458,7 @@ impl NotebookTree {
     }
 
     fn write_link(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let Some(notebook::Entry::Read(note)) = self.snapshot.entry(path) else {
+        let Some(notebook::Entry::Read(note)) = self.latest().entry(path) else {
             return;
         };
         let target = match &note.id {
@@ -453,35 +469,17 @@ impl NotebookTree {
         cx.write_to_clipboard(ClipboardItem::new_string(link));
     }
 
-    fn after(
+    fn after<T: 'static, E: std::fmt::Display + 'static>(
         &mut self,
-        task: Task<Result<(), String>>,
-        then: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+        task: Task<Result<T, E>>,
+        then: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
         self._work = Some(cx.spawn(async move |this, cx| {
             let done = task.await;
             let _ = this.update(cx, |p, cx| match done {
-                Ok(()) => {
-                    then(p, cx);
-                    cx.notify();
-                }
-                Err(e) => p.fail(e, cx),
-            });
-        }));
-    }
-
-    pub(super) fn after_path<E: std::fmt::Display + 'static>(
-        &mut self,
-        task: Task<Result<PathBuf, E>>,
-        then: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        self._work = Some(cx.spawn(async move |this, cx| {
-            let done = task.await;
-            let _ = this.update(cx, |p, cx| match done {
-                Ok(path) => {
-                    then(p, path, cx);
+                Ok(value) => {
+                    then(p, value, cx);
                     cx.notify();
                 }
                 Err(e) => p.fail(e.to_string(), cx),

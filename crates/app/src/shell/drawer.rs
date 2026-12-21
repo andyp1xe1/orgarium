@@ -125,10 +125,6 @@ impl Drawer {
         self.home.clone()
     }
 
-    pub(super) fn all_trees(&self) -> Vec<Entity<NotebookTree>> {
-        self.trees.values().map(|(t, _)| t.clone()).collect()
-    }
-
     pub(super) fn has_view(&self, tab: &Key) -> bool {
         self.trees.contains_key(tab) || (*tab == Key::Home && self.home.is_some())
     }

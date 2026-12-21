@@ -444,16 +444,8 @@ impl Frame {
     }
 
     fn follow_move(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
-        match &self.shown {
-            Shown::Note(shell) => shell.update(cx, |s, cx| s.on_path_moved(from, to, cx)),
-            Shown::Notebook(page) => {
-                let tree = page.read(cx).tree.clone();
-                tree.update(cx, |t, cx| t.on_path_moved(from, to, cx));
-            }
-            Shown::Dashboard(_) | Shown::Empty(_) => {}
-        }
-        for tree in self.drawer.all_trees() {
-            tree.update(cx, |t, cx| t.on_path_moved(from, to, cx));
+        if let Shown::Note(shell) = &self.shown {
+            shell.update(cx, |s, cx| s.on_path_moved(from, to, cx));
         }
         cx.notify();
     }

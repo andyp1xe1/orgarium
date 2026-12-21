@@ -1,5 +1,5 @@
 use super::history::Listing;
-use super::notebook_commands::Row;
+use super::notebook_live::Hold;
 use super::notebook_rows::{View, columns, needs_read};
 use super::registry::acquire_notebook;
 use super::ui_state::Side;
@@ -44,13 +44,12 @@ pub struct NotebookTree {
     pub(super) view: View,
     /// A notebook's folders show as a tree or a list; a view's notes only as a list.
     trees: bool,
-    current: Option<PathBuf>,
+    pub(super) current: Option<PathBuf>,
     _blur: Option<Subscription>,
     pub(super) list: Entity<ListState>,
     pub(super) snapshot: Arc<Index>,
     pub(super) order: LiveOrder<PathBuf>,
-    pub(super) seeded: bool,
-    pub(super) missed: Option<Arc<Index>>,
+    pub(super) hold: Option<Hold>,
     pub(super) sort: (Key, bool),
     pub(super) pick: Option<Option<SharedString>>,
     pub(super) menu: Option<super::notebook_commands::Open>,
@@ -133,8 +132,7 @@ impl NotebookTree {
             list,
             snapshot: notebook.read(cx).snapshot(),
             order: LiveOrder::default(),
-            seeded: false,
-            missed: None,
+            hold: None,
             sort: kept.sort,
             pick: (!side).then_some(listing.selected),
             menu: None,
@@ -194,32 +192,6 @@ impl NotebookTree {
 
     pub(super) fn trees(&self) -> bool {
         self.trees
-    }
-
-    pub(super) fn on_path_moved(&mut self, from: &Path, to: &Path, cx: &mut Context<Self>) {
-        let follow = |p: &mut Option<PathBuf>| {
-            *p = p
-                .take()
-                .map(|c| notebook::remap_path(&c, from, to).unwrap_or(c));
-        };
-        follow(&mut self.current);
-        follow(&mut self.pending_new_note);
-        follow(&mut self.pending_new_folder);
-        let (folder, notebook) = (&self.folder, self.notebook.read(cx));
-        let listed = |p: &PathBuf| p.starts_with(folder) && notebook.covers(p) != Some(false);
-        let inside = |k: &PathBuf| notebook::remap_path(k, from, to).filter(listed);
-        self.order.rekey_with(inside);
-        let moved = |id: &str| match self.row(id)? {
-            Row::Note(p) => Some(self.id(&Row::Note(notebook::remap_path(&p, from, to)?))),
-            Row::Folder(p) => (notebook::remap_path(&p, from, to))
-                .filter(|p| p.starts_with(&self.folder))
-                .map(|p| self.id(&Row::Folder(p))),
-        };
-        let remap = |id: &SharedString| moved(id).unwrap_or_else(|| id.clone());
-        let reveal = self.reveal.as_ref().map(remap);
-        let pick = self.pick.as_ref().map(|p| p.as_ref().map(remap));
-        self.list.update(cx, |l, cx| l.remap(moved, cx));
-        (self.reveal, self.pick) = (reveal, pick);
     }
 
     pub fn reveal_note(&mut self, path: &Path, cx: &mut Context<Self>) {
@@ -328,13 +300,17 @@ impl NotebookTree {
         });
     }
 
+    pub(super) fn latest(&self) -> &Arc<Index> {
+        self.hold.as_ref().map_or(&self.snapshot, |h| &h.snapshot)
+    }
+
     pub(super) fn after_read(
         &mut self,
         path: &Path,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> bool {
-        if let Some(Entry::Read(_)) = self.snapshot.entry(path) {
+        if let Some(Entry::Read(_)) = self.latest().entry(path) {
             return false;
         }
         let (window, path) = (self.window, path.to_path_buf());
@@ -394,11 +370,19 @@ impl NotebookTree {
         if !self.known(&self.snapshot, &filter) || !self.order.is_empty() {
             return "";
         }
-        let any = (self.snapshot.listed()).any(|e| e.path().starts_with(&self.folder));
-        match (any, filter.is_empty()) {
-            (false, _) => "No notes yet.",
-            (true, false) => "No note matches the filter.",
-            (true, true) => "",
+        let mut under = (self.snapshot.listed()).filter(|e| e.path().starts_with(&self.folder));
+        let Some(first) = under.next() else {
+            return "No notes yet.";
+        };
+        if filter.trim().is_empty() {
+            return "";
+        }
+        let unread = std::iter::once(first)
+            .chain(under)
+            .any(|e| matches!(e, Entry::Unread(_)));
+        match unread {
+            true => "",
+            false => "No note matches the filter.",
         }
     }
 }
