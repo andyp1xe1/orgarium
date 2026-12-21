@@ -50,6 +50,7 @@ pub struct NotebookTree {
     pub(super) snapshot: Arc<Index>,
     pub(super) order: LiveOrder<PathBuf>,
     pub(super) seeded: bool,
+    pub(super) missed: Option<Arc<Index>>,
     pub(super) sort: (Key, bool),
     pub(super) pick: Option<Option<SharedString>>,
     pub(super) menu: Option<super::notebook_commands::Open>,
@@ -133,6 +134,7 @@ impl NotebookTree {
             snapshot: notebook.read(cx).snapshot(),
             order: LiveOrder::default(),
             seeded: false,
+            missed: None,
             sort: kept.sort,
             pick: (!side).then_some(listing.selected),
             menu: None,
@@ -376,8 +378,8 @@ impl NotebookTree {
         }
     }
 
-    pub(super) fn known(&self, filter: &str) -> bool {
-        let progress = self.snapshot.progress();
+    pub(super) fn known(&self, index: &Index, filter: &str) -> bool {
+        let progress = index.progress();
         match needs_read(self.sort.0, self.tree(), filter) {
             true => progress >= Progress::CatchingUp,
             false => progress >= Progress::Listed,
@@ -389,7 +391,7 @@ impl NotebookTree {
             return "";
         }
         let filter = self.filter.read(cx).value();
-        if !self.known(&filter) || !self.order.is_empty() {
+        if !self.known(&self.snapshot, &filter) || !self.order.is_empty() {
             return "";
         }
         let any = (self.snapshot.listed()).any(|e| e.path().starts_with(&self.folder));

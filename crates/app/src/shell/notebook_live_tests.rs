@@ -309,7 +309,12 @@ fn a_blank_list_draws_sorted_once_its_notebook_is_read() {
     ));
     notebook.update(cx, |_, cx| cx.emit(change_to(&read, walking.clone())));
     cx.run_until_parked();
-    assert_eq!(keys(&frame, &work, cx), Vec::<String>::new());
+    let held = keys(&frame, &work, cx);
+    by(&frame, Key::Title, cx);
+    assert_eq!(
+        (held.len(), keys(&frame, &work, cx)),
+        (4, Vec::<String>::new())
+    );
     notebook.update(cx, |_, cx| cx.emit(change_to(&walking, read)));
     cx.run_until_parked();
     let sorted = [

@@ -10,21 +10,19 @@ use std::path::{Path, PathBuf};
 
 impl NotebookTree {
     pub(super) fn on_index(&mut self, event: &IndexChanged, cx: &mut Context<Self>) {
-        self.snapshot = event.snapshot.clone();
         let filter = self.filter.read(cx).value().to_string();
-        if !self.seeded || !self.known(&filter) {
+        if self.seeded && !self.known(&event.snapshot, &filter) {
+            self.missed = Some(event.snapshot.clone());
+            return;
+        }
+        self.snapshot = event.snapshot.clone();
+        if !self.seeded {
             return self.resort(cx);
         }
-        let under = |p: &&PathBuf| p.starts_with(&self.folder);
-        let mut gone: Vec<PathBuf> = event.removed.iter().filter(under).cloned().collect();
-        let mut new = Vec::new();
-        for path in event.added.iter().chain(&event.updated).filter(under) {
-            match (self.order.contains(path), self.fits(path, &filter)) {
-                (true, false) => gone.push(path.clone()),
-                (false, true) => new.push(path.clone()),
-                _ => {}
-            }
-        }
+        let (gone, new) = match self.missed.take() {
+            Some(_) => self.since_shown(&filter),
+            None => self.changed(event, &filter),
+        };
         let tree = self.tree();
         let same = |a: &PathBuf, b: &PathBuf| !tree || a.parent() == b.parent();
         let cmp = order_by(&self.snapshot, &self.folder, self.sort, tree);
@@ -32,9 +30,39 @@ impl NotebookTree {
         self.show(cx);
     }
 
+    fn changed(&self, event: &IndexChanged, filter: &str) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let under = |p: &&PathBuf| p.starts_with(&self.folder);
+        let mut gone: Vec<PathBuf> = event.removed.iter().filter(under).cloned().collect();
+        let mut new = Vec::new();
+        for path in event.added.iter().chain(&event.updated).filter(under) {
+            match (self.order.contains(path), self.fits(path, filter)) {
+                (true, false) => gone.push(path.clone()),
+                (false, true) => new.push(path.clone()),
+                _ => {}
+            }
+        }
+        (gone, new)
+    }
+
+    fn since_shown(&self, filter: &str) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let shows = |p: &PathBuf| p.starts_with(&self.folder) && self.fits(p, filter);
+        let gone = (self.order.keys().iter())
+            .filter(|p| !shows(p))
+            .cloned()
+            .collect();
+        let new = (self.snapshot.listed())
+            .map(|e| e.path().to_path_buf())
+            .filter(|p| !self.order.contains(p) && shows(p))
+            .collect();
+        (gone, new)
+    }
+
     pub(super) fn resort(&mut self, cx: &mut Context<Self>) {
+        if let Some(next) = self.missed.take() {
+            self.snapshot = next;
+        }
         let filter = self.filter.read(cx).value().to_string();
-        self.seeded = self.known(&filter);
+        self.seeded = self.known(&self.snapshot, &filter);
         let keys: Vec<PathBuf> = match self.seeded {
             true => (self.snapshot.listed())
                 .map(|e| e.path().to_path_buf())
