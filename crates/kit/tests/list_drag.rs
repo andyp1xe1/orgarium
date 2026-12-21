@@ -275,3 +275,30 @@ fn a_drag_near_the_list_s_edges_scrolls_it_opens_nothing_on_the_way_and_drops_wh
         assert_eq!(landed(&h, cx), [moved(Some(into))], "{dragged}");
     }
 }
+
+#[gpui::test]
+fn a_folder_held_under_a_drag_that_moves_into_a_closed_folder_does_not_open_there(
+    cx: &mut TestAppContext,
+) {
+    let rows = vec![
+        folder("f", vec![leaf("f/c")]),
+        folder("h", vec![leaf("h/x")]),
+        leaf("a"),
+    ];
+    let (h, cx) = open(cx, rows);
+    let f = center(cx, "row-f");
+    hold(cx, "row-a", f);
+    wait(cx, 400);
+    let moved = |id: &str| id.strip_prefix('f').map(|rest| format!("h/f{rest}").into());
+    h.update(cx, |h, cx| h.list.update(cx, |l, cx| l.remap(moved, cx)));
+    let inside = folder("h/f", vec![leaf("h/f/c")]);
+    update_rows(
+        &h,
+        vec![folder("h", vec![inside, leaf("h/x")]), leaf("a")],
+        cx,
+    );
+    wait(cx, 700);
+    let opened = h.read_with(cx, |h, cx| h.list.read(cx).is_expanded("h/f"));
+    assert!(!opened, "the folder the pointer left stays closed");
+    assert!(drawn(cx, "row-h/x"), "the one now under the pointer opens");
+}

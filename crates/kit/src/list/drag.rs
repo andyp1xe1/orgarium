@@ -193,19 +193,7 @@ impl ListState {
         }
     }
 
-    pub(super) fn remap_drop(
-        &mut self,
-        moved: &impl Fn(&SharedString) -> SharedString,
-        cx: &mut Context<Self>,
-    ) {
-        let over = (self.dropping.over.clone()).map(|o| o.map(|id| moved(&id)));
-        if over != self.dropping.over {
-            self.dropping.over = over;
-            self.dropping.opening = self.opening(cx);
-        }
-    }
-
-    fn rehover(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn rehover(&mut self, cx: &mut Context<Self>) {
         if let Some(at) = self.dropping.at {
             let over = Some(self.row_at(at, cx));
             self.hover(over, cx);
