@@ -1,5 +1,5 @@
 //! As `org-set-regexps-and-options`.
-use org_model::{Block, BlockKind, Document, DrawerBody, Keyword, LiteralKind};
+use org_model::{Block, Document, Keyword};
 
 pub fn todo_name(word: &str) -> &str {
     match word.find('(') {
