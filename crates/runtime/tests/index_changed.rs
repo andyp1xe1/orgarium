@@ -379,7 +379,10 @@ async fn a_notebook_covers_its_tracked_notes_only(cx: &mut TestAppContext) {
         assert_eq!(found, Some(covered), "{rel}");
     }
     let outside = root.parent().unwrap().join("elsewhere.org");
-    assert_eq!(nb.read_with(cx, |n, _| n.snapshot().covers(&outside, false)), Some(false));
+    assert_eq!(
+        nb.read_with(cx, |n, _| n.snapshot().covers(&outside, false)),
+        Some(false)
+    );
 }
 
 #[gpui::test]
@@ -393,8 +396,14 @@ async fn a_loose_note_is_covered_at_once_and_its_neighbours_are_not(cx: &mut Tes
         let (_tx, rx) = async_channel::unbounded();
         let scope = Scope::Loose(note.clone());
         let nb = cx.update(|cx| Notebook::open(scope, store, WatchSource::Channel(rx), cx));
-        let covers = |p: &Path, cx: &mut TestAppContext| nb.read_with(cx, |n, _| n.snapshot().covers(p, false));
-        assert_eq!(covers(&note, cx), Some(true), "{name}: no rules to wait for");
+        let covers = |p: &Path, cx: &mut TestAppContext| {
+            nb.read_with(cx, |n, _| n.snapshot().covers(p, false))
+        };
+        assert_eq!(
+            covers(&note, cx),
+            Some(true),
+            "{name}: no rules to wait for"
+        );
         assert_eq!(covers(&root.join("other.org"), cx), Some(false), "{name}");
         cx.run_until_parked();
         assert_eq!(covers(&note, cx), Some(true), "{name}");
@@ -404,12 +413,10 @@ async fn a_loose_note_is_covered_at_once_and_its_neighbours_are_not(cx: &mut Tes
         });
         cx.run_until_parked();
         let title = nb.read_with(cx, |n, _| {
-            n.snapshot()
-                .entry(&note)
-                .and_then(|e| match e {
-                    notebook::Entry::Read(n) => Some(n.title.clone()),
-                    notebook::Entry::Unread(_) => None,
-                })
+            n.snapshot().entry(&note).and_then(|e| match e {
+                notebook::Entry::Read(n) => Some(n.title.clone()),
+                notebook::Entry::Unread(_) => None,
+            })
         });
         assert_eq!(title.as_deref(), Some("Refreshed"), "{name}");
     }

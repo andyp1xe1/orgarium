@@ -1,5 +1,7 @@
 use crate::paths::relative;
-use crate::{Filter, Link, LinkTarget, Listed, Note, Scope, notes_read, parse_link, read_text, rewrite};
+use crate::{
+    Filter, Link, LinkTarget, Listed, Note, Scope, notes_read, parse_link, read_text, rewrite,
+};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};

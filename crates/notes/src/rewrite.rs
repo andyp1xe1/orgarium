@@ -158,7 +158,11 @@ fn walk_table(start: usize, source: &str, each: Each) {
 }
 
 fn walk_region(base: usize, text: &str, in_cell: bool, each: Each) {
-    let org = || text.as_bytes().windows(4).any(|w| w.eq_ignore_ascii_case(b".org"));
+    let org = || {
+        text.as_bytes()
+            .windows(4)
+            .any(|w| w.eq_ignore_ascii_case(b".org"))
+    };
     if !text.contains(':') && !text.contains("[[") && !org() {
         return;
     }

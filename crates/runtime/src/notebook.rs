@@ -250,9 +250,7 @@ impl Notebook {
     }
 
     fn mark_others(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
-        let others = paths
-            .iter()
-            .filter(|p| self.index.takes_other(p));
+        let others = paths.iter().filter(|p| self.index.takes_other(p));
         let marks: Vec<(PathBuf, bool)> = others.map(|p| (p.clone(), p.exists())).collect();
         let mut changed = false;
         for (path, there) in marks {

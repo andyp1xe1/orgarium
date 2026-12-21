@@ -69,7 +69,12 @@ impl NotebookTree {
         })
     }
 
-    fn follow_drafts(&mut self, moves: &[(PathBuf, PathBuf)], snap: &Index, cx: &mut Context<Self>) {
+    fn follow_drafts(
+        &mut self,
+        moves: &[(PathBuf, PathBuf)],
+        snap: &Index,
+        cx: &mut Context<Self>,
+    ) {
         let mut dropped = false;
         for (from, to) in moves {
             if let Some(dir) = self.pending_new_note.take() {

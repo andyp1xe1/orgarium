@@ -6,4 +6,4 @@ Owner: ~Notebook::snapshot~, an immutable ~Arc<Index>~ built as partial or ~Comp
 
 * Today
 
-Today a rescan after lost events keeps a read notebook complete ([[https://github.com/andyp1xe1/orgarium/issues/250][#250]]). A file created outside the app is queued for reading without being listed, so the index stays complete until the file is read ([[https://github.com/andyp1xe1/orgarium/issues/251][#251]]). ~covers~ is ~Notebook::covers~, answered from rules kept beside the snapshot ([[https://github.com/andyp1xe1/orgarium/issues/254][#254]]).
+Today a rescan after lost events keeps a read notebook complete ([[https://github.com/andyp1xe1/orgarium/issues/250][#250]]). A file created outside the app is queued for reading without being listed, so the index stays complete until the file is read ([[https://github.com/andyp1xe1/orgarium/issues/251][#251]]).

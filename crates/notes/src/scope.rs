@@ -176,7 +176,10 @@ pub struct Filter {
 
 impl Filter {
     pub fn covers(&self, path: &Path, is_dir: bool) -> bool {
-        let named = || path.file_name().is_some_and(|n| crate::is_note(&n.to_string_lossy()));
+        let named = || {
+            path.file_name()
+                .is_some_and(|n| crate::is_note(&n.to_string_lossy()))
+        };
         let note = is_dir || matches!(self.scope, Scope::Loose(_)) || named();
         note && self.holds(path, is_dir)
     }

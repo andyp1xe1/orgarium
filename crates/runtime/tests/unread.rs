@@ -96,9 +96,7 @@ fn a_note_listed_but_unread_is_never_taken_for_one_read() {
             Step::Unreadable => _ = idx.apply_changes(scan, vec![], vec![a.clone()]),
             Step::Unfinished => {}
             Step::LiveEdit => _ = idx.upsert(a.clone(), parsed()),
-            Step::Moved(to) => {
-                (_, arrivals, reread) = idx.moved(&a, Path::new(to))
-            }
+            Step::Moved(to) => (_, arrivals, reread) = idx.moved(&a, Path::new(to)),
             Step::Removed => _ = idx.remove_under(&a),
         }
         if late_read {

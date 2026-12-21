@@ -6,4 +6,4 @@ Owner: the disk. A note is a file whose name ends in ~.org~ in any case (~notebo
 
 * Today
 
-Today the app's own creations, moves and removals reach the index by hand from ~shell/files.rs~ ([[https://github.com/andyp1xe1/orgarium/issues/218][#218]]), and fallback covers unopened configured notebooks ([[https://github.com/andyp1xe1/orgarium/issues/225][#225]]). Five places check a note's extension on their own, four of them only in lowercase, so a note the app renames to ~Plan.ORG~ drops out of its notebook ([[https://github.com/andyp1xe1/orgarium/issues/253][#253]]).
+Today the app's own creations, moves and removals reach the index by hand from ~shell/files.rs~ ([[https://github.com/andyp1xe1/orgarium/issues/218][#218]]), and fallback covers unopened configured notebooks ([[https://github.com/andyp1xe1/orgarium/issues/225][#225]]).

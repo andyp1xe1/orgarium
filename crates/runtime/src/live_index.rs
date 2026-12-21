@@ -83,7 +83,10 @@ impl LiveIndex {
 
     fn holds_folder(&self, dir: &Path) -> bool {
         let kept = || self.rules.holds(dir, true);
-        matches!(self.scope, Scope::Folder(_)) && dir != self.root() && self.scope.holds(dir) && kept()
+        matches!(self.scope, Scope::Folder(_))
+            && dir != self.root()
+            && self.scope.holds(dir)
+            && kept()
     }
 
     pub fn set_rules(&mut self, rules: Arc<Filter>) -> bool {
@@ -99,7 +102,10 @@ impl LiveIndex {
         }
         let rules = Arc::clone(&self.rules);
         changed |= self.folders.keep_only(|p| rules.holds(p, true), g);
-        changed | self.others.keep_only(|p| !rules.covers(p, false) && rules.holds(p, false), g)
+        changed
+            | self
+                .others
+                .keep_only(|p| !rules.covers(p, false) && rules.holds(p, false), g)
     }
 
     pub fn next_gen(&mut self) -> u64 {
