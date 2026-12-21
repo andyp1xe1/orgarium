@@ -150,13 +150,15 @@ Fixed in #281.
 
 Merged.
 
-**** NEXT [#A] PR 4: NotebookRegistry, Recent, event-driven Home       :pr:
+**** REVIEW [#A] PR 4: NotebookRegistry, Recent, event-driven Home     :pr:
 :PROPERTIES:
 :ID: pr-4a-4
 :ISSUES: [[https://github.com/andyp1xe1/orgarium/issues/253][#253]] [[https://github.com/andyp1xe1/orgarium/issues/254][#254]]
+:BRANCH: live-list-pr4
+:NOTES: docs/notes/live-list.org
 :END:
 
-It starts by amending the note and the map for #253 and #254 (the note's "Decided after sign-off"). The amendment is signed off before code.
+The note and the map are amended for #253 and #254 (the rules on the snapshot, one ~is_note~), waiting for the owner's sign-off. Code follows it.
 
 *** TODO [#A] 4b, kept pages and navigation                            :item:ui:
 :PROPERTIES:

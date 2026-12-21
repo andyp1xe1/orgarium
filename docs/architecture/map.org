@@ -29,7 +29,7 @@ Each concept has one owner. Other parts derive from it or read it. A change reac
 - [[file:./notebook.org][Notebook]]: ~Notebook~, one per scope, held in ~NotebookRegistry~.
 - [[file:./live-index.org][Live index]]: the notebook's ~LiveIndex~, the only writer of index entries.
 - [[file:./index-snapshot.org][Index snapshot]]: ~Notebook::snapshot~, an immutable ~Arc<Index>~, partial or ~Complete~.
-- [[file:./ignore-rules.org][Ignore rules]]: each ~Notebook~'s ~Filter~.
+- [[file:./ignore-rules.org][Ignore rules]]: the ~Filter~ each index snapshot carries.
 - [[file:./live-list.org][Live list]]: ~LiveOrder<K>~ and anchored ~ListState~ in ~ui-kit~.
 - [[file:./open-note.org][Open note]]: its text is the page's ~Note~. Its disk state and saves are ~NoteState~, which the ~DocumentStore~ runs.
 - [[file:./page-and-shell.org][Page and shell]]: ~Frame~, one per window, and ~Shell~, one per open note.
