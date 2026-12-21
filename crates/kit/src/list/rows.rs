@@ -90,10 +90,7 @@ impl ListState {
             restore(tree, place);
         });
         self.drop_lost_edit(cx);
-        if self.dropping.at.is_some() {
-            let this = cx.weak_entity();
-            cx.defer(move |cx| _ = this.update(cx, |l, cx| l.rehover(cx)));
-        }
+        self.schedule_rehover(cx);
         cx.notify();
     }
 

@@ -84,7 +84,7 @@ pub(crate) fn top<E: InteractiveElement>(el: E, state: &Entity<ListState>) -> E 
 pub(crate) struct Dropping {
     over_list: bool,
     over: Option<Option<SharedString>>,
-    pub(super) at: Option<Point<Pixels>>,
+    at: Option<Point<Pixels>>,
     opening: Option<Task<()>>,
     scroll: AutoScroll,
 }
@@ -202,7 +202,14 @@ impl ListState {
         }
     }
 
-    pub(super) fn rehover(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn schedule_rehover(&self, cx: &mut Context<Self>) {
+        if self.dropping.at.is_some() {
+            let this = cx.weak_entity();
+            cx.defer(move |cx| _ = this.update(cx, |l, cx| l.rehover(cx)));
+        }
+    }
+
+    fn rehover(&mut self, cx: &mut Context<Self>) {
         if let Some(at) = self.dropping.at {
             let over = Some(self.row_at(at, cx));
             self.hover(over, cx);
