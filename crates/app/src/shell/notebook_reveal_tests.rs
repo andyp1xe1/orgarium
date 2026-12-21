@@ -1,5 +1,4 @@
 use super::history::Listing;
-use super::notebook_commands::NEW_NOTE_ID;
 use super::notebook_commands_tests::{page_on_plan, rescan, selected, with_page, with_page_in};
 use super::notebook_page_tests::drawn;
 use super::notebook_tree::{Key, NotebookTree};
@@ -83,15 +82,7 @@ fn a_pick_drops_if_the_user_acts_before_the_first_load_finishes() {
     let root = real(&dir);
     let mut app = app();
     let (_, _, cx) = page_on_plan(&mut app, &root);
-    for act in [
-        "none",
-        "sort",
-        "filter",
-        "tree",
-        "new_note",
-        "new_folder",
-        "absent",
-    ] {
+    for act in ["none", "sort", "filter", "tree", "new_note", "absent"] {
         let cold = root.join(format!("cold-{act}"));
         let plan = under(&cold, "meetings/plan.org");
         let later = under(&cold, "meetings/later.org");
@@ -125,7 +116,6 @@ fn a_pick_drops_if_the_user_acts_before_the_first_load_finishes() {
                 }
                 "tree" => p.set_tree(false, cx),
                 "new_note" => p.new_note(cold.clone(), w, cx),
-                "new_folder" => p.new_folder(cold.clone(), w, cx),
                 "absent" => p.reveal_note(&later, cx),
                 _ => unreachable!(),
             })
@@ -146,7 +136,6 @@ fn a_pick_drops_if_the_user_acts_before_the_first_load_finishes() {
         let want = match act {
             "none" => Some(plan_id),
             "new_note" => Some(super::notebook_commands::NEW_NOTE_ID.into()),
-            "new_folder" => Some("folder:Untitled folder".into()),
             _ => None,
         };
         assert_eq!(got, want, "{act}");
@@ -182,7 +171,7 @@ fn new_folder_discards_if_another_rename_is_waiting_when_it_finishes() {
 }
 
 #[test]
-fn new_folder_during_a_walk_waits_for_the_load_and_opens_in_view() {
+fn new_folder_is_unavailable_during_a_walk_or_hold_and_opens_once_ready() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let cold = root.join("cold");
@@ -191,28 +180,61 @@ fn new_folder_during_a_walk_waits_for_the_load_and_opens_in_view() {
     }
     let mut app = app();
     let (frame, work, cx) = page_on_plan(&mut app, &root);
-    set_tabs(vec![folder(work), folder(cold.clone())], cx);
+    set_tabs(vec![folder(work.clone()), folder(cold.clone())], cx);
+    let disabled = |cx: &mut VisualTestContext, id: &str| {
+        cx.update(|w, _| w.refresh());
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            cx.global::<ui_kit::Controls>()
+                .buttons
+                .get(id)
+                .map(|b| b.disabled)
+        })
+    };
     let pause = runtime::test_support::IoPause::before();
     cx.update(|w, cx| frame.update(cx, |f, cx| f.show_notebook_page(cold.clone(), w, cx)));
     cx.run_until_parked();
     pause.disarm();
-    assert!(!with_page(&frame, cx, |p, cx| {
-        p.known(&p.snapshot, &p.filter.read(cx).value())
-    }));
+    assert_eq!(disabled(cx, "new-folder"), Some(true));
     with_page_in(&frame, cx, |p, w, cx| p.new_folder(cold.clone(), w, cx));
     cx.run_until_parked();
-    assert!(
-        !drawn(cx, "row-folder:Untitled folder"),
-        "nothing drawn before the first load"
-    );
+    assert!(!cold.join("Untitled folder").exists());
+
     drop(pause);
     cx.run_until_parked();
-    let editing = with_page(&frame, cx, |p, cx| p.list.read(cx).editing());
-    assert_eq!(editing.as_deref(), Some("folder:Untitled folder"));
-    assert!(
-        drawn(cx, "row-folder:Untitled folder"),
-        "the new folder stays scrolled in view after the first load lands"
+    assert_eq!(disabled(cx, "new-folder"), Some(false));
+    with_page_in(&frame, cx, |p, w, cx| p.new_folder(cold.clone(), w, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        with_page(&frame, cx, |p, cx| p.list.read(cx).editing()).as_deref(),
+        Some("folder:Untitled folder")
     );
+    assert!(drawn(cx, "row-folder:Untitled folder"));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    cx.update(|w, cx| frame.update(cx, |f, cx| f.show_notebook_page(work.clone(), w, cx)));
+    cx.run_until_parked();
+    tree(&frame, cx);
+    let notebook = with_page(&frame, cx, |p, _| p.notebook().clone());
+    let read = notebook.read_with(cx, |n, _| n.snapshot());
+    let held = catching_up_with_unread_plan(&work, &read);
+    notebook.update(cx, |_, cx| cx.emit(change_to(&read, held.clone())));
+    cx.run_until_parked();
+    assert_eq!(disabled(cx, "new-folder"), Some(true));
+    with_page_in(&frame, cx, |p, w, cx| {
+        p.show_menu(None, gpui::point(gpui::px(8.), gpui::px(8.)), w, cx);
+    });
+    assert_eq!(disabled(cx, "menu-New folder here"), Some(true));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    with_page_in(&frame, cx, |p, w, cx| p.new_folder(work.clone(), w, cx));
+    cx.run_until_parked();
+    assert!(!work.join("Untitled folder").exists());
+
+    notebook.update(cx, |_, cx| cx.emit(change_to(&held, read)));
+    cx.run_until_parked();
+    assert_eq!(disabled(cx, "new-folder"), Some(false));
 }
 
 fn catching_up_with_unread_plan(work: &Path, read: &Index) -> Arc<Index> {
@@ -302,55 +324,10 @@ fn a_ready_reveal_and_a_keystroke_selection_each_drop_a_waiting_pick() {
 }
 
 #[test]
-fn deferred_new_folder_and_paste_rename_do_not_take_over_an_open_name_field() {
+fn paste_rename_does_not_take_over_an_open_name_field() {
     let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let cold = root.join("cold");
-    for i in 0..40 {
-        fs::create_dir_all(cold.join(format!("a{i:02}"))).unwrap();
-    }
     let mut app = app();
-    let (frame, work, cx) = page_on_plan(&mut app, &root);
-    set_tabs(vec![folder(work.clone()), folder(cold.clone())], cx);
-    let pause = runtime::test_support::IoPause::before();
-    cx.update(|w, cx| frame.update(cx, |f, cx| f.show_notebook_page(cold.clone(), w, cx)));
-    cx.run_until_parked();
-    pause.disarm();
-    with_page_in(&frame, cx, |p, w, cx| {
-        p.new_folder(cold.clone(), w, cx);
-        p.new_note(cold.clone(), w, cx);
-    });
-    cx.run_until_parked();
-    drop(pause);
-    cx.run_until_parked();
-    let state = with_page(&frame, cx, |p, cx| {
-        (p.list.read(cx).editing(), p.pending_new_note.clone())
-    });
-    assert_eq!(state, (Some(NEW_NOTE_ID.into()), Some(cold.clone())));
-    assert!(!cold.join("Untitled folder").exists());
-
-    let cold2 = root.join("cold2");
-    fs::create_dir_all(cold2.join("a00")).unwrap();
-    set_tabs(vec![folder(work.clone()), folder(cold2.clone())], cx);
-    let pause = runtime::test_support::IoPause::before();
-    cx.update(|w, cx| frame.update(cx, |f, cx| f.show_notebook_page(cold2.clone(), w, cx)));
-    cx.run_until_parked();
-    pause.disarm();
-    with_page_in(&frame, cx, |p, w, cx| {
-        p.new_folder(cold2.clone(), w, cx);
-        p.filter.update(cx, |f, cx| f.set_value("keep", w, cx));
-        p.resort(cx);
-    });
-    drop(pause);
-    cx.run_until_parked();
-    assert_eq!(
-        with_page(&frame, cx, |p, cx| p.filter.read(cx).value().to_string()),
-        "keep"
-    );
-    assert!(!cold2.join("Untitled folder").exists());
-
-    cx.update(|w, cx| frame.update(cx, |f, cx| f.show_notebook_page(work.clone(), w, cx)));
-    cx.run_until_parked();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
     tree(&frame, cx);
     fs::write(under(&work, "hiring/release.org"), "").unwrap();
     rescan(&frame, cx);
@@ -375,4 +352,118 @@ fn deferred_new_folder_and_paste_rename_do_not_take_over_an_open_name_field() {
         Some(standup.as_str()),
         "a late paste Rename does not overwrite an open rename field"
     );
+}
+
+#[test]
+fn a_cancelled_or_held_new_folder_mid_write_leaves_no_folder_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    tree(&frame, cx);
+    let meetings = work.join("meetings");
+    let untitled = || -> usize {
+        fs::read_dir(&meetings)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("Untitled folder")
+            })
+            .count()
+    };
+    let start = |cx: &mut VisualTestContext| {
+        let pause = runtime::test_support::IoPause::before();
+        with_page_in(&frame, cx, |p, w, cx| p.new_folder(meetings.clone(), w, cx));
+        cx.run_until_parked();
+        pause.disarm();
+        pause
+    };
+    let editing =
+        |cx: &mut VisualTestContext| with_page(&frame, cx, |p, cx| p.list.read(cx).editing());
+
+    let pause = start(cx);
+    with_page_in(&frame, cx, |p, w, cx| {
+        p.filter.update(cx, |f, cx| f.set_value("keep", w, cx));
+        p.resort(cx);
+    });
+    drop(pause);
+    cx.run_until_parked();
+    assert_eq!((untitled(), editing(cx)), (0, None), "filter cancel");
+
+    with_page_in(&frame, cx, |p, w, cx| {
+        p.filter.update(cx, |f, cx| f.set_value("", w, cx));
+        p.resort(cx);
+    });
+    cx.run_until_parked();
+
+    let pause = start(cx);
+    with_page_in(&frame, cx, |p, w, cx| p.new_folder(meetings.clone(), w, cx));
+    cx.run_until_parked();
+    drop(pause);
+    cx.run_until_parked();
+    assert_eq!(untitled(), 1, "second new_folder discards first");
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(untitled(), 0);
+
+    let pause = start(cx);
+    let notebook = with_page(&frame, cx, |p, _| p.notebook().clone());
+    let read = notebook.read_with(cx, |n, _| n.snapshot());
+    let held = catching_up_with_unread_plan(&work, &read);
+    let fired = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = fired.clone();
+    let _hold = cx.update(|_, cx| {
+        cx.subscribe(&notebook, move |nb, e: &runtime::IndexChanged, cx| {
+            if !seen.replace(true) {
+                let (from, next) = (e.snapshot.clone(), held.clone());
+                nb.update(cx, |_, cx| cx.emit(change_to(&from, next)));
+            }
+        })
+    });
+    drop(pause);
+    cx.run_until_parked();
+    assert!(fired.get(), "hold started before naming");
+    assert_eq!((untitled(), editing(cx)), (0, None), "mid-write hold");
+}
+
+#[test]
+fn reveal_note_during_a_hold_selects_a_note_that_arrived_during_the_hold() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    with_page(&frame, cx, |p, cx| {
+        p.set_tree(false, cx);
+        p.sort = (Key::Title, false);
+        p.resort(cx);
+    });
+    cx.run_until_parked();
+    let notebook = with_page(&frame, cx, |p, _| p.notebook().clone());
+    let read = notebook.read_with(cx, |n, _| n.snapshot());
+    let fresh = under(&work, "meetings/fresh.org");
+    fs::write(&fresh, "#+title: Fresh\n").unwrap();
+    let after = Arc::new(Index::from(notebook::Complete::scan(&work)));
+    let done = after.complete().unwrap();
+    let plan = under(&work, "meetings/plan.org");
+    let held = Arc::new(Index::partial(
+        work.clone(),
+        Progress::CatchingUp,
+        done.notes()
+            .iter()
+            .filter(|n| n.path != plan)
+            .cloned()
+            .collect(),
+        vec![Listed {
+            path: plan,
+            modified: None,
+        }],
+        done.folders().to_vec(),
+        done.others().to_vec(),
+    ));
+    notebook.update(cx, |_, cx| cx.emit(change_to(&read, held.clone())));
+    cx.run_until_parked();
+    with_page(&frame, cx, |p, cx| p.reveal_note(&fresh, cx));
+    notebook.update(cx, |_, cx| cx.emit(change_to(&held, after)));
+    cx.run_until_parked();
+    assert_eq!(selected(&frame, cx), Some(runtime::encode_path(&fresh)));
 }

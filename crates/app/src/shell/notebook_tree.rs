@@ -57,7 +57,7 @@ pub struct NotebookTree {
     pub(super) pending_new_note: Option<PathBuf>,
     pub(super) pending_new_folder: Option<PathBuf>,
     window: AnyWindowHandle,
-    pub(super) creating_folder: Option<(PathBuf, Task<()>)>,
+    pub(super) creating_folder: u64,
     pub(super) _naming: Option<Task<()>>,
     pub(super) pending_put: Option<Task<()>>,
     notebook: Entity<Notebook>,
@@ -138,7 +138,7 @@ impl NotebookTree {
             pending_new_note: None,
             pending_new_folder: None,
             window: window.window_handle(),
-            creating_folder: None,
+            creating_folder: 0,
             _naming: None,
             pending_put: None,
             notebook: notebook.clone(),
@@ -198,8 +198,7 @@ impl NotebookTree {
         self.list
             .update(cx, |l, cx| l.set_current(Some(id.clone()), cx));
         let filter = self.filter.read(cx).value();
-        let ready = self.known(&self.snapshot, &filter)
-            && !matches!(self.snapshot.entry(path), Some(Entry::Unread(_)));
+        let ready = self.known(&self.snapshot, &filter) && !self.waiting_for(path);
         match ready {
             true => {
                 self.pick = None;
@@ -212,18 +211,20 @@ impl NotebookTree {
         }
     }
 
-    pub(super) fn cancel_pending(&mut self) {
-        self.pick = None;
-        self.creating_folder = None;
+    pub(super) fn waiting_for(&self, path: &Path) -> bool {
+        matches!(self.latest().entry(path), Some(Entry::Unread(_)))
+            || (self.hold.is_some()
+                && self.snapshot.entry(path).is_none()
+                && self.latest().entry(path).is_some())
     }
 
-    pub(super) fn ready_for_folder(&self) -> bool {
-        let progress = self.snapshot.progress();
-        let known = match needs_read(self.sort.0, true, "") {
-            true => progress >= Progress::CatchingUp,
-            false => progress >= Progress::Listed,
-        };
-        known && self.hold.is_none()
+    pub(super) fn cancel_pending(&mut self) {
+        self.pick = None;
+        self.creating_folder = self.creating_folder.wrapping_add(1);
+    }
+
+    pub(super) fn can_new_folder(&self) -> bool {
+        self.trees() && self.known_for(&self.snapshot, true, "") && self.hold.is_none()
     }
 
     pub(super) fn notebook(&self) -> &Entity<Notebook> {
@@ -362,8 +363,12 @@ impl NotebookTree {
     }
 
     pub(super) fn known(&self, index: &Index, filter: &str) -> bool {
+        self.known_for(index, self.tree(), filter)
+    }
+
+    pub(super) fn known_for(&self, index: &Index, tree: bool, filter: &str) -> bool {
         let progress = index.progress();
-        match needs_read(self.sort.0, self.tree(), filter) {
+        match needs_read(self.sort.0, tree, filter) {
             true => progress >= Progress::CatchingUp,
             false => progress >= Progress::Listed,
         }

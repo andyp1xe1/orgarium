@@ -1,7 +1,7 @@
 use super::notebook_commands::{NEW_NOTE_ID, Row};
 use super::notebook_rows::{Item, compare, folders, matches, needs_read, note_row, relative};
 use super::notebook_tree::{Key, NotebookEvent, NotebookTree};
-use gpui::{App, Context, SharedString};
+use gpui::{App, Context};
 use notebook::{Entry, Index};
 use runtime::{IndexChanged, Notebook};
 use std::cmp::Ordering;
@@ -20,12 +20,16 @@ impl NotebookTree {
         let shown = self.known(&self.snapshot, &filter);
         self.follow_drafts(&event.moved, cx);
         if shown && self.should_hold(&event.snapshot, &event.moved, &filter) {
+            let started = self.hold.is_none();
             let hold = self.hold.get_or_insert_with(|| Hold {
                 snapshot: event.snapshot.clone(),
                 moves: Vec::new(),
             });
             hold.snapshot = event.snapshot.clone();
             hold.moves.extend(event.moved.iter().cloned());
+            if started {
+                cx.notify();
+            }
             return;
         }
         let hold = self.hold.take();
@@ -82,14 +86,6 @@ impl NotebookTree {
             if let Some(dir) = self.pending_new_folder.take() {
                 self.pending_new_folder = Some(notebook::remap_path(&dir, from, to).unwrap_or(dir));
             }
-            if let Some((dir, task)) = self.creating_folder.take() {
-                let nb = self.notebook().read(cx);
-                self.creating_folder = match notebook::remap_path(&dir, from, to) {
-                    Some(next) if listed_dir(&self.folder, nb, &next) => Some((next, task)),
-                    Some(_) => None,
-                    None => Some((dir, task)),
-                };
-            }
         }
         if dropped {
             self.list.update(cx, |l, cx| {
@@ -142,12 +138,11 @@ impl NotebookTree {
                 None => Remap::Keep,
             }
         };
-        let follow_id = |id: SharedString| match map_id(&id, cx) {
+        let pick = self.pick.take().and_then(|id| match map_id(&id, cx) {
             Remap::Keep => Some(id),
             Remap::To(next) => Some(next),
             Remap::Gone => None,
-        };
-        let pick = self.pick.take().and_then(follow_id);
+        });
         self.list.update(cx, |l, cx| l.remap(map_id, cx));
         self.pick = pick;
     }
@@ -253,12 +248,10 @@ impl NotebookTree {
                 .collect(),
         };
         let at = view.keys().iter().position(|k| *k == key);
-        let waiting = self.pick.as_ref().is_some_and(|id| {
-            matches!(
-                self.row(id),
-                Some(Row::Note(p)) if matches!(self.snapshot.entry(&p), Some(Entry::Unread(_)))
-            )
-        });
+        let waiting = self
+            .pick
+            .as_ref()
+            .is_some_and(|id| matches!(self.row(id), Some(Row::Note(p)) if self.waiting_for(&p)));
         let pick = self.pick.take_if(|_| known);
         let mut restore = None;
         self.list.update(cx, |l, cx| {

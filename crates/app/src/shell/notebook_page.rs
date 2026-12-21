@@ -63,14 +63,20 @@ impl NotebookPage {
             .on_click(move |_, _, cx| page.update(cx, |t, cx| t.set_tree(tree, cx)))
     }
 
-    fn new_button(&self, folder: bool) -> Button {
-        let (id, text, icon) = match folder {
-            true => ("new-folder", "New folder", Icon::FolderPlus),
-            false => ("new-note", "New note", Icon::Plus),
+    fn new_button(&self, folder: bool, cx: &App) -> Button {
+        let (id, text, icon, disabled) = match folder {
+            true => (
+                "new-folder",
+                "New folder",
+                Icon::FolderPlus,
+                !self.tree.read(cx).can_new_folder(),
+            ),
+            false => ("new-note", "New note", Icon::Plus, false),
         };
         let tree = self.tree.clone();
         Button::new(id, text, style::palette())
             .icon(icon)
+            .disabled(disabled)
             .on_click(move |_, window, cx| {
                 tree.update(cx, |t, cx| {
                     let dir = t.target_dir(cx);
@@ -142,8 +148,8 @@ impl Render for NotebookPage {
             .child(div().flex_1())
             .child(div().w(px(240.)).child(field(&filter, &p, window, cx)))
             .when(trees, |b| b.child(div().flex_none().w(px(80.)).child(view)))
-            .child(self.new_button(false))
-            .when(trees, |b| b.child(self.new_button(true)));
+            .child(self.new_button(false, cx))
+            .when(trees, |b| b.child(self.new_button(true, cx)));
         page()
             .child(bar)
             .child(div().flex_1().min_h_0().child(self.tree.clone()))

@@ -140,9 +140,17 @@ impl NotebookTree {
             ],
         };
         let pastes = self.can_paste(&self.dir_at(id), cx);
+        let folders = self.can_new_folder();
         let items = entries
             .iter()
-            .map(|(l, a)| (SharedString::from(*l), *a != Action::Paste || pastes))
+            .map(|(l, a)| {
+                let enabled = match a {
+                    Action::Paste => pastes,
+                    Action::NewFolderHere => folders,
+                    _ => true,
+                };
+                (SharedString::from(*l), enabled)
+            })
             .collect();
         let actions = entries.into_iter().map(|(_, a)| a).collect();
         let menu = cx.new(|cx| Commands::new("Commands", items, at, style::palette(), window, cx));
@@ -348,50 +356,40 @@ impl NotebookTree {
     }
 
     pub(super) fn new_folder(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if self.list.read(cx).editing().is_some() || !self.trees() {
+        if !self.can_new_folder() || self.list.read(cx).editing().is_some() {
             return;
         }
         self.cancel_pending();
-        let wait = (!self.ready_for_folder()).then(|| {
-            let (tx, rx) = async_channel::bounded(1);
-            let sub = cx.subscribe(
-                self.notebook(),
-                move |p, _, _: &runtime::IndexChanged, _| {
-                    if p.ready_for_folder() {
-                        _ = tx.try_send(());
-                    }
-                },
-            );
-            (sub, rx)
-        });
-        let task = cx.spawn_in(window, async move |this, cx| {
-            if let Some((_sub, rx)) = wait
-                && rx.recv().await.is_err()
-            {
-                return;
-            }
-            let Ok(Some(task)) = this.update(cx, |p, cx| {
-                let (dir, _) = p.creating_folder.as_ref()?;
-                p.list
-                    .read(cx)
-                    .editing()
-                    .is_none()
-                    .then(|| files::create_folder(dir.clone(), cx))
-            }) else {
-                return;
-            };
-            let done = task.await;
-            _ = this.update_in(cx, |p, window, cx| match done {
-                Ok(path) => p.name_new_folder(path, window, cx),
-                Err(e) => p.fail(e, cx),
+        let turn = self.creating_folder;
+        let root = self.root.clone();
+        let task = files::create_folder(dir, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let mut done = Some(task.await);
+            let handled = this.update_in(cx, |p, w, cx| match done.take().unwrap() {
+                Ok(path) => p.name_new_folder(path, turn, w, cx),
+                Err(e) if p.creating_folder == turn => p.fail(e, cx),
+                Err(_) => {}
             });
-        });
-        self.creating_folder = Some((dir, task));
+            if handled.is_err()
+                && let Some(Ok(path)) = done
+            {
+                _ = cx.update(|_, cx| files::discard_new_folder(root, path, cx).detach());
+            }
+        })
+        .detach();
     }
 
-    fn name_new_folder(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.creating_folder = None;
-        if self.list.read(cx).editing().is_some() {
+    fn name_new_folder(
+        &mut self,
+        path: PathBuf,
+        turn: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.creating_folder != turn
+            || !self.can_new_folder()
+            || self.list.read(cx).editing().is_some()
+        {
             files::discard_new_folder(self.root.clone(), path, cx).detach();
             return;
         }
@@ -406,6 +404,8 @@ impl NotebookTree {
         if self.list.update(cx, |l, cx| l.select(&id, cx)) {
             self.pending_new_folder = Some(path);
             self.start_rename(&id, window, cx);
+        } else {
+            files::discard_new_folder(self.root.clone(), path, cx).detach();
         }
         cx.notify();
     }
