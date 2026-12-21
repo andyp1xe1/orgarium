@@ -6,4 +6,4 @@ Owner: ~Notebook~ (~runtime/src/notebook.rs~), one per scope. ~acquire_notebook~
 
 * Today
 
-Today ~by_scope~ still lives on ~Notebooks~ with no change event ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]). The registry holds notebooks weakly, so a notebook lives only while one of these holds it: a shell, a tree, a name check, a held clip, a put, a drag, or ~files::move_path_async~. A name check holds it through ~name_check~'s ~Check~, which holds the tree's ~Entity<Notebook>~ while a prompt is open. ~files::move_path_async~ holds it from its wait on ~complete()~ until it has read the snapshot after the disk rename ([[https://github.com/andyp1xe1/orgarium/issues/225][#225]]).
+Today ~by_scope~ still lives on ~Notebooks~ with no change event ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]). The registry holds notebooks weakly, so a notebook lives only while one of these holds it: a shell, a tree, a held clip, a put, a drag, or ~files::move_path_async~. ~files::move_path_async~ holds it from its wait on ~complete()~ until it has read the snapshot after the disk rename ([[https://github.com/andyp1xe1/orgarium/issues/225][#225]]).
