@@ -22,13 +22,14 @@ fn top(cx: &mut VisualTestContext, name: &str) -> Pixels {
     at.origin.y
 }
 
-fn with_list(
+fn with_list<R>(
     h: &Entity<Harness>,
     cx: &mut VisualTestContext,
-    f: impl FnOnce(&mut ListState, &mut Context<ListState>),
-) {
-    h.update(cx, |h, cx| h.list.update(cx, f));
+    f: impl FnOnce(&mut ListState, &mut Context<ListState>) -> R,
+) -> R {
+    let out = h.update(cx, |h, cx| h.list.update(cx, f));
     cx.run_until_parked();
+    out
 }
 
 fn reset_rows(h: &Entity<Harness>, rows: Vec<Row>, cx: &mut VisualTestContext) {
@@ -460,4 +461,7 @@ fn a_moved_out_folder_clears_its_expansion_selection_and_edit(cx: &mut TestAppCo
     assert_eq!(selected(&h, cx), None);
     assert_eq!(editing(&h, cx), None);
     assert_eq!(events(&h, cx), [ListEvent::EditCancelled]);
+    assert!(with_list(&h, cx, |l, cx| l.select(&"a".into(), cx)));
+    assert!(!with_list(&h, cx, |l, cx| l.select(&"missing".into(), cx)));
+    assert_eq!(selected(&h, cx).as_deref(), Some("a"));
 }

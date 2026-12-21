@@ -193,7 +193,10 @@ impl ListState {
         Some(self.tree.read(cx).selected_item()?.id.clone())
     }
 
-    pub fn select(&mut self, id: &SharedString, cx: &mut Context<Self>) {
+    pub fn select(&mut self, id: &SharedString, cx: &mut Context<Self>) -> bool {
+        if !self.drawn.borrow().contains_key(id) {
+            return false;
+        }
         let mut up = self.parents.get(id).cloned();
         while let Some(folder) = up {
             self.expanded.borrow_mut().insert(folder.clone());
@@ -203,6 +206,7 @@ impl ListState {
             tree.set_selected_item(Some(&TreeItem::new(id.clone(), "")), cx);
             tree.reveal_item(id, ScrollStrategy::Nearest, cx);
         });
+        true
     }
 
     pub fn set_columns(&mut self, columns: Vec<Column>, cx: &mut Context<Self>) {
