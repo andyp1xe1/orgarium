@@ -265,3 +265,17 @@ pub fn ours(src: &str) -> String {
     }
     out.iter().map(|l| format!("{l}\n")).collect()
 }
+
+pub fn unplaced(printed: &str) -> String {
+    let line = |l: &str| {
+        let f: Vec<&str> = l.split('\t').collect();
+        let placed = f.len() == 4
+            && f[0] != "headline"
+            && f[1..3].iter().all(|n| n.parse::<usize>().is_ok());
+        match placed {
+            true => format!("{}\t{}\n", f[0], f[3]),
+            false => format!("{l}\n"),
+        }
+    };
+    printed.lines().map(line).collect()
+}

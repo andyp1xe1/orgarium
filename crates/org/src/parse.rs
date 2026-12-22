@@ -1,4 +1,4 @@
-use crate::containers::Containers;
+use crate::containers::{Containers, text_column};
 use crate::ends::Ends;
 use crate::lines::*;
 use org_model::*;
@@ -430,8 +430,8 @@ fn list_item<'a>(
     ends: &mut Ends<'_, 'a>,
 ) -> (BlockKind, usize) {
     let len = marker.len;
-    let own = columns(indent);
-    let held = |l: &str| columns(split_indent(l).0) > own;
+    let own = text_column(indent);
+    let held = |l: &str| text_column(l) > own;
     let n = text_lines(lines, i, open, ends, held);
     let more = &lines[i + 1..i + n];
     let hang = common_indent(more.iter().copied());

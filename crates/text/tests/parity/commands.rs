@@ -396,5 +396,10 @@ pub fn exceptions() -> Vec<Exception> {
             "- [X] long\n  more\n",
             "Org toggles only from an item's first line; the app from any line of the item",
         ),
+        (
+            case("checkbox", " \t- [ ] p [/]\n\t - [ ] c\n", "] c", "ok"),
+            " \t- [ ] p [0/0]\n\t - [X] c\n",
+            "Org's list commands count a tab to the next tab stop; the app counts it eight, as Org's parser does",
+        ),
     ]
 }

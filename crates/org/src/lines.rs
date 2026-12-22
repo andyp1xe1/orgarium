@@ -49,14 +49,16 @@ pub fn comment(rest: &str) -> bool {
 
 /// As `org-drawer-regexp`: Org's word characters take in `$`, `%`, `'`, `-` and `_`.
 pub fn drawer_name(rest: &str) -> Option<&str> {
+    use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
     let rest = rest.strip_suffix('\r').unwrap_or(rest);
     let rest = rest.trim_end_matches([' ', '\t']);
     let inner = rest.strip_prefix(':')?.strip_suffix(':')?;
-    let ok = !inner.is_empty()
-        && inner
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '$' | '%' | '\''));
-    ok.then_some(inner)
+    let word = |c: char| {
+        c.is_alphanumeric()
+            || matches!(c, '_' | '-' | '$' | '%' | '\'')
+            || c.general_category_group() == GeneralCategoryGroup::Mark
+    };
+    (!inner.is_empty() && inner.chars().all(word)).then_some(inner)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -226,7 +228,17 @@ fn star_bullet(rest: &str) -> bool {
 mod tests {
     #[test]
     fn drawer_names_take_the_word_characters_of_orgs_syntax_table() {
-        for name in [":LOGBOOK:", ":$:", ":a%b:", ":it's:", ":x-y_z:", ":end:"] {
+        for name in [
+            ":LOGBOOK:",
+            ":$:",
+            ":a%b:",
+            ":it's:",
+            ":x-y_z:",
+            ":end:",
+            ":a\u{301}:",
+            ":a\u{1b44}:",
+            ":a\u{20dd}:",
+        ] {
             assert!(super::drawer_name(name).is_some(), "{name}");
         }
         for name in [":a b:", ":a+b:", "::", ":a.b:"] {

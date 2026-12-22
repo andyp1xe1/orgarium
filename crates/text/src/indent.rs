@@ -93,6 +93,8 @@ mod tests {
             indents("- a\n  - b\n\t- c\n\n    text under b\n- d\n\nPara\n"),
             [(1, 0), (2, 2), (3, 8), (2, 4), (1, 0), (0, 0)]
         );
+        assert_eq!(indents(" \t- a\n\t - b\n"), [(1, 8), (1, 9)]);
+        assert_eq!(indents("\t- a\n \t- b\n"), [(1, 8), (2, 8)]);
         assert_eq!(indents("* H\n  - item\n"), [(0, 0), (1, 2)]);
         assert_eq!(indents("   indented, no list\n"), [(0, 3)]);
     }

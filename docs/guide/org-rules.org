@@ -26,6 +26,7 @@ Each difference is a named exception in ~crates/org/tests/checks/exceptions.rs~ 
 
 - The source keeps every zero-width space. A block's rich text drops one only where it separates a delimiter from a word.
 - Every ~#+TODO:~ line that reads as a keyword declares states, inside drawers and quotes too. Inside a source or example block, the line is text.
+- When lists are read, a tab in an indentation counts eight columns wherever it stands, as ~org-element~ counts it, on the page and in commands. Org's list commands count to the next tab stop.
 
 * What commands write
 
