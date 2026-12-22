@@ -63,6 +63,8 @@ mod notebook_live;
 #[cfg(test)]
 mod notebook_live_tests;
 mod notebook_moves;
+#[cfg(test)]
+mod notebook_moves_tests;
 mod notebook_page;
 #[cfg(test)]
 mod notebook_page_tests;

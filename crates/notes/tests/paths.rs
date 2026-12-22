@@ -1,4 +1,4 @@
-use notebook::{LinkTarget, expand_home, parse_link, tilde};
+use notebook::{LinkTarget, expand_home, is_note, parse_link, renamed_path, tilde};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
 #[test]
@@ -39,7 +39,7 @@ fn the_home_folder_is_read_and_written_as_tilde_one_way() {
 #[test]
 fn a_file_link_with_no_file_names_nothing() {
     let note = Path::new("/n/a.org");
-    for target in ["file:", "file:::Plans", "foo.org/"] {
+    for target in ["file:", "file:::Plans", "foo.org/", ".org", "sub/.org"] {
         assert_eq!(parse_link(target, note), None, "{target}");
     }
     for (target, file) in [
@@ -55,4 +55,16 @@ fn a_file_link_with_no_file_names_nothing() {
             "{target}: {parsed:?}"
         );
     }
+}
+
+#[test]
+fn a_note_has_a_name_before_its_extension() {
+    for name in ["a.org", "a.ORG", "..org", "日本語.Org", "sub/a.org"] {
+        assert!(is_note(name), "{name}");
+    }
+    for name in [".org", "sub/.org", "a.org/", "org", "é.og", "a.org.bak", ""] {
+        assert!(!is_note(name), "{name}");
+    }
+    let renamed = renamed_path(Path::new("/n/Plan.Org"), ".org", true);
+    assert_eq!(renamed, Ok(Path::new("/n").join(".org.Org")));
 }

@@ -118,3 +118,12 @@ pub fn read_reply(mut stream: interprocess::local_socket::Stream) -> String {
     stream.read_exact(&mut reply).unwrap();
     String::from_utf8_lossy(&reply).into_owned()
 }
+
+pub fn walked(root: &std::path::Path, notes: &[notebook::Listed]) -> notebook::Scan {
+    notebook::Scan {
+        notes: notes.to_vec(),
+        folders: Vec::new(),
+        others: Vec::new(),
+        filter: notebook::Scope::Folder(root.to_path_buf()).filter(),
+    }
+}

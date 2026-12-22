@@ -2,6 +2,7 @@
 use gpui::{AppContext, Entity, TestAppContext};
 use notebook::{Index, Listed, Note, Progress, Scope, notes_in};
 use runtime::test_support::delta::check_delta;
+use runtime::test_support::walked;
 use runtime::{
     Arrivals, DocumentStore, IndexChanged, LiveIndex, Notebook, WatchEvent, WatchSource,
 };
@@ -50,10 +51,10 @@ fn scan_step(idx: &mut LiveIndex, scan: &mut Option<Scan>, rng: &mut Rng, root: 
                 modified: Some(modified),
             })
             .collect();
-        let changed = idx.list(at, &entries);
+        idx.apply_walk(at, walked(root, &entries));
         let (listed, gone) = (listed.into_iter().collect(), Vec::new());
         *scan = Some(Scan { at, listed, gone });
-        return changed;
+        return true;
     };
     if s.listed.is_empty() || rng.one_in(4) {
         let seen: HashSet<PathBuf> = s
@@ -87,7 +88,14 @@ fn mutate(idx: &mut LiveIndex, scan: &mut Option<Scan>, rng: &mut Rng, root: &Pa
             idx.upsert(path, notes)
         }
         2 => idx.remove(pick_file(rng, root)),
-        3 => idx.list_arrived(&[pick_file(rng, root)]),
+        3 => {
+            let files = vec![pick_file(rng, root)];
+            let arrivals = Arrivals {
+                files,
+                ..Default::default()
+            };
+            idx.arrived(&arrivals).0
+        }
         4 => {
             let (from, to) = match rng.one_in(2) {
                 true => (pick_file(rng, root), pick_file(rng, root)),
@@ -99,9 +107,24 @@ fn mutate(idx: &mut LiveIndex, scan: &mut Option<Scan>, rng: &mut Rng, root: &Pa
             idx.moved(&from, &to).0
         }
         5 => idx.remove_under(&root.join(rng.pick(&DIRS[1..]))),
-        6 => match rng.one_in(2) {
-            true => idx.add_folder(root.join(rng.pick(&DIRS[1..]))),
-            false => idx.mark_other(root.join("pic.png"), rng.one_in(2)),
+        6 => match rng.below(4) {
+            0 | 1 => {
+                let folders = vec![root.join(rng.pick(&DIRS[1..]))];
+                let arrivals = Arrivals {
+                    folders,
+                    ..Default::default()
+                };
+                idx.arrived(&arrivals).0
+            }
+            2 => {
+                let others = vec![root.join("pic.png")];
+                let arrivals = Arrivals {
+                    others,
+                    ..Default::default()
+                };
+                idx.arrived(&arrivals).0
+            }
+            _ => idx.remove_under(&root.join("pic.png")),
         },
         _ => scan_step(idx, scan, rng, root),
     }

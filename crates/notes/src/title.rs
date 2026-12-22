@@ -76,9 +76,12 @@ pub fn check_title(title: &str) -> Result<&str, String> {
 }
 
 pub fn is_note(name: &str) -> bool {
+    let name = name.rsplit(std::path::is_separator).next().unwrap_or(name);
     let at = name.len().saturating_sub(4);
-    name.get(at..)
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(".org"))
+    at > 0
+        && name
+            .get(at..)
+            .is_some_and(|ext| ext.eq_ignore_ascii_case(".org"))
 }
 
 pub fn same_name(a: &Path, b: &Path) -> bool {

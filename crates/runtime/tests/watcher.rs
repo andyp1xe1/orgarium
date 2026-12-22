@@ -423,3 +423,39 @@ async fn an_empty_folder_or_a_file_that_is_no_note_made_or_removed_reaches_the_i
         "a folder gone, whatever its name"
     );
 }
+
+#[gpui::test]
+async fn a_removed_path_goes_whatever_its_name_suggests_it_was(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
+    fs::create_dir(root.join(".git")).unwrap();
+    fs::write(root.join(".gitignore"), "build/\n").unwrap();
+    let (folder, file) = (root.join("x.org"), root.join("build"));
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("in.org"), "").unwrap();
+    fs::write(folder.join("in.png"), "").unwrap();
+    fs::write(&file, "").unwrap();
+    let (tx, rx) = async_channel::unbounded();
+    let store = cx.new(|_| DocumentStore::new());
+    let scope = Scope::Folder(root.clone());
+    let nb = cx.update(|cx| Notebook::open(scope, store, WatchSource::Channel(rx), cx));
+    cx.run_until_parked();
+    let done = |cx: &mut TestAppContext| {
+        let snap = nb.read_with(cx, |n, _| n.snapshot());
+        snap.complete().unwrap()
+    };
+    assert_eq!(done(cx).others(), [file.clone(), folder.join("in.png")]);
+
+    fs::remove_dir_all(&folder).unwrap();
+    fs::remove_file(&file).unwrap();
+    for path in [&folder, &file] {
+        let gone = Event::new(EventKind::Remove(RemoveKind::Any)).add_path(path.clone());
+        tx.try_send(Ok(gone)).unwrap();
+        cx.executor().advance_clock(WATCH_DEBOUNCE);
+        cx.run_until_parked();
+    }
+    let done = done(cx);
+    assert!(done.folders().is_empty(), "{:?}", done.folders());
+    assert!(done.others().is_empty(), "{:?}", done.others());
+    assert_eq!(done.note_files().count(), 0);
+}

@@ -7,7 +7,7 @@ use crate::watch::{
     WatchEvent, WatchSource, Watches, debounce_loop, start_os_watcher, walk_watched,
 };
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Priority, Subscription, Task};
-use notebook::{Complete, Filter, Index, Note, Scope, notes_in, notes_read};
+use notebook::{Complete, Filter, Index, Kind, Note, Scope, notes_in, notes_read};
 use org_model::Document;
 use std::collections::{BTreeSet, HashSet};
 use std::io::ErrorKind;
@@ -195,14 +195,8 @@ impl Notebook {
         paths: impl IntoIterator<Item = PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        let mut added = false;
-        for path in paths {
-            if self.index.takes_note(&path) {
-                self.pending_refresh.insert(path);
-                added = true;
-            }
-        }
-        if added && self.refresh_task.is_none() {
+        self.pending_refresh.extend(paths);
+        if self.refresh_task.is_none() {
             self.launch_refresh(cx);
         }
     }
@@ -250,16 +244,19 @@ impl Notebook {
     }
 
     fn mark_others(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
-        let others = paths.iter().filter(|p| self.index.takes_other(p));
-        let marks: Vec<(PathBuf, bool)> = others.map(|p| (p.clone(), p.exists())).collect();
+        let mut there = Arrivals::default();
         let mut changed = false;
-        for (path, there) in marks {
-            changed |= match there {
-                true => path.is_file() && self.index.mark_other(path, true),
-                false => self.index.remove_under(&path),
-            };
+        for path in paths {
+            if self.index.kind(path, false) != Some(Kind::Other) {
+                continue;
+            }
+            match path.exists() {
+                true if path.is_file() => there.others.push(path.clone()),
+                true => {}
+                false => changed |= self.index.remove_under(path),
+            }
         }
-        if changed {
+        if self.index.arrived(&there).0 || changed {
             self.publish(cx);
         }
     }
@@ -283,21 +280,13 @@ impl Notebook {
             let walk =
                 move || walk_watched(&scope, watches.as_deref(), || wc.load(Ordering::Acquire));
             let scan = unblock(&bg, walk).await;
-            let (files, folders, others) = (scan.notes, scan.folders, scan.others);
-            let filter = scan.filter;
             if cancel.load(Ordering::Acquire) {
                 return;
             }
             let Ok(files) = this.update(cx, |nb, cx| {
-                nb.index.set_rules(Arc::new(filter));
-                let index = &nb.index;
-                nb.pending_refresh.retain(|p| index.takes_note(p));
-                nb.index.set_folders(scan_gen, folders);
-                nb.index.list(scan_gen, &files);
-                nb.index.set_others(scan_gen, others);
+                let files = nb.index.apply_walk(scan_gen, scan);
                 nb.publish(cx);
-                nb.index
-                    .unread_first(files.into_iter().map(|n| n.path).collect())
+                files
             }) else {
                 return;
             };
@@ -306,7 +295,9 @@ impl Notebook {
                 if cancel.load(Ordering::Acquire) {
                     return;
                 }
-                let (parsed, removed) = read_and_parse(chunk.to_vec(), &bg, &cancel).await;
+                let Reads {
+                    parsed, removed, ..
+                } = read_and_parse(chunk.to_vec(), &bg, &cancel).await;
                 removed.iter().for_each(|g| {
                     seen.remove(g);
                 });
@@ -334,25 +325,33 @@ impl Notebook {
     }
 
     fn launch_refresh(&mut self, cx: &mut Context<Self>) {
-        if self.pending_refresh.is_empty() {
+        let batch: Vec<_> = std::mem::take(&mut self.pending_refresh)
+            .into_iter()
+            .filter(|p| self.index.kind(p, false) == Some(Kind::Note))
+            .collect();
+        if batch.is_empty() {
             self.refresh_task = None;
             for tx in self.refresh_waiters.drain(..) {
                 let _ = tx.try_send(());
             }
             return;
         }
-        let batch: Vec<_> = std::mem::take(&mut self.pending_refresh)
-            .into_iter()
-            .collect();
         let refresh_gen = self.index.next_gen();
         self.refresh_task = Some(cx.spawn(async move |this, cx| {
             let cancel = Arc::new(AtomicBool::new(false));
             let _guard = CancelOnDrop(Arc::clone(&cancel));
-            let (parsed, removed) =
-                read_and_parse(batch, &cx.background_executor().clone(), &cancel).await;
+            let Reads {
+                parsed,
+                removed,
+                missing,
+            } = read_and_parse(batch, &cx.background_executor().clone(), &cancel).await;
             if !cancel.load(Ordering::Acquire) {
                 let _ = this.update(cx, |nb, cx| {
-                    if nb.index.apply_changes(refresh_gen, parsed, removed) {
+                    let mut changed = nb.index.apply_changes(refresh_gen, parsed, removed);
+                    for path in missing {
+                        changed |= nb.index.remove_under_at(&path, refresh_gen);
+                    }
+                    if changed {
                         nb.publish(cx);
                     }
                     nb.launch_refresh(cx);
@@ -403,28 +402,40 @@ impl Notebook {
     }
 }
 
+#[derive(Default)]
+struct Reads {
+    parsed: Vec<(PathBuf, Vec<Note>)>,
+    removed: Vec<PathBuf>,
+    missing: Vec<PathBuf>,
+}
+
 async fn read_and_parse(
     paths: Vec<PathBuf>,
     bg: &gpui::BackgroundExecutor,
     cancel: &Arc<AtomicBool>,
-) -> (Vec<(PathBuf, Vec<Note>)>, Vec<PathBuf>) {
+) -> Reads {
     let rc = Arc::clone(cancel);
-    let (raw, removed) = unblock(bg, move || {
-        let (mut raw, mut removed) = (Vec::new(), Vec::new());
+    let (raw, removed, missing) = unblock(bg, move || {
+        let (mut raw, mut removed, mut missing) = (Vec::new(), Vec::new(), Vec::new());
         for path in paths {
             if rc.load(Ordering::Acquire) {
                 break;
             }
             match read_retrying(&path) {
                 Ok((src, modified)) => raw.push((path, src, modified)),
-                Err(_) => removed.push(path),
+                Err(e) => {
+                    if e.kind() == ErrorKind::NotFound {
+                        missing.push(path.clone());
+                    }
+                    removed.push(path);
+                }
             }
         }
-        (raw, removed)
+        (raw, removed, missing)
     })
     .await;
     if cancel.load(Ordering::Acquire) {
-        return (Vec::new(), Vec::new());
+        return Reads::default();
     }
     let pc = Arc::clone(cancel);
     let parsed = bg
@@ -435,7 +446,11 @@ async fn read_and_parse(
                 .collect()
         })
         .await;
-    (parsed, removed)
+    Reads {
+        parsed,
+        removed,
+        missing,
+    }
 }
 
 fn read_retrying(path: &Path) -> std::io::Result<(String, Option<SystemTime>)> {

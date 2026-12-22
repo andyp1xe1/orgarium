@@ -8,7 +8,7 @@ use org_model::{BlockKind, Document, DrawerBody, Property};
 use paths::{Style, file_link, relative, resolve_file};
 pub use paths::{expand_home, home_dir, normalize, tilde, under_home};
 pub use rewrite::{PathChange, file_target, remap_path, rewrite_links_edits};
-pub use scope::{Filter, Listed, Scan, Scope, listed_root};
+pub use scope::{Filter, Kind, Listed, Scan, Scope, listed_root};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;

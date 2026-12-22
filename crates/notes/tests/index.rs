@@ -319,3 +319,12 @@ fn a_partial_index_cannot_say_it_was_read() {
         Vec::new(),
     );
 }
+
+#[test]
+fn an_index_given_no_rules_leaves_out_only_what_none_could_admit() {
+    let root = PathBuf::from("/nb");
+    let index = Index::from(Complete::from_notes(root.clone(), Vec::new()));
+    assert_eq!(index.covers(&root.join("a.org"), false), None);
+    assert_eq!(index.covers(&root.join(".a.org"), false), Some(false));
+    assert_eq!(index.covers(Path::new("/other/a.org"), false), Some(false));
+}

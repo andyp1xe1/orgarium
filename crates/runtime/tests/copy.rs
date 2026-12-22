@@ -167,6 +167,18 @@ fn walk(root: &std::path::Path) -> Vec<String> {
     out
 }
 
+#[test]
+fn a_dotfile_named_dot_org_is_copied_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    fs::create_dir(d.join("src")).unwrap();
+    fs::create_dir(d.join("dst")).unwrap();
+    let body = ":PROPERTIES:\n:ID: keep\n:END:\n[[../out.org]]\n";
+    fs::write(under(d, "src/.org"), body).unwrap();
+    let made = copy_free(&d.join("src"), &d.join("dst"), &REWRITE).unwrap();
+    assert_eq!(fs::read_to_string(made.to.join(".org")).unwrap(), body);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_folder_copy_that_fails_midway_removes_only_what_it_made() {

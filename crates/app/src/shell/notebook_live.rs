@@ -33,10 +33,9 @@ impl NotebookTree {
             return;
         }
         let hold = self.hold.take();
-        if let Some(hold) = &hold {
-            self.apply_moves(&hold.moves, &event.snapshot, cx);
-        }
-        self.apply_moves(&event.moved, &event.snapshot, cx);
+        let mut moves = hold.as_ref().map_or(Vec::new(), |h| h.moves.clone());
+        moves.extend(event.moved.iter().cloned());
+        self.apply_moves(&moves, &event.snapshot, cx);
         self.snapshot = event.snapshot.clone();
         if !shown {
             if self.known(&self.snapshot, &filter) {
@@ -75,23 +74,14 @@ impl NotebookTree {
         snap: &Index,
         cx: &mut Context<Self>,
     ) {
-        let mut dropped = false;
-        for (from, to) in moves {
-            if let Some(dir) = self.pending_new_note.take() {
-                self.pending_new_note = match notebook::remap_path(&dir, from, to) {
-                    Some(next) if listed_dir(&self.folder, snap, &next) => Some(next),
-                    Some(_) => {
-                        dropped = true;
-                        None
-                    }
-                    None => Some(dir),
-                };
-            }
-            if let Some(dir) = self.pending_new_folder.take() {
-                self.pending_new_folder = Some(notebook::remap_path(&dir, from, to).unwrap_or(dir));
-            }
-        }
-        if dropped {
+        let folder = self.folder.clone();
+        let follow = |dir: PathBuf| {
+            followed(&dir, moves, |p| listed_dir(&folder, snap, p)).unwrap_or(Some(dir))
+        };
+        let drafting = self.pending_new_note.is_some();
+        self.pending_new_note = self.pending_new_note.take().and_then(follow);
+        self.pending_new_folder = self.pending_new_folder.take().and_then(follow);
+        if drafting && self.pending_new_note.is_none() {
             self.list.update(cx, |l, cx| {
                 l.remap(
                     |id, _| match id == NEW_NOTE_ID {
@@ -106,38 +96,25 @@ impl NotebookTree {
     }
 
     fn apply_moves(&mut self, moves: &[(PathBuf, PathBuf)], snap: &Index, cx: &mut Context<Self>) {
-        for (from, to) in moves {
-            self.apply_move(from, to, snap, cx);
+        if moves.is_empty() {
+            return;
         }
-    }
-
-    fn apply_move(&mut self, from: &Path, to: &Path, snap: &Index, cx: &mut Context<Self>) {
         let folder = self.folder.clone();
-        let kept_note = |p: &Path, _: &App| listed_note(&folder, snap, p);
-        let kept_dir = |p: &Path, _: &App| listed_dir(&folder, snap, p);
+        let note = |p: &Path| followed(p, moves, |p| listed_note(&folder, snap, p));
+        let dir = |p: &Path| followed(p, moves, |p| listed_dir(&folder, snap, p));
         if let Some(cur) = self.current.take() {
-            self.current = match notebook::remap_path(&cur, from, to) {
-                Some(next) if kept_note(&next, cx) => Some(next),
-                Some(_) => None,
-                None => Some(cur),
-            };
+            self.current = note(&cur).unwrap_or(Some(cur));
         }
-        self.order
-            .rekey_with(|k| notebook::remap_path(k, from, to).filter(|p| kept_note(p, cx)));
-        let map_id = |id: &str, cx: &App| -> Remap {
-            match Row::from_id(&folder, id) {
-                Some(Row::Note(p)) => match notebook::remap_path(&p, from, to) {
-                    Some(next) if kept_note(&next, cx) => Remap::To(Row::Note(next).to_id(&folder)),
-                    Some(_) => Remap::Gone,
-                    None => Remap::Keep,
-                },
-                Some(Row::Folder(p)) => match notebook::remap_path(&p, from, to) {
-                    Some(next) if kept_dir(&next, cx) => {
-                        Remap::To(Row::Folder(next).to_id(&folder))
-                    }
-                    Some(_) => Remap::Gone,
-                    None => Remap::Keep,
-                },
+        self.order.rekey_with(|k| note(k).flatten());
+        let map_id = |id: &str, _: &App| -> Remap {
+            let next = match Row::from_id(&folder, id) {
+                Some(Row::Note(p)) => note(&p).map(|next| next.map(Row::Note)),
+                Some(Row::Folder(p)) => dir(&p).map(|next| next.map(Row::Folder)),
+                None => None,
+            };
+            match next {
+                Some(Some(row)) => Remap::To(row.to_id(&folder)),
+                Some(None) => Remap::Gone,
                 None => Remap::Keep,
             }
         };
@@ -286,6 +263,15 @@ fn listed_note(folder: &Path, snap: &Index, path: &Path) -> bool {
 
 fn listed_dir(folder: &Path, snap: &Index, path: &Path) -> bool {
     path.starts_with(folder) && (path == folder || snap.covers(path, true) != Some(false))
+}
+
+fn followed(
+    path: &Path,
+    moves: &[(PathBuf, PathBuf)],
+    kept: impl Fn(&Path) -> bool,
+) -> Option<Option<PathBuf>> {
+    let next = follow_moves(path, moves);
+    (next != path).then(|| Some(next).filter(|p| kept(p)))
 }
 
 fn follow_moves(path: &Path, moves: &[(PathBuf, PathBuf)]) -> PathBuf {

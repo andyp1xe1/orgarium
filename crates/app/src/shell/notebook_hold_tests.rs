@@ -31,7 +31,7 @@ fn shown(frame: &Entity<Frame>, work: &Path, cx: &mut VisualTestContext) -> Vec<
     })
 }
 
-fn listed(read: &Index, leave: &[&Path], add: &[&Path]) -> Arc<Index> {
+pub(super) fn listed(read: &Index, leave: &[&Path], add: &[&Path]) -> Arc<Index> {
     let unread = (read.listed())
         .map(|e| e.path().to_path_buf())
         .filter(|p| !leave.contains(&p.as_path()))
@@ -475,13 +475,11 @@ fn a_move_and_removal_in_one_change_leaves_no_stale_key() {
     });
     let mut idx = runtime::LiveIndex::new(notebook::Scope::Folder(work.clone()));
     let scan = idx.next_gen();
-    idx.list(
-        scan,
-        &[Listed {
-            path: a.clone(),
-            modified: None,
-        }],
-    );
+    let found = Listed {
+        path: a.clone(),
+        modified: None,
+    };
+    idx.apply_walk(scan, runtime::test_support::walked(&work, &[found]));
     idx.apply_changes(scan, vec![(a.clone(), vec![note])], Vec::new());
     idx.finish_scan(scan, &std::collections::HashSet::from([a.clone()]));
     let start = idx.take_delta().snapshot;

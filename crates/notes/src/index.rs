@@ -63,13 +63,13 @@ impl Maps {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 struct Core {
     root: PathBuf,
     notes: Vec<Arc<Note>>,
     folders: Vec<PathBuf>,
     others: Vec<PathBuf>,
-    rules: Option<Arc<Filter>>,
+    rules: Arc<Filter>,
     maps: OnceLock<Maps>,
 }
 
@@ -82,11 +82,11 @@ impl Core {
     ) -> Self {
         notes.sort_by(|a, b| a.path.cmp(&b.path));
         Self {
+            rules: Arc::new(Scope::Folder(root.clone()).filter()),
             root,
             notes,
             folders,
             others,
-            rules: None,
             maps: OnceLock::new(),
         }
     }
@@ -184,7 +184,7 @@ impl Index {
     pub fn with_rules(self, rules: Arc<Filter>) -> Self {
         match self.0 {
             Inner::Partial(mut p) => {
-                p.core.rules = Some(rules);
+                p.core.rules = rules;
                 Self(Inner::Partial(p))
             }
             Inner::Complete(c) => Self::from(c.with_rules(rules)),
@@ -199,7 +199,7 @@ impl Index {
     }
 
     pub fn covers(&self, path: &Path, is_dir: bool) -> Option<bool> {
-        let rules = self.core().rules.as_deref()?;
+        let rules = &self.core().rules;
         match rules.covers(path, is_dir) {
             false => Some(false),
             true => rules.known().then_some(true),
@@ -298,7 +298,7 @@ impl Complete {
     }
 
     pub fn with_rules(mut self, rules: Arc<Filter>) -> Self {
-        Arc::make_mut(&mut self.0).rules = Some(rules);
+        Arc::make_mut(&mut self.0).rules = rules;
         self
     }
 

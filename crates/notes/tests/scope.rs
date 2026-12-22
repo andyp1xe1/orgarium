@@ -163,6 +163,7 @@ fn a_note_outside_any_notebook_is_loose_and_covers_only_itself() {
     let paths: Vec<&PathBuf> = scan.notes.iter().map(|n| &n.path).collect();
     assert_eq!(paths, [&note]);
     assert!(scan.filter.covers(&note, false));
+    assert!(!scan.filter.covers(&note, true), "it is a file");
     assert!(
         !scan
             .filter
@@ -394,4 +395,17 @@ fn the_walk_records_each_note_s_modified_time_as_reading_the_file_finds_it() {
     assert_eq!(walked, on_disk);
     let loose = Scope::Loose(plain.clone()).scan(|| false);
     assert_eq!(loose.notes[0].modified, read(&plain));
+}
+
+#[test]
+fn a_notebook_inside_an_ignored_folder_is_kept_with_its_notes() {
+    let (_dir, root) = tree();
+    write(&root, ".git/info/exclude", "");
+    write(&root, ".gitignore", "build/\n");
+    let note = write(&root, "build/docs/a.org", "");
+    let docs = under(&root, "build/docs");
+    let filter = Scope::Folder(docs.clone()).scan(|| false).filter;
+    assert!(filter.covers(&note, false));
+    assert!(filter.covers(&docs, true));
+    assert!(!filter.covers(&docs, false), "it is a folder");
 }
