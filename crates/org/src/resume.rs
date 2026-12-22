@@ -1,5 +1,5 @@
 use crate::containers::Containers;
-use crate::lines::{blank, drawer_end, heading};
+use crate::lines::{Opener, blank, drawer_end, heading};
 use crate::parse::{Context, blocks_until};
 use org_model::{Block, BlockKind, Document, LiteralKind};
 
@@ -12,15 +12,20 @@ pub fn end_drawer(block: &Block) -> bool {
 }
 
 pub fn open_ended(block: &Block) -> bool {
+    let opens = |line| crate::lines::opener(crate::lines::split_indent(line).1);
     let closed = match &block.kind {
         BlockKind::Begin(_) | BlockKind::Verbatim(_) => true,
         BlockKind::Drawer(_) => !end_drawer(block),
-        BlockKind::Literal(l) => matches!(l.kind, LiteralKind::Dynamic | LiteralKind::LatexEnv),
+        BlockKind::Literal(l) => match l.kind {
+            LiteralKind::Dynamic => true,
+            LiteralKind::LatexEnv => (block.source.lines().skip(1))
+                .all(|line| matches!(opens(line), None | Some(Opener::Latex(_)))),
+            _ => false,
+        },
         _ => false,
     };
     let first = block.source.split('\n').next().unwrap_or("");
-    let (_, rest) = crate::lines::split_indent(crate::lines::without_newline(first));
-    !closed && (crate::lines::opener(rest).is_some() || block.source.lines().any(drawer_end))
+    !closed && (opens(first).is_some() || block.source.lines().any(drawer_end))
 }
 
 #[derive(Debug, PartialEq)]

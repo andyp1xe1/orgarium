@@ -420,6 +420,11 @@ const CASES: &[(&str, &str, &str)] = &[
          table\ntable\n",
     ),
     (
+        "an :END: line in a LaTeX environment hides none of its lines",
+        "- a\n  \\begin{x}\n  :END:\n\\end{x}\n:END:\n",
+        "item\nlatex-fragment\t\\begin{x}\nlatex-fragment\t\\end{x}\n",
+    ),
+    (
         "a block in an item may hold lines and blank lines that would end the item",
         "- a\n  #+begin_src\nq\n\n\n#+end_src\n  # b\n# c\n",
         "item\nsrc-block\ncomment\ncomment\n",

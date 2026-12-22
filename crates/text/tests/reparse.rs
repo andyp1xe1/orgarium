@@ -340,6 +340,22 @@ fn line_edits() -> Vec<(&'static str, Vec<Step>)> {
             "[fn:1] a\n\nb\n\nc\n\nd\n:X:\ne\n\n\n:END:\n",
             vec![("[fn:1]", "[fn:1] ", "")],
         ),
+        ("- a\n\n  t1\n\n  t2\n- b\n", vec![("\n  t1", "", "\n")]),
+        (
+            lists,
+            vec![
+                ("", "", "x"),
+                ("", "", "  "),
+                ("  - b", "", "- z\n"),
+                ("\n\nPara", "\n", ""),
+                ("- d", "", "  "),
+            ],
+        ),
+    ]
+}
+
+fn held_edits() -> Vec<(&'static str, Vec<Step>)> {
+    vec![
         (
             "[fn:1] a\n\nb\n\n#+begin_src\nc\n\nd\n#+end_src\n\ne\n",
             vec![
@@ -361,16 +377,9 @@ fn line_edits() -> Vec<(&'static str, Vec<Step>)> {
                 ("- a", "", " "),
             ],
         ),
-        ("- a\n\n  t1\n\n  t2\n- b\n", vec![("\n  t1", "", "\n")]),
         (
-            lists,
-            vec![
-                ("", "", "x"),
-                ("", "", "  "),
-                ("  - b", "", "- z\n"),
-                ("\n\nPara", "\n", ""),
-                ("- d", "", "  "),
-            ],
+            "- a\n  \\begin{x}\n  #+begin_src\n\\end{x}\n\nb\n\nc\n#+end_src\n",
+            vec![("#+end_src", "#+end_src", "d")],
         ),
     ]
 }
@@ -409,7 +418,8 @@ fn todo_line_edits() -> Vec<(&'static str, Vec<Step>)> {
 
 #[test]
 fn directed_edits_read_as_the_whole_note_reads() {
-    for (text, steps) in line_edits().into_iter().chain(todo_line_edits()) {
+    let edits = line_edits().into_iter().chain(held_edits());
+    for (text, steps) in edits.chain(todo_line_edits()) {
         edits_read_as_the_whole_note_reads(text, &steps);
     }
     let body = "Some text.\n\n".repeat(200);

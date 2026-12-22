@@ -90,7 +90,7 @@ impl Containers {
         move |line| item.is_none_or(|own| text_column(line) > own)
     }
 
-    /// As `org-element--list-struct`, which skips blocks and drawers but no LaTeX environment.
+    /// As `org-element--list-struct`.
     pub(crate) fn reach(&self, lines: &[&str], i: usize, end: usize) -> bool {
         let gap = |k: usize| blank(lines[k]) && blank(lines[k - 1]);
         let ends_footnote = |k: usize| gap(k) || footnote_label(lines[k]).is_some();
@@ -99,22 +99,20 @@ impl Containers {
         if !in_footnote(i, end) {
             return false;
         }
-        let latex = |line: &str| matches!(opener(split_indent(line).1), Some(Opener::Latex(_)));
-        let own = match self.item(lines[i]) {
-            Some(own) if drawer_end(lines[i]) || latex(lines[i]) => own,
-            _ => return true,
+        let Some(own) = self.item(lines[i]) else {
+            return true;
         };
-        let mut k = i + 1;
+        let skip = |k: usize| match opener(split_indent(lines[k]).1)? {
+            Opener::Latex(_) => None,
+            Opener::Drawer(_) if drawer_end(lines[k]) => None,
+            opens => close(lines, k, &opens).filter(|&end| in_footnote(k, end)),
+        };
+        let mut k = i;
         while k <= end {
             if gap(k) || !blank(lines[k]) && text_column(lines[k]) <= own {
                 return false;
             }
-            k = 1 + match opener(split_indent(lines[k]).1) {
-                Some(Opener::Latex(_)) | None => k,
-                Some(open) => close(lines, k, &open)
-                    .filter(|&end| in_footnote(k, end))
-                    .unwrap_or(k),
-            };
+            k = 1 + skip(k).unwrap_or(k);
         }
         true
     }
