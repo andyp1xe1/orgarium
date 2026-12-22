@@ -11,7 +11,7 @@ use std::cmp::Ordering;
 use std::path::PathBuf;
 use std::sync::Arc;
 use ui_kit::Probed;
-use ui_kit::{Cell, Column, ListEvent, ListState, LiveOrder, Row, list};
+use ui_kit::{Cell, Column, ListEvent, ListState, LiveOrder, Remap, Row, list};
 
 pub(super) const BANNER: &str = "banner";
 const BANNER_WIDTH: f32 = 360.;
@@ -106,6 +106,19 @@ impl Dashboard {
 
     fn on_change(&mut self, event: &RecentChanged, cx: &mut Context<Self>) {
         self.snapshot = Arc::clone(&event.snapshot);
+        let to = |path: &PathBuf| {
+            let mut moved = event.moved.iter();
+            moved
+                .find(|(from, _)| from == path)
+                .map(|(_, to)| to.clone())
+        };
+        if self.order.rekey_with(to) {
+            let map = |id: &str, _: &gpui::App| {
+                let next = runtime::decode_path(id).and_then(|p| to(&p));
+                next.map_or(Remap::Keep, |p| Remap::To(runtime::encode_path(&p).into()))
+            };
+            self.recent.update(cx, |l, cx| l.remap(map, cx));
+        }
         let (snapshot, sort) = (&self.snapshot, self.sort);
         let fits = |e: &&RecentEntry| sort.is_none_or(|(column, _)| ready(e, column));
         let there = snapshot.entries().iter().filter(fits);

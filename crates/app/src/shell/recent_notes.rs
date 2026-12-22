@@ -25,8 +25,9 @@ pub(super) struct Recent {
     watched: HashMap<EntityId, Subscription>,
     scopes: HashMap<PathBuf, Scope>,
     fallback: HashMap<PathBuf, RecentMeta>,
-    /// Saved since a notebook or a fallback read last told of them.
+    /// Saved or moved since a fallback read, so read again once no notebook covers them.
     stale: HashSet<PathBuf>,
+    moved: Vec<(PathBuf, PathBuf)>,
     reading: Option<(Vec<Lookup>, Task<()>)>,
     _events: [Subscription; 3],
 }
@@ -54,9 +55,7 @@ impl Recent {
             cx.subscribe(&settings(cx), |r, _, e: &ConfigChanged, cx| {
                 r.on_config(e, cx)
             }),
-            cx.subscribe(&registry, |r, _, e: &NotebooksChanged, cx| {
-                r.on_notebooks(e, cx)
-            }),
+            cx.subscribe(&registry, |r, _, _: &NotebooksChanged, cx| r.settle(cx)),
             cx.subscribe(&store(cx), |r, _, e: &StoreEvent, cx| r.on_store(e, cx)),
         ];
         Self {
@@ -67,6 +66,7 @@ impl Recent {
             scopes: HashMap::new(),
             fallback: HashMap::new(),
             stale: HashSet::new(),
+            moved: Vec::new(),
             reading: None,
             _events,
         }
@@ -96,28 +96,6 @@ impl Recent {
         self.settle(cx);
     }
 
-    fn on_notebooks(&mut self, event: &NotebooksChanged, cx: &mut Context<Self>) {
-        for entry in self.snapshot.entries() {
-            let released = event.removed.iter().any(|s| s.holds(&entry.path));
-            if released && entry.read && !self.fallback.contains_key(&entry.path) {
-                let meta = RecentMeta {
-                    title: entry.title.clone(),
-                    tags: entry.tags.clone(),
-                    modified: entry.modified,
-                };
-                self.fallback.insert(entry.path.clone(), meta);
-            }
-        }
-        self.settle(cx);
-    }
-
-    fn on_index(&mut self, event: &IndexChanged, cx: &mut Context<Self>) {
-        for path in event.added.iter().chain(&event.updated) {
-            self.stale.remove(path);
-        }
-        self.settle(cx);
-    }
-
     fn on_store(&mut self, event: &StoreEvent, cx: &mut Context<Self>) {
         let StoreEvent::Saved { path, .. } = event else {
             return;
@@ -125,7 +103,8 @@ impl Recent {
         let path = path.as_path();
         if self.snapshot.entry(path).is_some() {
             self.stale.insert(path.to_path_buf());
-            self.reading = None;
+            self.reading
+                .take_if(|(asked, _)| asked.iter().any(|l| l.path == path));
             self.settle(cx);
         }
     }
@@ -133,6 +112,11 @@ impl Recent {
     fn follow(&mut self, change: notebook::PathChange) {
         let moved = |path: &Path| change.apply(path).is_none_or(|to| to != path);
         self.scopes.retain(|path, _| !moved(path));
+        for entry in self.snapshot.entries() {
+            if let Some(to) = change.apply(&entry.path).filter(|to| *to != entry.path) {
+                self.moved.push((entry.path.clone(), to));
+            }
+        }
         for (path, meta) in std::mem::take(&mut self.fallback) {
             if let Some(to) = change.apply(&path) {
                 if to != path {
@@ -162,6 +146,10 @@ impl Recent {
             let live = live(&path, scope.as_ref(), &notebooks, cx);
             if matches!(live, Live::Read(_) | Live::Gone) {
                 self.fallback.remove(&path);
+            } else if !self.fallback.contains_key(&path)
+                && let Some(told) = self.told(&path)
+            {
+                self.fallback.insert(path.clone(), told);
             }
             let known = self.fallback.get(&path);
             let lookup = Lookup {
@@ -202,17 +190,29 @@ impl Recent {
         self.look_up(lookups, roots, cx);
     }
 
+    fn told(&self, path: &Path) -> Option<RecentMeta> {
+        let from = self.moved.iter().find(|(_, to)| to == path);
+        let entry = self.snapshot.entry(from.map_or(path, |(from, _)| from))?;
+        entry.title.is_some().then(|| RecentMeta {
+            title: entry.title.clone(),
+            tags: entry.tags.clone(),
+            modified: entry.modified,
+        })
+    }
+
     fn watch(&mut self, notebooks: &[Entity<Notebook>], cx: &mut Context<Self>) {
         (self.watched).retain(|id, _| notebooks.iter().any(|nb| nb.entity_id() == *id));
         for nb in notebooks {
-            let listen = || cx.subscribe(nb, |r, _, e: &IndexChanged, cx| r.on_index(e, cx));
+            let listen = || cx.subscribe(nb, |r, _, _: &IndexChanged, cx| r.settle(cx));
             self.watched.entry(nb.entity_id()).or_insert_with(listen);
         }
     }
 
     fn publish(&mut self, entries: Vec<RecentEntry>, cx: &mut Context<Self>) {
         let next = Arc::new(RecentSnapshot::new(entries));
-        let changed = self.snapshot.changed_to(next);
+        let changed = self
+            .snapshot
+            .changed_to(next, std::mem::take(&mut self.moved));
         if !changed.is_empty() {
             self.snapshot = Arc::clone(&changed.snapshot);
             cx.emit(changed);

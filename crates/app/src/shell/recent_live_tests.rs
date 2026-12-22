@@ -85,6 +85,9 @@ fn follow(at: &mut Arc<RecentSnapshot>, change: &RecentChanged) {
     let mut entries = by_path(at);
     let keys = (change.added.iter()).chain(&change.removed);
     let keys: Vec<_> = keys.chain(&change.updated).collect();
+    for (from, to) in &change.moved {
+        assert!(change.removed.contains(from) && change.added.contains(to));
+    }
     let distinct: BTreeSet<_> = keys.iter().collect();
     assert_eq!(distinct.len(), keys.len(), "no path is in two of the lists");
     assert!(!keys.is_empty(), "nothing is told when nothing changed");
@@ -229,6 +232,16 @@ fn a_notebook_that_opens_and_closes_over_a_recent_note_never_blanks_it_and_reads
     app.run_until_parked();
     let last = title(&app);
     assert_eq!(last, "Alpha three", "a save the closed notebook never read");
+
+    let scope = Scope::Folder(work);
+    let notebook = app.update(|cx| acquire_notebook(scope, cx));
+    app.run_until_parked();
+    app.update(|cx| {
+        drop(notebook);
+        left(&canon(&a), 1, cx);
+    });
+    app.run_until_parked();
+    assert_eq!(title(&app), "Alpha three", "left as its notebook closes");
 }
 
 #[test]
@@ -301,4 +314,15 @@ fn home_follows_its_notes_in_place_and_keeps_its_order_and_selection_while_away(
         "a new note goes first and a listed one keeps its place"
     );
     assert_eq!(selected(cx), Some(at));
+    let to = work.join("moved.org");
+    fs::rename(&paths[1], &to).unwrap();
+    cx.update(|_, cx| {
+        let from = paths[1].as_path();
+        notebook.update(cx, |nb, cx| _ = nb.record_moved(from, &to, cx));
+        changed(PathChange::Moved { from, to: &to }, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(drawn(&frame, cx), ["d", "z", "y", "c"], "nor does a move");
+    let to = runtime::encode_path(&to).into();
+    assert_eq!(selected(cx), Some(to), "and the selection goes with it");
 }

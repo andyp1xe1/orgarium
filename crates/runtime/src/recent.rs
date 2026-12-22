@@ -87,7 +87,7 @@ impl RecentSnapshot {
         self.entries.iter().find(|e| e.path == path)
     }
 
-    pub fn changed_to(&self, next: Arc<Self>) -> RecentChanged {
+    pub fn changed_to(&self, next: Arc<Self>, mut moved: Vec<(PathBuf, PathBuf)>) -> RecentChanged {
         let (mut added, mut updated) = (Vec::new(), Vec::new());
         for entry in &next.entries {
             match self.entry(&entry.path) {
@@ -102,11 +102,12 @@ impl RecentSnapshot {
         for paths in [&mut added, &mut removed, &mut updated] {
             paths.sort();
         }
+        moved.retain(|(from, to)| removed.contains(from) && added.contains(to));
         Changed {
             added,
             removed,
             updated,
-            moved: Vec::new(),
+            moved,
             snapshot: next,
         }
     }
