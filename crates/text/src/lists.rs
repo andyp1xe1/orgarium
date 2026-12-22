@@ -192,7 +192,8 @@ impl Note {
             let Some((block, lines)) = self.block(j) else {
                 break;
             };
-            if last_end.is_some_and(|end| ends_lists(&self.text()[end..lines.start])) {
+            let gap = last_end.map(|end| &self.text()[end..lines.start]);
+            if depth == 0 && gap.is_some_and(ends_lists) {
                 rows.push(Row::End);
             }
             last_end = Some(lines.end);
@@ -221,17 +222,15 @@ impl Note {
                         block: j,
                         ind: ind(first),
                     });
-                    rows.extend(lines.filter(|l| !l.trim().is_empty()).map(|l| Row::Text {
+                    rows.extend(lines.map(|l| Row::Text {
                         block: j,
                         ind: ind(l),
                     }));
                 }
-                BlockKind::Paragraph(_) => {
-                    rows.extend(text.split('\n').filter(|l| !l.trim().is_empty()).map(|l| {
-                        Row::Text {
-                            block: j,
-                            ind: ind(l),
-                        }
+                BlockKind::Paragraph(_) | BlockKind::Table(_) => {
+                    rows.extend(text.split('\n').map(|l| Row::Text {
+                        block: j,
+                        ind: ind(l),
                     }));
                 }
                 _ => rows.push(Row::Text {
@@ -253,16 +252,12 @@ pub(crate) fn shape(b: &org_model::Block) -> (u8, Vec<usize>, bool) {
         BlockKind::Begin(_) => (1, false),
         BlockKind::End(_) => (2, false),
         BlockKind::ListItem(_) => (3, true),
-        BlockKind::Paragraph(_) => (4, true),
+        BlockKind::Paragraph(_) | BlockKind::Table(_) => (4, true),
         _ => (0, false),
     };
     let first = lines.split('\n').next().unwrap_or_default();
     let inds = match every {
-        true => (lines.split('\n'))
-            .enumerate()
-            .filter(|(n, l)| *n == 0 || !l.trim().is_empty())
-            .map(|(_, l)| ind(l))
-            .collect(),
+        true => lines.split('\n').map(ind).collect(),
         false => vec![ind(first)],
     };
     (kind, inds, ends_lists(&format!("\n{}", b.trailing)))

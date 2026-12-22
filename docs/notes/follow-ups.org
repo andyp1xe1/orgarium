@@ -33,3 +33,5 @@ The audit lists each quirk with what Org reads, what was probably meant, and its
 It starts from [[file:../guide/org-rules.org][Org rules]], ~crates/org/tests/checks/exceptions.rs~ and the ~org-parity~ issues, and asks of each place where we differ from Org on purpose whether it stays or becomes a lint.
 
 It also settles what the parser records. ~Ends::close_in~ finds a closing line and drops it when the footnote or item ended first, which is the near miss a lint needs. ~open_ended~ is no signal for one: it means "read this block again after an edit below", and is true of some LaTeX environments that did close.
+
+Org also disagrees with itself. Its list commands (~org-list-struct~, which ~crates/text/src/lists.rs~ follows) and its parser (~org-element~, which ~crates/org~ follows) nest some lists differently: one whose later item stands left of its first, and one where text under an outer item comes between two deeper items. The audit says which one the page draws.

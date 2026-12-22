@@ -117,5 +117,14 @@ mod tests {
             indents("- a\n  #+begin_quote\n  - q\n  t\n  #+end_quote\n  more\n"),
             [(1, 0), (1, 2), (2, 2), (1, 2), (1, 2), (1, 2)]
         );
+        assert_eq!(
+            indents("- a\n  #+begin_quote\n  x\n\n\n  y\n  #+end_quote\n  more\n"),
+            [(1, 0), (1, 2), (1, 2), (1, 2), (1, 2), (1, 2)]
+        );
+        assert_eq!(
+            indents("- a\n  | x |\n#+TBLFM: $1=1\n  more\n"),
+            [(1, 0), (1, 2), (0, 2)]
+        );
+        assert_eq!(indents("- a\n\n  \u{a0}\n"), [(1, 0), (1, 2)]);
     }
 }
