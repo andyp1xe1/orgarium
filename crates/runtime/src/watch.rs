@@ -1,6 +1,7 @@
 use crate::notebook::Notebook;
 use gpui::{AsyncApp, WeakEntity};
 use notebook::{Scan, Scope};
+use notify::event::RemoveKind;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -111,6 +112,7 @@ fn collect(
     if matches!(ev.kind, EventKind::Access(_)) {
         return;
     }
+    let folder_removed = ev.kind == EventKind::Remove(RemoveKind::Folder);
     let rules = nb.rules();
     for path in ev.paths {
         let folder = rules.holds(&path, true);
@@ -120,7 +122,7 @@ fn collect(
             *rescan = true;
             return;
         }
-        let was_folder = folder && (nb.is_folder(&path) || !path.exists());
+        let was_folder = folder && (folder_removed || nb.is_folder(&path) || !path.exists());
         if was_folder || rules.holds(&path, false) {
             paths.insert(path);
         }

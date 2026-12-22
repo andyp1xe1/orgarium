@@ -3,7 +3,9 @@ use gpui::{AppContext, Entity, TestAppContext};
 use notebook::Scope;
 use notify::event::{CreateKind, Event, EventKind, ModifyKind, RemoveKind, RenameMode};
 use runtime::test_support::{IoPause, buf_reader};
-use runtime::{CanonicalPath, DocumentStore, Notebook, WATCH_DEBOUNCE, WatchSource, read_note};
+use runtime::{
+    CanonicalPath, DocumentStore, Notebook, WATCH_DEBOUNCE, WatchEvent, WatchSource, read_note,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -243,4 +245,29 @@ async fn a_folder_moved_away_takes_its_rules_along(cx: &mut TestAppContext) {
     fs::rename(&sub, real.join("away")).unwrap();
     send(&tx, &[(GONE, &sub)], cx);
     assert_eq!(covers(cx), Some(true));
+}
+
+#[gpui::test]
+async fn a_new_folder_replaced_by_an_ignored_file_during_a_walk_is_not_kept(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
+    let sub = root.join("sub");
+    fs::create_dir(root.join(".git")).unwrap();
+    fs::write(root.join(".gitignore"), "*\n!*/\n!*.org\n").unwrap();
+    let (nb, tx) = open(Scope::Folder(root), cx);
+    fs::create_dir_all(sub.join("deep")).unwrap();
+    let pause = IoPause::after_commit();
+    nb.update(cx, |n, cx| n.dispatch_watch_event(&WatchEvent::Rescan, cx));
+    cx.run_until_parked();
+    assert!(pause.try_take_started(), "walked, not listed");
+    fs::remove_dir_all(&sub).unwrap();
+    fs::write(&sub, "").unwrap();
+    let removed = EventKind::Remove(RemoveKind::Folder);
+    let made = EventKind::Create(CreateKind::File);
+    send(&tx, &[(removed, &sub), (made, &sub)], cx);
+    drop(pause);
+    cx.run_until_parked();
+    assert!(held(&nb, cx).is_empty());
 }

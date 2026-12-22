@@ -153,6 +153,20 @@ fn a_rescan_that_saw_the_notebook_before_it_vanished_brings_nothing_back() {
 }
 
 #[test]
+fn what_a_walk_s_rules_leave_out_displaces_nothing_it_lists() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
+    let (x, inside) = (root.join("x.org"), under(&root, "x.org/in.org"));
+    let filter = rules(&root, "x.org/\n");
+    let mut idx = LiveIndex::new(Scope::Folder(root));
+    let g = idx.next_gen();
+    idx.upsert(inside.clone(), note(&inside));
+    idx.apply_walk(g, walk(&filter, &[&x], &[], &[]));
+    assert_eq!(held(&idx, &inside), None);
+    assert_eq!(held(&idx, &x), Some(Kind::Note));
+}
+
+#[test]
 fn a_move_replaces_what_was_there_whatever_either_was() {
     let dir = tempfile::tempdir().unwrap();
     let root = runtime::canonicalize(dir.path()).unwrap();
