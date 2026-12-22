@@ -19,6 +19,7 @@ impl Arrivals {
             Kind::Note => self.files.push(path),
             Kind::Folder => self.folders.push(path),
             Kind::Other => self.others.push(path),
+            Kind::Left | Kind::Outside => {}
         }
     }
 }
@@ -30,6 +31,12 @@ enum State {
     Listed(Option<SystemTime>),
     Read(Shared),
     Gone,
+}
+
+struct Kinds {
+    notes: HashSet<PathBuf>,
+    folders: HashSet<PathBuf>,
+    others: HashSet<PathBuf>,
 }
 
 enum Found {
@@ -88,38 +95,60 @@ impl LiveIndex {
         &self.rules
     }
 
-    pub fn kind(&self, path: &Path, is_dir: bool) -> Option<Kind> {
-        self.rules
-            .kind(path, is_dir)
-            .filter(|_| path != self.root())
+    pub fn kind(&self, path: &Path, is_dir: bool) -> Kind {
+        match path == self.root() {
+            true => Kind::Left,
+            false => self.rules.kind(path, is_dir),
+        }
     }
 
-    fn set_rules(&mut self, rules: Arc<Filter>) {
-        self.rules = rules;
+    fn drop_left_out(&mut self, but: &Kinds) {
         let rules = Arc::clone(&self.rules);
         let left: Vec<PathBuf> = (self.files.iter())
-            .filter(|(p, (_, s))| s.shown().is_some() && rules.kind(p, false).is_none())
+            .filter(|(_, (_, s))| s.shown().is_some())
+            .filter(|(p, _)| !but.notes.contains(*p) && !rules.holds(p, false))
             .map(|(p, _)| p.clone())
             .collect();
         for path in left {
             self.unlist(&path);
         }
-        self.folders.keep_only(|p| rules.kind(p, true).is_some());
-        self.others.keep_only(|p| rules.kind(p, false).is_some());
+        (self.folders).keep_only(|p| but.folders.contains(p) || rules.holds(p, true));
+        (self.others).keep_only(|p| but.others.contains(p) || rules.holds(p, false));
     }
 
     fn put(&mut self, path: PathBuf, is_dir: bool, op_gen: u64, found: Found) -> bool {
-        let floor = self.scan_floor;
-        match (self.kind(&path, is_dir), found) {
-            (None, _) => false,
-            (Some(Kind::Folder), _) => self.folders.put(path, op_gen, floor),
-            (Some(Kind::Other), _) => self.others.put(path, op_gen, floor),
-            (Some(Kind::Note), Found::Read(notes)) => self.set(path, op_gen, State::Read(notes)),
-            (Some(Kind::Note), Found::Seen(at)) => {
-                let read = matches!(self.shown_at(&path), Some(State::Read(_)));
-                !read && self.set(path, op_gen, State::Listed(at))
-            }
+        let kind = self.kind(&path, is_dir);
+        self.file(kind, path, op_gen, found)
+    }
+
+    fn file(&mut self, kind: Kind, path: PathBuf, op_gen: u64, found: Found) -> bool {
+        if matches!(kind, Kind::Left | Kind::Outside) || self.scan_floor > op_gen {
+            return false;
         }
+        let cleared = self.clear_other_kind(kind, &path, op_gen);
+        cleared
+            | match (kind, found) {
+                (Kind::Folder, _) => self.folders.put(path, op_gen),
+                (Kind::Note, Found::Read(notes)) => self.set(path, op_gen, State::Read(notes)),
+                (Kind::Note, Found::Seen(at)) => {
+                    let read = matches!(self.shown_at(&path), Some(State::Read(_)));
+                    !read && self.set(path, op_gen, State::Listed(at))
+                }
+                _ => self.others.put(path, op_gen),
+            }
+    }
+
+    fn clear_other_kind(&mut self, kind: Kind, path: &Path, op_gen: u64) -> bool {
+        let file = || {
+            let note = self.files.get(path);
+            note.is_some_and(|(at, s)| *at <= op_gen && s.shown().is_some())
+                || self.others.is_on_by(path, op_gen)
+        };
+        let clash = match kind {
+            Kind::Folder => file(),
+            _ => self.folders.is_on_by(path, op_gen),
+        };
+        clash && self.remove_under_at(path, op_gen)
     }
 
     pub fn next_gen(&mut self) -> u64 {
@@ -235,7 +264,7 @@ impl LiveIndex {
     }
 
     pub fn apply_walk(&mut self, scan_gen: u64, scan: Scan) -> Vec<PathBuf> {
-        self.set_rules(Arc::new(scan.filter));
+        self.rules = Arc::new(scan.filter);
         let at = match self.first {
             FirstScan::Walking(g) => Some(g),
             FirstScan::Reading(g) => Some(Some(g)),
@@ -244,24 +273,24 @@ impl LiveIndex {
         if at.is_some_and(|g| g.is_none_or(|a| a <= scan_gen)) {
             self.first = FirstScan::Reading(scan_gen);
         }
-        let folders: HashSet<PathBuf> = scan.folders.into_iter().collect();
-        let others: HashSet<PathBuf> = scan.others.into_iter().collect();
-        for (paths, is_dir) in [(&folders, true), (&others, false)] {
-            for path in paths {
-                self.put(path.clone(), is_dir, scan_gen, Found::Seen(None));
-            }
+        let seen = Kinds {
+            notes: scan.notes.iter().map(|n| n.path.clone()).collect(),
+            folders: scan.folders.into_iter().collect(),
+            others: scan.others.into_iter().collect(),
+        };
+        self.drop_left_out(&seen);
+        for path in &seen.folders {
+            self.file(Kind::Folder, path.clone(), scan_gen, Found::Seen(None));
         }
-        self.folders.keep_seen(scan_gen, &folders);
-        self.others.keep_seen(scan_gen, &others);
+        for path in &seen.others {
+            self.file(Kind::Other, path.clone(), scan_gen, Found::Seen(None));
+        }
+        self.folders.keep_seen(scan_gen, &seen.folders);
+        self.others.keep_seen(scan_gen, &seen.others);
         let mut files = Vec::new();
-        for note in scan.notes {
-            self.put(
-                note.path.clone(),
-                false,
-                scan_gen,
-                Found::Seen(note.modified),
-            );
-            files.push(note.path);
+        for Listed { path, modified } in scan.notes {
+            files.push(path.clone());
+            self.file(Kind::Note, path, scan_gen, Found::Seen(modified));
         }
         self.unread_first(files)
     }
@@ -278,7 +307,7 @@ impl LiveIndex {
         let mut notes = Vec::new();
         for file in arrivals.files.iter().chain(&arrivals.others) {
             changed |= self.put(file.clone(), false, g, Found::Seen(None));
-            if self.kind(file, false) == Some(Kind::Note) {
+            if self.kind(file, false) == Kind::Note {
                 notes.push(file.clone());
             }
         }
@@ -296,20 +325,23 @@ impl LiveIndex {
         let (mut out, mut reread) = (Arrivals::default(), Vec::new());
         let moving = self.take_moving(from, to, g);
         let changed = !moving.is_empty();
+        for (_, next, _) in &moving {
+            if self.shown_at(next).is_some() {
+                self.write(next.clone(), g, State::Gone);
+            }
+        }
         for (was, next, found) in moving {
             let is_dir = was == Kind::Folder;
-            if !self.scope.holds(&next) {
+            let kind = self.kind(&next, is_dir);
+            if kind == Kind::Outside {
                 out.add(was, next);
                 continue;
             }
-            if self.shown_at(&next).is_some() {
-                self.write(next.clone(), g, State::Gone);
-            }
             let unread = matches!(found, Found::Seen(_));
-            if unread && self.kind(&next, is_dir) == Some(Kind::Note) {
+            if unread && kind == Kind::Note {
                 reread.push(next.clone());
             }
-            self.put(next, is_dir, g, found);
+            self.file(kind, next, g, found);
         }
         if changed && from != to {
             self.moved.push((from.to_path_buf(), to.to_path_buf()));

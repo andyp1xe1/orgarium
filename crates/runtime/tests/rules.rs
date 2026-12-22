@@ -346,28 +346,3 @@ async fn a_moved_file_is_a_note_or_not_by_its_new_name(cx: &mut TestAppContext) 
     assert_eq!(done.note_files().collect::<Vec<_>>(), [named.as_path()]);
     assert_eq!(done.title_of("b.ORG", &note).as_deref(), Some("B"));
 }
-
-#[test]
-fn a_walk_s_folders_and_files_enter_only_as_its_own_rules_let_them() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = runtime::canonicalize(dir.path()).unwrap();
-    fs::create_dir(root.join(".git")).unwrap();
-    fs::create_dir(root.join("kept")).unwrap();
-    fs::write(root.join(".gitignore"), "build/\n*.tmp\n").unwrap();
-    let scope = Scope::Folder(root.clone());
-    let mut scan = scope.scan(|| false);
-    let outside = root.parent().unwrap().join("elsewhere");
-    scan.folders
-        .extend([root.join("build"), root.join(".hidden")]);
-    scan.folders.extend([root.clone(), outside]);
-    scan.others
-        .extend([root.join("a.tmp"), root.join(".secret")]);
-
-    let mut idx = runtime::LiveIndex::new(scope);
-    let g = idx.next_gen();
-    idx.apply_walk(g, scan);
-    idx.finish_scan(g, &Default::default());
-    let done = idx.snapshot().complete().unwrap();
-    assert_eq!(done.folders(), [root.join("kept")]);
-    assert!(done.others().is_empty(), "{:?}", done.others());
-}

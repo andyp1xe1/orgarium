@@ -247,13 +247,13 @@ impl Notebook {
         let mut there = Arrivals::default();
         let mut changed = false;
         for path in paths {
-            if self.index.kind(path, false) != Some(Kind::Other) {
+            if self.index.kind(path, false) != Kind::Other {
                 continue;
             }
-            match path.exists() {
-                true if path.is_file() => there.others.push(path.clone()),
-                true => {}
-                false => changed |= self.index.remove_under(path),
+            if path.is_file() {
+                there.others.push(path.clone());
+            } else if !path.is_dir() || self.index.kind(path, true) != Kind::Folder {
+                changed |= self.index.remove_under(path);
             }
         }
         if self.index.arrived(&there).0 || changed {
@@ -327,7 +327,7 @@ impl Notebook {
     fn launch_refresh(&mut self, cx: &mut Context<Self>) {
         let batch: Vec<_> = std::mem::take(&mut self.pending_refresh)
             .into_iter()
-            .filter(|p| self.index.kind(p, false) == Some(Kind::Note))
+            .filter(|p| self.index.kind(p, false) == Kind::Note)
             .collect();
         if batch.is_empty() {
             self.refresh_task = None;

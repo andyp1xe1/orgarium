@@ -111,13 +111,13 @@ impl Scope {
                     continue;
                 };
                 match filter.kind(&path, kind.is_dir()) {
-                    Some(Kind::Folder) => {
+                    Kind::Folder => {
                         folders.push(path.clone());
                         stack.push(path);
                     }
-                    Some(Kind::Note) => notes.push(Listed::of(&entry, kind)),
-                    Some(Kind::Other) => others.push(path),
-                    None => {}
+                    Kind::Note => notes.push(Listed::of(&entry, kind)),
+                    Kind::Other => others.push(path),
+                    Kind::Left | Kind::Outside => {}
                 }
             }
         }
@@ -169,6 +169,8 @@ pub enum Kind {
     Note,
     Folder,
     Other,
+    Left,
+    Outside,
 }
 
 #[derive(Clone, Debug)]
@@ -180,20 +182,35 @@ pub struct Filter {
 }
 
 impl Filter {
-    pub fn kind(&self, path: &Path, is_dir: bool) -> Option<Kind> {
-        let named = || {
+    pub fn kind(&self, path: &Path, is_dir: bool) -> Kind {
+        if !self.scope.holds(path) {
+            return Kind::Outside;
+        }
+        let root = match &self.scope {
+            Scope::Loose(_) if is_dir => return Kind::Left,
+            Scope::Loose(_) => return Kind::Note,
+            Scope::Folder(root) => root,
+        };
+        let rel = path.strip_prefix(root).unwrap_or(path);
+        let hidden = || rel.iter().any(|c| c.to_string_lossy().starts_with('.'));
+        let left = match path == root {
+            true => !is_dir,
+            false => hidden() || self.ignored(path, is_dir),
+        };
+        let note = || {
             path.file_name()
                 .is_some_and(|n| crate::is_note(&n.to_string_lossy()))
         };
-        self.holds(path, is_dir).then(|| match is_dir {
+        match is_dir {
+            _ if left => Kind::Left,
             true => Kind::Folder,
-            false if matches!(self.scope, Scope::Loose(_)) || named() => Kind::Note,
+            false if note() => Kind::Note,
             false => Kind::Other,
-        })
+        }
     }
 
     pub fn covers(&self, path: &Path, is_dir: bool) -> bool {
-        matches!(self.kind(path, is_dir), Some(Kind::Note | Kind::Folder))
+        matches!(self.kind(path, is_dir), Kind::Note | Kind::Folder)
     }
 
     pub fn known(&self) -> bool {
@@ -201,18 +218,7 @@ impl Filter {
     }
 
     pub fn holds(&self, path: &Path, is_dir: bool) -> bool {
-        if !self.scope.holds(path) {
-            return false;
-        }
-        let Scope::Folder(root) = &self.scope else {
-            return !is_dir;
-        };
-        if path == root {
-            return is_dir;
-        }
-        let rel = path.strip_prefix(root).unwrap_or(path);
-        let hidden = rel.iter().any(|c| c.to_string_lossy().starts_with('.'));
-        !hidden && !self.ignored(path, is_dir)
+        !matches!(self.kind(path, is_dir), Kind::Left | Kind::Outside)
     }
 
     pub fn is_rule(&self, path: &Path) -> bool {

@@ -161,8 +161,12 @@ fn renaming_a_note_to_mixed_case_org_keeps_it_in_the_tree_and_keeps_its_extensio
     cx.run_until_parked();
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    assert!(mixed.exists(), "confirming unchanged stem renames nothing");
-    assert!(!under(&work, "meetings/Plan.org").exists());
+    let names: Vec<_> = fs::read_dir(work.join("meetings"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .filter(|n| n.to_string_lossy().starts_with("Plan"))
+        .collect();
+    assert_eq!(names, ["Plan.Org"], "an unchanged stem renames nothing");
 
     with_page_in(&frame, cx, |p, w, cx| p.start_rename_file(&mixed_id, w, cx));
     cx.run_until_parked();

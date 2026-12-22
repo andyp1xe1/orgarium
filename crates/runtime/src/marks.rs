@@ -15,9 +15,12 @@ impl Marks {
         changed
     }
 
-    pub fn put(&mut self, path: PathBuf, g: u64, floor: u64) -> bool {
-        let at = self.0.get(&path).map_or(floor, |(at, _)| (*at).max(floor));
-        at <= g && self.mark(path, g, true)
+    pub fn is_on_by(&self, path: &Path, g: u64) -> bool {
+        self.0.get(path).is_some_and(|(at, on)| *on && *at <= g)
+    }
+
+    pub fn put(&mut self, path: PathBuf, g: u64) -> bool {
+        self.0.get(&path).is_none_or(|(at, _)| *at <= g) && self.mark(path, g, true)
     }
 
     pub fn keep_seen(&mut self, op_gen: u64, seen: &HashSet<PathBuf>) {

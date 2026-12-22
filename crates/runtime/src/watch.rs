@@ -124,12 +124,13 @@ fn collect(
             return;
         }
         let is_dir = dir_kind || path.is_dir();
-        let maybe_dir = is_dir || (maybe_dir_gone && path.extension().is_none());
+        let as_file = filter.holds(&path, false);
+        let maybe_dir = is_dir || (maybe_dir_gone && (path.extension().is_none() || !as_file));
         if maybe_dir && filter.holds(&path, true) {
             *rescan = true;
             return;
         }
-        if !is_dir && filter.holds(&path, false) {
+        if as_file {
             paths.insert(path);
         }
     }
