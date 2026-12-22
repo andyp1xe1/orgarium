@@ -116,6 +116,29 @@ fn a_folder_made_again_is_listed_though_a_note_in_it_changed_since() {
 }
 
 #[test]
+fn a_first_walk_gives_way_to_what_changed_since_it_began() {
+    let root = PathBuf::from("/nb");
+    let (a, b, new) = (root.join("a.org"), root.join("b.org"), root.join("new.org"));
+    let (sub, inside) = (root.join("sub"), under(&root, "sub/in.org"));
+    let open = Scope::Folder(root.clone()).filter();
+    let mut idx = LiveIndex::new(Scope::Folder(root));
+    let g = idx.next_gen();
+    idx.begin_scan(g);
+    idx.upsert(a.clone(), note(&a));
+    idx.upsert(new.clone(), note(&new));
+    let last = idx.take_delta().snapshot;
+    idx.remove_under(&sub);
+    idx.apply_walk(g, walk(&open, &[&a, &b, &inside], &[&sub], &[]));
+    let change = idx.take_delta();
+    check_delta(&last, &change).unwrap();
+    assert_eq!(change.added, std::slice::from_ref(&b));
+    assert!(change.updated.is_empty(), "what was read stays read");
+    assert_eq!(held(&idx, &new), Some(Kind::Note));
+    assert_eq!(held(&idx, &sub), None);
+    assert_eq!(held(&idx, &inside), None);
+}
+
+#[test]
 fn a_move_replaces_what_was_there_whatever_either_was() {
     let dir = tempfile::tempdir().unwrap();
     let root = runtime::canonicalize(dir.path()).unwrap();

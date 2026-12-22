@@ -109,6 +109,34 @@ impl Entries {
         changed
     }
 
+    pub fn list(&mut self, g: u64, listed: Vec<(PathBuf, State)>) {
+        let all_newer = self.floor <= g && self.map.values().all(|(at, _)| *at > g);
+        if !all_newer {
+            for (path, state) in listed {
+                self.set(path, g, state);
+            }
+            return;
+        }
+        let newer = std::mem::take(&mut self.map);
+        let known = newer.iter().filter(|(_, (_, state))| state.is_note());
+        for (path, (_, state)) in known {
+            (self.dirty.entry(path.clone())).or_insert_with(|| Some(state.clone()));
+        }
+        let mut fresh: BTreeMap<_, _> = (listed.iter())
+            .filter(|(_, state)| state.is_note())
+            .map(|(path, _)| (path.clone(), None))
+            .collect();
+        fresh.append(&mut self.dirty);
+        self.dirty = fresh;
+        self.map = listed
+            .into_iter()
+            .map(|(p, state)| (p, (g, state)))
+            .collect();
+        for (path, (at, state)) in newer {
+            self.set(path, at, state);
+        }
+    }
+
     fn files_above(&self, path: &Path, g: u64) -> Option<Vec<PathBuf>> {
         let mut files = Vec::new();
         for dir in path.ancestors().skip(1).take_while(|d| *d != self.root) {

@@ -145,17 +145,12 @@ impl LiveIndex {
         if self.first == FirstScan::Walking {
             self.first = FirstScan::Reading;
         }
-        for folder in scan.folders {
-            self.entries.set(folder, scan_gen, State::Folder);
-        }
-        for other in scan.others {
-            self.entries.set(other, scan_gen, State::Other);
-        }
         let files = scan.notes.iter().map(|n| n.path.clone()).collect();
-        for note in scan.notes {
-            let listed = State::Listed(note.modified);
-            self.entries.set(note.path, scan_gen, listed);
-        }
+        let folders = scan.folders.into_iter().map(|p| (p, State::Folder));
+        let others = scan.others.into_iter().map(|p| (p, State::Other));
+        let notes = scan.notes.into_iter();
+        let notes = notes.map(|n| (n.path, State::Listed(n.modified)));
+        (self.entries).list(scan_gen, folders.chain(others).chain(notes).collect());
         let rules = &self.rules;
         self.entries.drop_if(scan_gen, |path, at, kind| {
             let unlisted = at < scan_gen && kind != Kind::Note;
