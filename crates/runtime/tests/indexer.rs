@@ -7,7 +7,6 @@ use runtime::{
     CanonicalPath, DiskState, DocumentStore, IndexChanged, Input, LiveIndex, NoteReader, Notebook,
     WatchEvent, WatchSource, hash_bytes,
 };
-use std::collections::HashSet;
 use std::fs;
 use std::sync::{Arc, Mutex};
 use testkit::under;
@@ -45,13 +44,12 @@ fn live_index_pure_generation_ordering_and_pruning() {
     assert_eq!(snap.title_of("file:a.org", &a).as_deref(), Some("Live A"));
     assert_eq!(snap.title_of("file:b.org", &a).as_deref(), Some("B"));
 
-    let seen: HashSet<_> = [b.clone()].into_iter().collect();
-    assert!(idx.finish_scan(scan_gen, &seen));
+    assert!(idx.finish_scan(scan_gen));
     let snap = idx.snapshot();
     assert_eq!(snap.complete().unwrap().notes().len(), 2);
 
-    assert!(idx.remove(b.clone()));
-    assert!(!idx.remove(b));
+    assert!(idx.remove_under(&b));
+    assert!(!idx.remove_under(&b));
     assert_eq!(idx.snapshot().read_so_far().len(), 1);
 }
 
@@ -68,12 +66,18 @@ fn deleted_note_stays_gone_when_older_refresh_arrives_after_scan() {
     assert!(idx.upsert(b.clone(), notes_b));
 
     let old_refresh_gen = idx.next_gen();
+    let listed = notebook::Listed {
+        path: b.clone(),
+        modified: None,
+    };
     let scan_gen = idx.next_gen();
-    idx.apply_walk(scan_gen, walked(idx.snapshot().root(), &[]));
+    idx.apply_walk(
+        scan_gen,
+        walked(idx.snapshot().root(), std::slice::from_ref(&listed)),
+    );
 
     assert!(idx.apply_changes(scan_gen, vec![], vec![a.clone()]));
-    let seen: HashSet<_> = [b.clone()].into_iter().collect();
-    assert!(idx.finish_scan(scan_gen, &seen));
+    assert!(idx.finish_scan(scan_gen));
     assert_eq!(idx.snapshot().title_of("file:a.org", &b), None);
 
     assert!(!idx.apply_changes(old_refresh_gen, vec![(a.clone(), notes_a)], vec![]));

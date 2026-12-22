@@ -481,7 +481,7 @@ fn a_move_and_removal_in_one_change_leaves_no_stale_key() {
     };
     idx.apply_walk(scan, runtime::test_support::walked(&work, &[found]));
     idx.apply_changes(scan, vec![(a.clone(), vec![note])], Vec::new());
-    idx.finish_scan(scan, &std::collections::HashSet::from([a.clone()]));
+    idx.finish_scan(scan);
     let start = idx.take_delta().snapshot;
     with_page(&frame, cx, |p, cx| {
         p.snapshot = start;

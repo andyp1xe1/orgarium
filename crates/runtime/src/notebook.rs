@@ -9,7 +9,7 @@ use crate::watch::{
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Priority, Subscription, Task};
 use notebook::{Complete, Filter, Index, Kind, Note, Scope, notes_in, notes_read};
 use org_model::Document;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -127,10 +127,6 @@ impl Notebook {
 
     pub(crate) fn rules(&self) -> &Filter {
         self.index.rules()
-    }
-
-    pub(crate) fn was_folder(&self, gone: &Path) -> bool {
-        self.index.held(gone) == Some(Kind::Folder)
     }
 
     pub fn update_from_doc(
@@ -251,14 +247,11 @@ impl Notebook {
         let mut there = Arrivals::default();
         let mut changed = false;
         for path in paths {
-            let kind = self.index.kind(path, false);
-            if kind == Kind::Note {
-                continue;
-            }
-            if kind == Kind::Other && path.is_file() {
-                there.others.push(path.clone());
-            } else if !path.is_dir() || self.index.kind(path, true) != Kind::Folder {
-                changed |= self.index.remove_under(path);
+            match self.index.kind(path, false) {
+                Kind::Note => {}
+                Kind::Other if path.is_file() => there.others.push(path.clone()),
+                _ if path.is_dir() && self.index.kind(path, true) == Kind::Folder => {}
+                _ => changed |= self.index.remove_under(path),
             }
         }
         if self.index.arrived(&there).0 || changed {
@@ -295,17 +288,11 @@ impl Notebook {
             }) else {
                 return;
             };
-            let mut seen: HashSet<PathBuf> = files.iter().cloned().collect();
             for chunk in files.chunks(batch_size) {
                 if cancel.load(Ordering::Acquire) {
                     return;
                 }
-                let Reads {
-                    parsed, removed, ..
-                } = read_and_parse(chunk.to_vec(), &bg, &cancel).await;
-                removed.iter().for_each(|g| {
-                    seen.remove(g);
-                });
+                let (parsed, removed) = read_and_parse(chunk.to_vec(), &bg, &cancel).await;
                 if cancel.load(Ordering::Acquire)
                     || this
                         .update(cx, |nb, cx| {
@@ -321,7 +308,7 @@ impl Notebook {
             if !cancel.load(Ordering::Acquire) {
                 let _ = this.update(cx, |nb, cx| {
                     nb.scan_task = None;
-                    if nb.index.finish_scan(scan_gen, &seen) {
+                    if nb.index.finish_scan(scan_gen) {
                         nb.publish(cx);
                     }
                 });
@@ -345,18 +332,11 @@ impl Notebook {
         self.refresh_task = Some(cx.spawn(async move |this, cx| {
             let cancel = Arc::new(AtomicBool::new(false));
             let _guard = CancelOnDrop(Arc::clone(&cancel));
-            let Reads {
-                parsed,
-                removed,
-                missing,
-            } = read_and_parse(batch, &cx.background_executor().clone(), &cancel).await;
+            let (parsed, removed) =
+                read_and_parse(batch, &cx.background_executor().clone(), &cancel).await;
             if !cancel.load(Ordering::Acquire) {
                 let _ = this.update(cx, |nb, cx| {
-                    let mut changed = nb.index.apply_changes(refresh_gen, parsed, removed);
-                    for path in missing {
-                        changed |= nb.index.remove_under_at(&path, refresh_gen);
-                    }
-                    if changed {
+                    if nb.index.apply_changes(refresh_gen, parsed, removed) {
                         nb.publish(cx);
                     }
                     nb.launch_refresh(cx);
@@ -407,40 +387,28 @@ impl Notebook {
     }
 }
 
-#[derive(Default)]
-struct Reads {
-    parsed: Vec<(PathBuf, Vec<Note>)>,
-    removed: Vec<PathBuf>,
-    missing: Vec<PathBuf>,
-}
-
 async fn read_and_parse(
     paths: Vec<PathBuf>,
     bg: &gpui::BackgroundExecutor,
     cancel: &Arc<AtomicBool>,
-) -> Reads {
+) -> (Vec<(PathBuf, Vec<Note>)>, Vec<PathBuf>) {
     let rc = Arc::clone(cancel);
-    let (raw, removed, missing) = unblock(bg, move || {
-        let (mut raw, mut removed, mut missing) = (Vec::new(), Vec::new(), Vec::new());
+    let (raw, removed) = unblock(bg, move || {
+        let (mut raw, mut removed) = (Vec::new(), Vec::new());
         for path in paths {
             if rc.load(Ordering::Acquire) {
                 break;
             }
             match read_retrying(&path) {
                 Ok((src, modified)) => raw.push((path, src, modified)),
-                Err(e) => {
-                    if e.kind() == ErrorKind::NotFound {
-                        missing.push(path.clone());
-                    }
-                    removed.push(path);
-                }
+                Err(_) => removed.push(path),
             }
         }
-        (raw, removed, missing)
+        (raw, removed)
     })
     .await;
     if cancel.load(Ordering::Acquire) {
-        return Reads::default();
+        return (Vec::new(), Vec::new());
     }
     let pc = Arc::clone(cancel);
     let parsed = bg
@@ -451,11 +419,7 @@ async fn read_and_parse(
                 .collect()
         })
         .await;
-    Reads {
-        parsed,
-        removed,
-        missing,
-    }
+    (parsed, removed)
 }
 
 fn read_retrying(path: &Path) -> std::io::Result<(String, Option<SystemTime>)> {

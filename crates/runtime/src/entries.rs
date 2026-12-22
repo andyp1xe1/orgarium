@@ -1,5 +1,7 @@
 use notebook::{Kind, Note};
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -10,8 +12,8 @@ pub(crate) type Shared = Vec<Arc<Note>>;
 pub(crate) enum State {
     Listed(Option<SystemTime>),
     Read(Shared),
-    Folder,
     Other,
+    Folder,
     Gone,
 }
 
@@ -19,140 +21,166 @@ impl State {
     pub fn kind(&self) -> Option<Kind> {
         match self {
             State::Listed(_) | State::Read(_) => Some(Kind::Note),
-            State::Folder => Some(Kind::Folder),
             State::Other => Some(Kind::Other),
+            State::Folder => Some(Kind::Folder),
             State::Gone => None,
         }
     }
 
-    pub fn note(&self) -> Option<&Self> {
-        (self.kind() == Some(Kind::Note)).then_some(self)
+    fn is_note(&self) -> bool {
+        self.kind() == Some(Kind::Note)
+    }
+
+    fn is_file(&self) -> bool {
+        matches!(self.kind(), Some(Kind::Note | Kind::Other))
+    }
+
+    fn tells_nothing_new(&self, next: &State) -> bool {
+        let read = matches!((self, next), (State::Read(_), State::Listed(_)));
+        *self != State::Gone && (read || self == next)
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(crate) struct Entries {
+    root: PathBuf,
     map: BTreeMap<PathBuf, (u64, State)>,
     floor: u64,
     dirty: BTreeMap<PathBuf, Option<State>>,
 }
 
 impl Entries {
-    pub fn iter(&self) -> impl Iterator<Item = (&PathBuf, u64, &State)> {
-        self.map.iter().map(|(p, (at, state))| (p, *at, state))
+    pub fn new(root: PathBuf) -> Self {
+        Self {
+            root,
+            map: BTreeMap::new(),
+            floor: 0,
+            dirty: BTreeMap::new(),
+        }
     }
 
-    pub fn get(&self, path: &Path) -> Option<(u64, &State)> {
-        self.map.get(path).map(|(at, state)| (*at, state))
-    }
-
-    pub fn held(&self, path: &Path) -> Option<Kind> {
-        self.get(path).and_then(|(_, state)| state.kind())
-    }
-
-    pub fn is_read(&self, path: &Path) -> bool {
-        matches!(self.get(path), Some((_, State::Read(_))))
+    pub fn iter(&self) -> impl Iterator<Item = (&PathBuf, &State)> {
+        self.map.iter().map(|(path, (_, state))| (path, state))
     }
 
     pub fn note(&self, path: &Path) -> Option<&State> {
-        self.get(path).and_then(|(_, state)| state.note())
-    }
-
-    fn write(&mut self, path: PathBuf, g: u64, next: State) {
-        let noted = next.note().is_some() || self.note(&path).is_some();
-        if noted && !self.dirty.contains_key(&path) {
-            let before = self.note(&path).cloned();
-            self.dirty.insert(path.clone(), before);
-        }
-        self.map.insert(path, (g, next));
+        let (_, state) = self.map.get(path)?;
+        state.is_note().then_some(state)
     }
 
     pub fn set(&mut self, path: PathBuf, g: u64, next: State) -> bool {
         if self.floor > g {
             return false;
         }
-        let was = match self.map.get_mut(&path) {
-            Some((at, _)) if *at > g => return false,
-            Some((at, state)) if *state == next => {
-                *at = g;
-                return false;
+        let (mut held, mut replaced) = (false, Vec::new());
+        let from = (Bound::Included(path.as_path()), Bound::Unbounded);
+        let within = self.map.range_mut::<Path, _>(from);
+        for (p, (at, state)) in within.take_while(|(p, _)| p.starts_with(&path)) {
+            if *p == path {
+                if *at > g {
+                    return false;
+                }
+                if state.tells_nothing_new(&next) {
+                    *at = g;
+                    return false;
+                }
+                held = *state != State::Gone;
+            } else if next == State::Folder {
+                break;
+            } else if *state != State::Gone {
+                match *at > g {
+                    true if next.is_file() => return false,
+                    true => {}
+                    false => replaced.push(p.clone()),
+                }
             }
-            Some((_, state)) => state.kind(),
-            None => None,
-        };
-        let changed = was.is_some() || next != State::Gone;
+        }
+        if next != State::Gone {
+            match self.files_above(&path, g) {
+                Some(files) => replaced.extend(files),
+                None => return false,
+            }
+        }
+        let changed = held || next != State::Gone || !replaced.is_empty();
+        for path in replaced {
+            self.write(path, g, State::Gone);
+        }
         self.write(path, g, next);
         changed
     }
 
-    pub fn set_file(&mut self, path: PathBuf, g: u64, next: State) -> bool {
-        let is_file = match self.get(&path) {
-            _ if self.floor > g => return false,
-            Some((at, _)) if at > g => return false,
-            Some((_, state)) => matches!(state.kind(), Some(Kind::Note | Kind::Other)),
-            None => false,
-        };
-        let mut under = Vec::new();
-        if !is_file {
-            under.extend(self.under(&path).map(|(p, at, _)| (p.clone(), at)));
+    fn files_above(&self, path: &Path, g: u64) -> Option<Vec<PathBuf>> {
+        let mut files = Vec::new();
+        for dir in path.ancestors().skip(1).take_while(|d| *d != self.root) {
+            match self.map.get(dir) {
+                Some((at, State::Folder)) if *at <= g => break,
+                None | Some((_, State::Folder)) => {}
+                Some((at, _)) if *at > g => return None,
+                Some((_, state)) if state.is_file() => files.push(dir.to_path_buf()),
+                Some(_) => {}
+            }
         }
-        if under.iter().any(|(_, at)| *at > g) {
-            return false;
-        }
-        let cleared = !under.is_empty();
-        for (p, _) in under {
-            self.write(p, g, State::Gone);
-        }
-        self.set(path, g, next) | cleared
+        Some(files)
     }
 
-    fn under<'a>(&'a self, path: &'a Path) -> impl Iterator<Item = (&'a PathBuf, u64, &'a State)> {
-        let under = self.map.range(path.to_path_buf()..);
-        (under.take_while(move |(p, _)| p.starts_with(path)))
-            .filter(|(_, (_, state))| *state != State::Gone)
-            .map(|(p, (at, state))| (p, *at, state))
-    }
-
-    pub fn take_under(&mut self, path: &Path, g: u64) -> Vec<(PathBuf, State)> {
-        let there: Vec<(PathBuf, State)> = (self.under(path))
-            .filter(|(_, at, _)| *at <= g)
-            .map(|(p, _, state)| (p.clone(), state.clone()))
+    pub fn take(&mut self, path: &Path, g: u64) -> Vec<(PathBuf, State)> {
+        let within = (Bound::Included(path), Bound::Unbounded);
+        let taken = (self.map.range::<Path, _>(within))
+            .take_while(|(p, _)| p.starts_with(path))
+            .filter(|(_, (at, state))| *at <= g && *state != State::Gone)
+            .map(|(p, (_, state))| (p.clone(), state.clone()))
             .collect();
-        for (p, _) in &there {
-            self.write(p.clone(), g, State::Gone);
-        }
-        there
-    }
-
-    pub fn vanish(&mut self, path: &Path, g: u64) -> Vec<(PathBuf, State)> {
-        let there = self.take_under(path, g);
         self.set(path.to_path_buf(), g, State::Gone);
-        there
+        taken
     }
 
-    pub fn drop_at(&mut self, g: u64, gone: impl Fn(&Path, u64, Kind) -> bool) {
-        let gone: Vec<(PathBuf, u64)> = (self.iter())
-            .filter(|(p, at, state)| state.kind().is_some_and(|kind| gone(p, *at, kind)))
-            .map(|(p, at, _)| (p.clone(), at))
+    pub fn drop_if(&mut self, g: u64, gone: impl Fn(&Path, u64, Kind) -> bool) {
+        let gone: Vec<(PathBuf, u64)> = (self.map.iter())
+            .filter(|(p, (at, state))| state.kind().is_some_and(|kind| gone(p, *at, kind)))
+            .map(|(p, (at, _))| (p.clone(), *at))
             .collect();
         for (path, at) in gone {
             self.write(path, at.max(g), State::Gone);
         }
     }
 
-    pub fn finish(&mut self, g: u64, kept: impl Fn(&Path, &State) -> bool) -> bool {
+    pub fn finish(&mut self, g: u64) -> bool {
         self.floor = self.floor.max(g);
-        let pruned: Vec<PathBuf> = (self.iter())
-            .filter(|(p, at, state)| *at <= g && !kept(p, state))
-            .map(|(p, _, _)| p.clone())
+        let unseen: Vec<PathBuf> = (self.map.iter())
+            .filter(|(_, (at, state))| match state {
+                State::Gone | State::Listed(_) => *at <= g,
+                _ => *at < g,
+            })
+            .map(|(p, _)| p.clone())
             .collect();
         let mut changed = false;
-        for path in pruned {
-            changed |= self.held(&path).is_some();
+        for path in unseen {
+            changed |= self.map[&path].1 != State::Gone;
             self.write(path.clone(), g, State::Gone);
             self.map.remove(&path);
         }
         changed
+    }
+
+    fn write(&mut self, path: PathBuf, g: u64, next: State) {
+        let noted = next.is_note();
+        let mut keep = |path: &PathBuf, before| {
+            self.dirty.entry(path.clone()).or_insert(before);
+        };
+        match self.map.entry(path) {
+            Entry::Vacant(entry) => {
+                if noted {
+                    keep(entry.key(), None);
+                }
+                entry.insert((g, next));
+            }
+            Entry::Occupied(mut entry) => {
+                let (_, before) = entry.insert((g, next));
+                if noted || before.is_note() {
+                    keep(entry.key(), Some(before).filter(State::is_note));
+                }
+            }
+        }
     }
 
     pub fn take_dirty(&mut self) -> BTreeMap<PathBuf, Option<State>> {

@@ -224,9 +224,9 @@ impl DocumentStore {
     pub fn notify_watch_event(&mut self, event: &WatchEvent, cx: &mut Context<Self>) {
         let targets: Vec<_> = match event {
             WatchEvent::Rescan => self.docs.keys().cloned().collect(),
-            WatchEvent::Changed(paths) => paths
-                .iter()
-                .filter_map(|p| self.docs.get_key_value(p.as_path()).map(|(k, _)| k.clone()))
+            WatchEvent::Changed(paths) => (self.docs.keys())
+                .filter(|doc| paths.iter().any(|p| doc.as_path().starts_with(p)))
+                .cloned()
                 .collect(),
         };
         for path in targets {

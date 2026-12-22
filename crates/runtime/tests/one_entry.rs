@@ -5,7 +5,7 @@ use notify::event::{Event, EventKind, RemoveKind};
 use runtime::test_support::IoPause;
 use runtime::test_support::delta::check_delta;
 use runtime::{Arrivals, DocumentStore, LiveIndex, Notebook, WATCH_DEBOUNCE, WatchSource};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use testkit::{Rng, cases, under};
@@ -39,7 +39,18 @@ fn scanned(idx: &mut LiveIndex, scan: Scan) {
     let files = idx.apply_walk(g, scan);
     let parsed = files.iter().map(|p| (p.clone(), note(p))).collect();
     idx.apply_changes(g, parsed, Vec::new());
-    idx.finish_scan(g, &files.into_iter().collect());
+    idx.finish_scan(g);
+}
+
+fn held(idx: &LiveIndex, path: &Path) -> Option<Kind> {
+    let snap = idx.snapshot();
+    if snap.folders_so_far().iter().any(|f| f == path) {
+        Some(Kind::Folder)
+    } else if snap.entry(path).is_some() {
+        Some(Kind::Note)
+    } else {
+        snap.taken(path).then_some(Kind::Other)
+    }
 }
 
 fn folders(paths: &[&Path]) -> Arrivals {
@@ -60,16 +71,48 @@ fn a_path_is_what_its_newest_change_says() {
     let late = idx.next_gen();
     idx.arrived(&folders(&[&x]));
     idx.apply_changes(late, vec![(x.clone(), note(&x))], vec![]);
-    assert_eq!(idx.held(&x), Some(Kind::Folder), "a late read is refused");
+    assert_eq!(held(&idx, &x), Some(Kind::Folder), "a late read is refused");
 
     idx.upsert(inside.clone(), note(&inside));
     idx.upsert(x.clone(), note(&x));
-    assert_eq!(idx.held(&x), Some(Kind::Note));
-    assert_eq!(idx.held(&inside), None, "a note holds nothing under it");
+    assert_eq!(held(&idx, &x), Some(Kind::Note));
+    assert_eq!(held(&idx, &inside), None, "a note holds nothing under it");
 
     idx.arrived(&folders(&[&x.join("deep")]));
-    assert_eq!(idx.held(&x), Some(Kind::Folder));
-    assert_eq!(idx.held(&x.join("deep")), Some(Kind::Folder));
+    assert_eq!(held(&idx, &x), Some(Kind::Folder));
+    assert_eq!(held(&idx, &x.join("deep")), Some(Kind::Folder));
+}
+
+#[test]
+fn a_refused_report_changes_nothing_else() {
+    let root = PathBuf::from("/nb");
+    let (x, inside) = (root.join("x.org"), under(&root, "x.org/in.org"));
+    let open = Scope::Folder(root.clone()).filter();
+    let mut idx = LiveIndex::new(Scope::Folder(root));
+    scanned(&mut idx, walk(&open, &[&x], &[], &[]));
+    let late = idx.next_gen();
+    idx.remove_under(&inside);
+    assert!(!idx.apply_changes(late, vec![(inside.clone(), note(&inside))], vec![]));
+    assert_eq!(held(&idx, &x), Some(Kind::Note));
+}
+
+#[test]
+fn a_folder_made_again_is_listed_though_a_note_in_it_changed_since() {
+    let root = PathBuf::from("/nb");
+    let (sub, a, b) = (
+        root.join("sub"),
+        under(&root, "sub/a.org"),
+        under(&root, "sub/b.org"),
+    );
+    let open = Scope::Folder(root.clone()).filter();
+    let mut idx = LiveIndex::new(Scope::Folder(root));
+    scanned(&mut idx, walk(&open, &[&a], &[&sub], &[]));
+    idx.remove_under(&sub);
+    let g = idx.next_gen();
+    idx.upsert(a.clone(), note(&a));
+    idx.apply_walk(g, walk(&open, &[&a, &b], &[&sub], &[]));
+    assert_eq!(held(&idx, &sub), Some(Kind::Folder));
+    assert_eq!(held(&idx, &b), Some(Kind::Note));
 }
 
 #[test]
@@ -79,13 +122,13 @@ fn a_move_replaces_what_was_there_whatever_either_was() {
     let (sub, a) = (root.join("sub"), under(&root, "sub/a.org"));
     let (dst, build) = (root.join("dst"), root.join("build"));
     let filter = rules(&root, "build/\n");
-    for (to, held) in [(&dst, Some(Kind::Folder)), (&build, None)] {
+    for (to, want) in [(&dst, Some(Kind::Folder)), (&build, None)] {
         let mut idx = LiveIndex::new(Scope::Folder(root.clone()));
         scanned(&mut idx, walk(&filter, &[&a], &[&sub], &[&dst, &build]));
         idx.moved(&sub, to);
-        assert_eq!(idx.held(to), held);
-        let note = held.map(|_| Kind::Note);
-        assert_eq!(idx.held(&to.join("a.org")), note);
+        assert_eq!(held(&idx, to), want);
+        let note = want.map(|_| Kind::Note);
+        assert_eq!(held(&idx, &to.join("a.org")), note);
     }
 }
 
@@ -100,7 +143,7 @@ fn an_older_walk_or_read_never_undoes_a_newer_one() {
     let older = idx.next_gen();
     scanned(&mut idx, walk(&allow, &[&a], &[], &[]));
     idx.apply_walk(older, walk(&hide, &[], &[], &[]));
-    assert_eq!(idx.held(&a), Some(Kind::Note));
+    assert_eq!(held(&idx, &a), Some(Kind::Note));
 
     let read = idx.next_gen();
     let g = idx.next_gen();
@@ -108,7 +151,7 @@ fn an_older_walk_or_read_never_undoes_a_newer_one() {
     let g = idx.next_gen();
     idx.apply_walk(g, walk(&allow, &[], &[], &[]));
     idx.apply_changes(read, vec![(a.clone(), note(&a))], vec![]);
-    assert_eq!(idx.held(&a), None, "read before the rules hid it");
+    assert_eq!(held(&idx, &a), None, "read before the rules hid it");
 }
 
 #[gpui::test]
@@ -185,16 +228,16 @@ fn no_path_is_ever_held_twice_or_under_a_file() {
                     let scan = walk(&open, &[&inside], &above, &[]);
                     let g = if rng.one_in(2) { late } else { idx.next_gen() };
                     idx.apply_walk(g, scan);
-                    idx.finish_scan(g, &HashSet::from([inside]));
+                    idx.finish_scan(g);
                 }
             }
             let change = idx.take_delta();
             check_delta(&last, &change).unwrap_or_else(|e| panic!("seed={seed} step={step}: {e}"));
             last = change.snapshot;
-            let held: Vec<PathBuf> = PATHS.iter().map(|p| under(&root, p)).collect();
-            for p in held.iter().filter(|p| idx.held(p).is_some()) {
+            let all: Vec<PathBuf> = PATHS.iter().map(|p| under(&root, p)).collect();
+            for p in all.iter().filter(|p| held(&idx, p).is_some()) {
                 let parent = p.ancestors().skip(1).take_while(|d| *d != root);
-                let mut files = parent.filter(|d| idx.held(d).is_some_and(|k| k != Kind::Folder));
+                let mut files = parent.filter(|d| held(&idx, d).is_some_and(|k| k != Kind::Folder));
                 assert_eq!(files.next(), None, "seed={seed} step={step}: over {p:?}");
             }
             let notes: BTreeSet<_> = last.listed().map(|e| e.path().to_path_buf()).collect();

@@ -1,7 +1,6 @@
 use notebook::{Entry, Index, Listed, Progress, Scope, notes_in};
 use runtime::test_support::walked;
 use runtime::{Arrivals, LiveIndex};
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -103,7 +102,7 @@ fn a_note_listed_but_unread_is_never_taken_for_one_read() {
         if late_read {
             idx.apply_changes(scan, vec![(a.clone(), parsed())], vec![]);
         }
-        idx.finish_scan(scan, &[a.clone()].into_iter().collect::<HashSet<_>>());
+        idx.finish_scan(scan);
         let snap = idx.snapshot();
         let notes: Vec<_> = (snap.read_so_far().iter())
             .map(|n| (n.path.clone(), n.modified))
@@ -129,7 +128,7 @@ fn a_note_listed_but_unread_is_never_taken_for_one_read() {
     let scan = idx.next_gen();
     idx.apply_walk(scan, walked(&root, &[listed(&a)]));
     idx.apply_changes(scan, vec![(a.clone(), parsed())], vec![]);
-    idx.finish_scan(scan, &[a.clone()].into_iter().collect());
+    idx.finish_scan(scan);
     let rescan = idx.next_gen();
     let b = root.join("b.org");
     idx.apply_walk(rescan, walked(&root, &[listed(&a), listed(&b)]));
@@ -170,7 +169,7 @@ fn a_note_listed_but_unread_is_never_taken_for_one_read() {
     idx.upsert_read(a.clone(), parsed(), Some(opened));
     idx.apply_walk(scan, walked(&root, &[listed(&a)]));
     idx.apply_changes(scan, vec![(a.clone(), parsed())], vec![]);
-    idx.finish_scan(scan, &[a.clone()].into_iter().collect());
+    idx.finish_scan(scan);
     let time = idx
         .snapshot()
         .read_so_far()
@@ -201,7 +200,7 @@ enum Op {
     Begin(u64),
     List(u64, &'static [&'static str]),
     Read(u64, &'static str),
-    Finish(u64, &'static [&'static str]),
+    Finish(u64),
     Arrive(&'static str),
     Move(&'static str, &'static str),
 }
@@ -215,7 +214,7 @@ const FIRST_SCANS: [(&str, &[(Op, Progress)]); 9] = [
         &[
             (Begin(1), Walking),
             (List(1, &[]), Found),
-            (Finish(1, &[]), Done),
+            (Finish(1), Done),
         ],
     ),
     (
@@ -225,7 +224,7 @@ const FIRST_SCANS: [(&str, &[(Op, Progress)]); 9] = [
             (List(1, &["a", "b"]), Found),
             (Read(1, "a"), Found),
             (Read(1, "b"), Found),
-            (Finish(1, &["a", "b"]), Done),
+            (Finish(1), Done),
         ],
     ),
     (
@@ -234,10 +233,10 @@ const FIRST_SCANS: [(&str, &[(Op, Progress)]); 9] = [
             (Begin(1), Walking),
             (Begin(2), Walking),
             (List(1, &["a"]), Walking),
-            (Finish(1, &["a"]), Walking),
+            (Finish(1), Walking),
             (List(2, &["a"]), Found),
             (Read(2, "a"), Found),
-            (Finish(2, &["a"]), Done),
+            (Finish(2), Done),
         ],
     ),
     (
@@ -247,10 +246,10 @@ const FIRST_SCANS: [(&str, &[(Op, Progress)]); 9] = [
             (List(1, &["a", "b"]), Found),
             (Read(1, "a"), Found),
             (Begin(2), Found),
-            (Finish(1, &["a"]), Found),
+            (Finish(1), Found),
             (List(2, &["a", "b"]), Found),
             (Read(2, "b"), Found),
-            (Finish(2, &["a", "b"]), Done),
+            (Finish(2), Done),
         ],
     ),
     (
@@ -259,9 +258,9 @@ const FIRST_SCANS: [(&str, &[(Op, Progress)]); 9] = [
             (Begin(3), Walking),
             (List(3, &["a"]), Found),
             (List(1, &["a", "b"]), Found),
-            (Finish(1, &["a"]), Found),
+            (Finish(1), Found),
             (Read(3, "a"), Found),
-            (Finish(3, &["a"]), Done),
+            (Finish(3), Done),
         ],
     ),
     (
@@ -271,7 +270,7 @@ const FIRST_SCANS: [(&str, &[(Op, Progress)]); 9] = [
             (List(1, &["a"]), Found),
             (Arrive("n"), Found),
             (Read(1, "a"), Found),
-            (Finish(1, &["a"]), CatchingUp),
+            (Finish(1), CatchingUp),
             (Read(9, "n"), Done),
         ],
     ),
@@ -281,15 +280,15 @@ const FIRST_SCANS: [(&str, &[(Op, Progress)]); 9] = [
             (Begin(1), Walking),
             (List(1, &["a"]), Found),
             (Read(1, "a"), Found),
-            (Finish(1, &["a"]), Done),
+            (Finish(1), Done),
             (Begin(5), Done),
             (List(5, &["a"]), Done),
             (Read(5, "a"), Done),
-            (Finish(5, &["a"]), Done),
+            (Finish(5), Done),
             (Begin(6), Done),
             (List(6, &["a", "b"]), CatchingUp),
             (Read(6, "b"), Done),
-            (Finish(6, &["a", "b"]), Done),
+            (Finish(6), Done),
         ],
     ),
     (
@@ -299,7 +298,7 @@ const FIRST_SCANS: [(&str, &[(Op, Progress)]); 9] = [
             (List(1, &["a", "b"]), Found),
             (Read(1, "a"), Found),
             (Move("b", "c"), Found),
-            (Finish(1, &["a"]), CatchingUp),
+            (Finish(1), CatchingUp),
             (Read(9, "c"), Done),
         ],
     ),
@@ -310,7 +309,7 @@ const FIRST_SCANS: [(&str, &[(Op, Progress)]); 9] = [
             (List(1, &["a", "b"]), Found),
             (Read(1, "a"), Found),
             (Move("b", "b.txt"), Found),
-            (Finish(1, &["a"]), Done),
+            (Finish(1), Done),
         ],
     ),
 ];
@@ -334,7 +333,7 @@ fn the_first_scan_ends_once_and_a_rescan_never_takes_back_a_read_notebook() {
                     idx.apply_walk(g, walked(&root, &found));
                 }
                 Read(g, name) => _ = idx.apply_changes(g, vec![(at(name), note(name))], vec![]),
-                Finish(g, names) => _ = idx.finish_scan(g, &names.iter().map(|n| at(n)).collect()),
+                Finish(g) => _ = idx.finish_scan(g),
                 Arrive(name) => {
                     _ = idx.arrived(&Arrivals {
                         files: vec![at(name)],

@@ -6,7 +6,7 @@ use runtime::test_support::walked;
 use runtime::{
     Arrivals, DocumentStore, IndexChanged, LiveIndex, Notebook, WatchEvent, WatchSource,
 };
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -57,13 +57,7 @@ fn scan_step(idx: &mut LiveIndex, scan: &mut Option<Scan>, rng: &mut Rng, root: 
         return true;
     };
     if s.listed.is_empty() || rng.one_in(4) {
-        let seen: HashSet<PathBuf> = s
-            .listed
-            .iter()
-            .filter(|p| !s.gone.contains(p))
-            .cloned()
-            .collect();
-        let changed = idx.finish_scan(s.at, &seen);
+        let changed = idx.finish_scan(s.at);
         *scan = None;
         return changed;
     }
@@ -87,7 +81,7 @@ fn mutate(idx: &mut LiveIndex, scan: &mut Option<Scan>, rng: &mut Rng, root: &Pa
             let notes = parsed(&path, &format!("T{}", rng.below(3)), rng.one_in(3));
             idx.upsert(path, notes)
         }
-        2 => idx.remove(pick_file(rng, root)),
+        2 => idx.remove_under(&pick_file(rng, root)),
         3 => {
             let files = vec![pick_file(rng, root)];
             let arrivals = Arrivals {

@@ -2,10 +2,11 @@
 use gpui::{AppContext, Entity, TestAppContext};
 use notebook::Scope;
 use notify::event::{CreateKind, Event, EventKind, ModifyKind, RemoveKind, RenameMode};
-use runtime::test_support::IoPause;
-use runtime::{DocumentStore, Notebook, WATCH_DEBOUNCE, WatchSource};
+use runtime::test_support::{IoPause, buf_reader};
+use runtime::{CanonicalPath, DocumentStore, Notebook, WATCH_DEBOUNCE, WatchSource, read_note};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use testkit::under;
 
 const GONE: EventKind = EventKind::Modify(ModifyKind::Name(RenameMode::From));
@@ -121,15 +122,19 @@ async fn a_vanished_path_is_what_the_index_held_not_what_its_name_suggests(
     let dir = tempfile::tempdir().unwrap();
     let root = runtime::canonicalize(dir.path()).unwrap();
     let (license, untold) = (root.join("LICENSE"), root.join("untold.org"));
+    let folder = root.join("brief");
     fs::write(&license, "").unwrap();
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("in.org"), "").unwrap();
     let (nb, tx) = open(Scope::Folder(root.clone()), cx);
-    assert_eq!(held(&nb, cx), std::slice::from_ref(&license));
+    assert_eq!(held(&nb, cx).len(), 3);
 
     fs::write(&untold, "").unwrap();
     fs::remove_file(&license).unwrap();
-    let removed = EventKind::Remove(RemoveKind::Any);
-    send(&tx, &[(removed, &license)], cx);
-    assert!(held(&nb, cx).is_empty(), "a file gone walks nothing again");
+    fs::remove_dir_all(&folder).unwrap();
+    let gone = EventKind::Remove(RemoveKind::Any);
+    send(&tx, &[(gone, &license), (gone, &folder)], cx);
+    assert!(held(&nb, cx).is_empty(), "nothing is walked again");
 }
 
 #[gpui::test]
@@ -148,4 +153,33 @@ async fn a_folder_that_vanishes_before_its_walk_lists_is_not_kept(cx: &mut TestA
     pause.release();
     cx.run_until_parked();
     assert!(held(&nb, cx).is_empty());
+}
+
+#[gpui::test]
+async fn an_open_note_hears_that_its_folder_is_gone(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
+    let folder = root.join("sub");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("a.org"), "text").unwrap();
+    let path = CanonicalPath::resolve(&folder.join("a.org")).unwrap();
+    let base = read_note(&path).unwrap();
+    let text = Arc::new(Mutex::new((0, "text".to_owned())));
+    let store = cx.new(|_| {
+        let mut store = DocumentStore::new();
+        store.register(path.clone(), base, 0, buf_reader(&text));
+        store
+    });
+    let (tx, rx) = async_channel::unbounded();
+    let scope = Scope::Folder(root.clone());
+    let source = WatchSource::Channel(rx);
+    let _nb = cx.update(|cx| Notebook::open(scope, store.clone(), source, cx));
+    cx.run_until_parked();
+    let phase = |cx: &mut TestAppContext| {
+        store.read_with(cx, |s, _| format!("{:?}", s.state(&path).unwrap().phase))
+    };
+    let before = phase(cx);
+    fs::rename(&folder, dir.path().join(".away")).unwrap();
+    send(&tx, &[(GONE, &folder)], cx);
+    assert_ne!(phase(cx), before);
 }

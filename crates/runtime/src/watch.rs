@@ -1,7 +1,6 @@
 use crate::notebook::Notebook;
 use gpui::{AsyncApp, WeakEntity};
 use notebook::{Scan, Scope};
-use notify::event::{CreateKind, ModifyKind, RemoveKind};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -112,28 +111,14 @@ fn collect(
     if matches!(ev.kind, EventKind::Access(_)) {
         return;
     }
-    let dir_kind = matches!(
-        ev.kind,
-        EventKind::Create(CreateKind::Folder) | EventKind::Remove(RemoveKind::Folder)
-    );
-    let maybe_dir_gone = matches!(
-        ev.kind,
-        EventKind::Modify(ModifyKind::Name(_)) | EventKind::Remove(RemoveKind::Any)
-    );
     let rules = nb.rules();
     for path in ev.paths {
-        if rules.is_rule(&path) {
+        let folder = rules.holds(&path, true);
+        if rules.is_rule(&path) || (folder && path.is_dir()) {
             *rescan = true;
             return;
         }
-        let is_dir = dir_kind || path.is_dir();
-        let vanished = !is_dir && maybe_dir_gone;
-        let kept_folder = is_dir && rules.holds(&path, true);
-        if kept_folder || (vanished && nb.was_folder(&path)) {
-            *rescan = true;
-            return;
-        }
-        if rules.holds(&path, false) || (vanished && rules.holds(&path, true)) {
+        if rules.holds(&path, false) || (folder && !path.exists()) {
             paths.insert(path);
         }
     }
