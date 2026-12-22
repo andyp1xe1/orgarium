@@ -2,6 +2,7 @@
 use gpui::{AppContext, TestAppContext};
 use notebook::{Complete, Entry, Progress, Scope, notes_in};
 use runtime::test_support::IoPause;
+use runtime::test_support::walked;
 use runtime::{
     CanonicalPath, DiskState, DocumentStore, IndexChanged, Input, LiveIndex, NoteReader, Notebook,
     WatchEvent, WatchSource, hash_bytes,
@@ -19,10 +20,7 @@ fn live_index_pure_generation_ordering_and_pruning() {
     let mut idx = LiveIndex::new(Scope::Folder(root));
 
     let scan_gen = idx.next_gen();
-    idx.apply_walk(
-        scan_gen,
-        runtime::test_support::walked(idx.snapshot().root(), &[]),
-    );
+    idx.apply_walk(scan_gen, walked(idx.snapshot().root(), &[]));
     assert!(idx.upsert(
         a.clone(),
         notes_in(&org_syntax::parse("#+title: Live A\n"), &a)
@@ -71,10 +69,7 @@ fn deleted_note_stays_gone_when_older_refresh_arrives_after_scan() {
 
     let old_refresh_gen = idx.next_gen();
     let scan_gen = idx.next_gen();
-    idx.apply_walk(
-        scan_gen,
-        runtime::test_support::walked(idx.snapshot().root(), &[]),
-    );
+    idx.apply_walk(scan_gen, walked(idx.snapshot().root(), &[]));
 
     assert!(idx.apply_changes(scan_gen, vec![], vec![a.clone()]));
     let seen: HashSet<_> = [b.clone()].into_iter().collect();
