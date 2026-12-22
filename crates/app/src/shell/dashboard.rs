@@ -181,6 +181,11 @@ impl Dashboard {
         self.settle_sort(cx);
     }
 
+    pub(super) fn visited(&mut self, cx: &mut Context<Self>) {
+        self.close_menu(cx);
+        self.draw(cx);
+    }
+
     fn draw(&mut self, cx: &mut Context<Self>) {
         let rows = self.rows();
         self.recent.update(cx, |l, cx| l.update_rows(&rows, cx));

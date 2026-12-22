@@ -25,8 +25,8 @@ pub(super) struct Recent {
     watched: HashMap<EntityId, Subscription>,
     scopes: HashMap<PathBuf, Scope>,
     fallback: HashMap<PathBuf, RecentMeta>,
-    /// Saved or moved since a fallback read, so read again once no notebook covers them.
     stale: HashSet<PathBuf>,
+    unplaced: HashSet<PathBuf>,
     moved: Vec<(PathBuf, PathBuf)>,
     reading: Option<(Vec<Lookup>, Task<()>)>,
     _events: [Subscription; 3],
@@ -44,7 +44,6 @@ struct Lookup {
 enum Live {
     Read(RecentMeta),
     Waiting(Option<SystemTime>),
-    Gone,
     Uncovered,
 }
 
@@ -66,6 +65,7 @@ impl Recent {
             scopes: HashMap::new(),
             fallback: HashMap::new(),
             stale: HashSet::new(),
+            unplaced: HashSet::new(),
             moved: Vec::new(),
             reading: None,
             _events,
@@ -87,24 +87,34 @@ impl Recent {
     fn on_config(&mut self, event: &ConfigChanged, cx: &mut Context<Self>) {
         if event.roots_changed() {
             let removed = event.before.notebooks().any(|r| event.root_removed(r));
-            self.scopes.retain(|_, scope| match scope {
-                Scope::Folder(repo) => !event.now.notebooks().any(|r| r.starts_with(&*repo)),
-                Scope::Loose(_) => !removed,
-            });
+            let may_differ = |scope: &Scope| match scope {
+                Scope::Folder(repo) => event.now.notebooks().any(|r| r.starts_with(repo)),
+                Scope::Loose(_) => removed,
+            };
+            let unplaced = self.scopes.iter().filter(|(_, scope)| may_differ(scope));
+            self.unplaced.extend(unplaced.map(|(path, _)| path.clone()));
             self.reading = None;
         }
         self.settle(cx);
     }
 
-    fn on_store(&mut self, event: &StoreEvent, cx: &mut Context<Self>) {
-        let StoreEvent::Saved { path, .. } = event else {
-            return;
-        };
-        let path = path.as_path();
+    fn on_index(&mut self, event: &IndexChanged, cx: &mut Context<Self>) {
+        for path in &event.removed {
+            self.mark_stale(path);
+        }
+        self.settle(cx);
+    }
+
+    fn mark_stale(&mut self, path: &Path) {
         if self.snapshot.entry(path).is_some() {
             self.stale.insert(path.to_path_buf());
-            self.reading
-                .take_if(|(asked, _)| asked.iter().any(|l| l.path == path));
+            (self.reading).take_if(|(asked, _)| asked.iter().any(|l| l.path == path));
+        }
+    }
+
+    fn on_store(&mut self, event: &StoreEvent, cx: &mut Context<Self>) {
+        if let StoreEvent::Saved { path, .. } = event {
+            self.mark_stale(path.as_path());
             self.settle(cx);
         }
     }
@@ -114,14 +124,12 @@ impl Recent {
         self.scopes.retain(|path, _| !moved(path));
         for entry in self.snapshot.entries() {
             if let Some(to) = change.apply(&entry.path).filter(|to| *to != entry.path) {
+                self.stale.insert(to.clone());
                 self.moved.push((entry.path.clone(), to));
             }
         }
         for (path, meta) in std::mem::take(&mut self.fallback) {
             if let Some(to) = change.apply(&path) {
-                if to != path {
-                    self.stale.insert(to.clone());
-                }
                 self.fallback.insert(to, meta);
             }
         }
@@ -134,6 +142,7 @@ impl Recent {
         self.scopes.retain(|p, _| shown.contains(p));
         self.fallback.retain(|p, _| shown.contains(p));
         self.stale.retain(|p| shown.contains(p));
+        self.unplaced.retain(|p| shown.contains(p));
         let notebooks = notebooks_holding(shown.iter().map(PathBuf::as_path), cx);
         self.watch(&notebooks, cx);
         let (roots, names, home) = (roots(cx), names(cx), notebook::home_dir());
@@ -144,7 +153,7 @@ impl Recent {
                 .map(|root| Scope::Folder(root.to_path_buf()))
                 .or_else(|| self.scopes.get(&path).cloned());
             let live = live(&path, scope.as_ref(), &notebooks, cx);
-            if matches!(live, Live::Read(_) | Live::Gone) {
+            if matches!(live, Live::Read(_)) {
                 self.fallback.remove(&path);
             } else if !self.fallback.contains_key(&path)
                 && let Some(told) = self.told(&path)
@@ -153,7 +162,7 @@ impl Recent {
             }
             let known = self.fallback.get(&path);
             let lookup = Lookup {
-                scope: scope.is_none(),
+                scope: listed.is_none() && (scope.is_none() || self.unplaced.contains(&path)),
                 meta: matches!(live, Live::Uncovered)
                     && (known.is_none() || self.stale.contains(&path)),
                 path: path.clone(),
@@ -163,7 +172,6 @@ impl Recent {
             }
             let (meta, read) = match (live, known) {
                 (Live::Read(meta), _) => (meta, true),
-                (Live::Gone, _) => (RecentMeta::default(), true),
                 (_, Some(meta)) => (meta.clone(), true),
                 (Live::Waiting(modified), None) => (
                     RecentMeta {
@@ -203,7 +211,7 @@ impl Recent {
     fn watch(&mut self, notebooks: &[Entity<Notebook>], cx: &mut Context<Self>) {
         (self.watched).retain(|id, _| notebooks.iter().any(|nb| nb.entity_id() == *id));
         for nb in notebooks {
-            let listen = || cx.subscribe(nb, |r, _, _: &IndexChanged, cx| r.settle(cx));
+            let listen = || cx.subscribe(nb, |r, _, e: &IndexChanged, cx| r.on_index(e, cx));
             self.watched.entry(nb.entity_id()).or_insert_with(listen);
         }
     }
@@ -246,6 +254,7 @@ impl Recent {
                         r.fallback.insert(path.clone(), meta);
                     }
                     if let Some(scope) = scope {
+                        r.unplaced.remove(&path);
                         r.scopes.insert(path, scope);
                     }
                 }
@@ -269,7 +278,7 @@ fn live(path: &Path, own: Option<&Scope>, notebooks: &[Entity<Notebook>], cx: &A
         let found = match snapshot.entry(path) {
             Some(Entry::Read(note)) => return Live::Read(note.into()),
             Some(Entry::Unread(listed)) => Live::Waiting(listed.modified),
-            None if snapshot.progress() == Progress::Read => Live::Gone,
+            None if snapshot.progress() == Progress::Read => continue,
             None => Live::Waiting(None),
         };
         if matches!(best, Live::Uncovered) {

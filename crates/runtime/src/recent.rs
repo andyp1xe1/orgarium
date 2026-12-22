@@ -3,6 +3,7 @@ use crate::io::{modified, unblock, write_state};
 use crate::path::{decode_path, encode_path};
 use gpui::{BackgroundExecutor, Task};
 use notebook::{Note, Scope};
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -42,7 +43,8 @@ impl RecentNotes {
     }
 
     pub fn changed(&mut self, change: notebook::PathChange) {
-        self.0.retain_mut(|n| change.follow(&mut n.path));
+        let mut seen = HashSet::new();
+        (self.0).retain_mut(|n| change.follow(&mut n.path) && seen.insert(n.path.clone()));
     }
 
     pub fn caret_of(&self, path: &Path) -> Option<usize> {

@@ -245,6 +245,55 @@ fn a_notebook_that_opens_and_closes_over_a_recent_note_never_blanks_it_and_reads
 }
 
 #[test]
+fn a_note_its_notebook_does_not_hold_is_read_from_disk_before_it_is_placed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let work = root.join("work");
+    let (a, b) = (write(&work.join("a.org"), "A"), work.join("b.org"));
+    fs::write(&b, b"#+title: caf\xe9\n").unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    for path in [&a, &b] {
+        let file = fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(old).unwrap();
+    }
+    let mut app = app();
+    let config = runtime::Config {
+        tabs: vec![folder(work.clone())],
+        ..Default::default()
+    };
+    app.update(|cx| set_config(config, cx));
+    list(&root, &[&a, &b], &app);
+    let scope = Scope::Folder(work.clone());
+    let notebook = app.update(|cx| acquire_notebook(scope, cx));
+    let (frame, cx) = home(&mut app);
+    let date = cx.update(|_, cx| entry(&b, cx).modified);
+    assert!(date.is_some(), "a note that is not UTF-8 keeps its date");
+    let list = frame.read_with(cx, |f, cx| match &f.shown {
+        Shown::Dashboard(d) => d.read(cx).recent.clone(),
+        _ => panic!("the window shows Home"),
+    });
+    list.update(cx, |_, cx| cx.emit(ui_kit::ListEvent::Sort(3)));
+    cx.run_until_parked();
+    let made = cx.update(|_, cx| super::files::create_named_note(work, "New".into(), cx));
+    cx.run_until_parked();
+    drop(made);
+    assert_eq!(
+        drawn(&frame, cx),
+        ["New", "A", "b"],
+        "the newest goes first"
+    );
+    fs::remove_file(&a).unwrap();
+    changed_on_disk(&notebook, &a, &cx.cx);
+    let gone = cx.update(|_, cx| entry(&a, cx));
+    assert_eq!(
+        (gone.title, gone.modified),
+        (None, None),
+        "and a deleted one"
+    );
+    assert!(gone.read);
+}
+
+#[test]
 fn a_note_its_notebook_ignores_is_read_apart_and_again_after_a_save() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
