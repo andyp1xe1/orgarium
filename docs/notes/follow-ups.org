@@ -19,19 +19,3 @@ From #260's architecture review. The drawer waits for ~Rescoped~. So every place
 * One Home, two views
 
 - *One Home, two views.* The page's Home and the drawer's Home are two ~Dashboard~s with their own sort, rows and menu, and several findings were one going stale beside the other. One Home model per window with two views of it, the drawer narrower, as #58 asks of a note shown twice. Done when a sort or a removal on one shows on the other without a refresh.
-
-* Audit Org's quirks for lint and format rules
-
-The parser reads what Org reads, even where that is not what the writer meant. A lint says what was probably meant, and a fix changes the text so that both agree, in the app and in Emacs. ~org-tools~ (#277) is the place for both, since the app, a language server and a command can share it.
-
-The audit lists each quirk with what Org reads, what was probably meant, and its fix:
-
-- *Safe:* the formatter applies it, such as aligning a table.
-- *Offered:* it changes content or guesses, so the writer accepts it. A code block in a footnote is cut off by two blank lines in a row, and removing one changes the code. A ~*~ line in a code block ends it unless a comma stands before it, but it may be a real heading.
-- *Warning only:* no fix is clear, such as a block with no end line.
-
-It starts from [[file:../guide/org-rules.org][Org rules]], ~crates/org/tests/checks/exceptions.rs~ and the ~org-parity~ issues, and asks of each place where we differ from Org on purpose whether it stays or becomes a lint.
-
-It also settles what the parser records. ~Ends::close_in~ finds a closing line and drops it when the footnote or item ended first, which is the near miss a lint needs. ~open_ended~ is no signal for one: it means "read this block again after an edit below", and is true of some LaTeX environments that did close.
-
-Org also disagrees with itself. Its list commands (~org-list-struct~, which ~crates/text/src/lists.rs~ follows) and its parser (~org-element~, which ~crates/org~ follows) nest some lists differently: one whose later item stands left of its first, and one where text under an outer item comes between two deeper items. The audit says which one the page draws.
