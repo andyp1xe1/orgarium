@@ -9,7 +9,7 @@ pub struct Containers {
 }
 
 /// As `org-current-text-column`.
-pub(crate) fn text_column(line: &str) -> usize {
+pub fn text_column(line: &str) -> usize {
     let (indent, _) = split_indent(line);
     indent.bytes().map(|b| if b == b'\t' { 8 } else { 1 }).sum()
 }

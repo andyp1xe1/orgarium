@@ -18,7 +18,7 @@ mod time;
 mod todo;
 mod write;
 
-pub use containers::Containers;
+pub use containers::{Containers, text_column};
 pub use heading::{HeadingParts, heading_parts, priority_text};
 pub use inline::{POST as MARK_POST, PRE as MARK_PRE, is_ws as is_mark_space};
 pub use keywords::keywords;
