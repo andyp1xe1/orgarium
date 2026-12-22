@@ -1,4 +1,5 @@
 use crate::lines::{Opener, blank, drawer_end, footnote_label, list_marker, opener, split_indent};
+use crate::parse::close;
 use org_model::{Block, BlockKind, LiteralKind};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -39,7 +40,9 @@ impl Containers {
                 true
             }
             BlockKind::Verbatim(_) | BlockKind::Drawer(_) => true,
-            BlockKind::Literal(l) => l.kind == LiteralKind::Dynamic,
+            BlockKind::Literal(l) => {
+                matches!(l.kind, LiteralKind::Dynamic | LiteralKind::LatexEnv)
+            }
             _ => false,
         };
         if !inside {
@@ -77,19 +80,28 @@ impl Containers {
         }
     }
 
-    pub(crate) fn item(&self, line: &str) -> Option<usize> {
+    fn item(&self, line: &str) -> Option<usize> {
         let at = text_column(line);
         self.items.iter().rev().find(|&&own| own < at).copied()
     }
 
+    pub(crate) fn hold(&self, first: &str) -> impl Fn(&str) -> bool + use<> {
+        let item = self.item(first);
+        move |line| item.is_none_or(|own| text_column(line) > own)
+    }
+
+    /// As `org-element--list-struct`, which skips blocks and drawers but no LaTeX environment.
     pub(crate) fn reach(&self, lines: &[&str], i: usize, end: usize) -> bool {
         let gap = |k: usize| blank(lines[k]) && blank(lines[k - 1]);
         let ends_footnote = |k: usize| gap(k) || footnote_label(lines[k]).is_some();
-        if self.footnote && (i + 1..end).any(ends_footnote) {
+        let in_footnote =
+            |i: usize, end: usize| !(self.footnote && (i + 1..end).any(ends_footnote));
+        if !in_footnote(i, end) {
             return false;
         }
+        let latex = |line: &str| matches!(opener(split_indent(line).1), Some(Opener::Latex(_)));
         let own = match self.item(lines[i]) {
-            Some(own) if drawer_end(lines[i]) => own,
+            Some(own) if drawer_end(lines[i]) || latex(lines[i]) => own,
             _ => return true,
         };
         let mut k = i + 1;
@@ -98,9 +110,10 @@ impl Containers {
                 return false;
             }
             k = 1 + match opener(split_indent(lines[k]).1) {
-                Some(Opener::Drawer(_)) => return true,
-                Some(open) => crate::parse::block_end(lines, k, &open).unwrap_or(k),
-                None => k,
+                Some(Opener::Latex(_)) | None => k,
+                Some(open) => close(lines, k, &open)
+                    .filter(|&end| in_footnote(k, end))
+                    .unwrap_or(k),
             };
         }
         true
