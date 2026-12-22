@@ -357,9 +357,11 @@ fn a_walk_s_folders_and_files_enter_only_as_its_own_rules_let_them() {
     let scope = Scope::Folder(root.clone());
     let mut scan = scope.scan(|| false);
     let outside = root.parent().unwrap().join("elsewhere");
-    scan.folders.extend([root.join("build"), root.join(".hidden")]);
+    scan.folders
+        .extend([root.join("build"), root.join(".hidden")]);
     scan.folders.extend([root.clone(), outside]);
-    scan.others.extend([root.join("a.tmp"), root.join(".secret")]);
+    scan.others
+        .extend([root.join("a.tmp"), root.join(".secret")]);
 
     let mut idx = runtime::LiveIndex::new(scope);
     let g = idx.next_gen();
