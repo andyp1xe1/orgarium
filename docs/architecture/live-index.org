@@ -2,7 +2,7 @@
 
 In [[file:./map.org][the ownership map]].
 
-Owner: the notebook's ~LiveIndex~ (~runtime/src/live_index.rs~), the only writer of index entries. Generations order its writes. It holds the notebook's [[file:./ignore-rules.org][ignore rules]] and asks them of every write, refusing what they leave out. The scan and refresh tasks, the open note's parse, and the app's file commands (~record_*~, ~update_from_*~, ~refresh_paths~) feed it. Files are read on ~blocking~ and parsed on GPUI's background pool.
+Owner: the notebook's ~LiveIndex~ (~runtime/src/live_index.rs~), the only writer of index entries. Generations order its writes. It holds the notebook's [[file:./ignore-rules.org][ignore rules]] and has one door, ~put~, which files each path as they say and refuses what they leave out. The scan and refresh tasks, the open note's parse, and the app's file commands (~record_*~, ~update_from_*~, ~refresh_paths~) feed it. Files are read on ~blocking~ and parsed on GPUI's background pool.
 
 * Today
 

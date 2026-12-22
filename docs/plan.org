@@ -158,7 +158,7 @@ Merged.
 :NOTES: docs/notes/live-list.org
 :END:
 
-The amendment is signed off. Neon builds it; Claude reviews.
+Built and reworked after its review: one answer to what a path is, one door into the index. Next is its merge.
 
 **** TODO [#A] PR 5: NotebookRegistry, Recent, event-driven Home       :pr:
 :PROPERTIES:
@@ -366,6 +366,14 @@ In [[id:item-6][item 6]] and [[id:item-8][item 8]].
 :END:
 
 In [[id:item-6][item 6]].
+
+** TODO [#B] #291 Some changes to the ignore rules are missed until the next rescan :issue:
+:PROPERTIES:
+:ID: issue-ignore-rules-missed
+:ISSUE: [[https://github.com/andyp1xe1/orgarium/issues/291][#291]]
+:END:
+
+Losing track, as in [[id:three-moves][move 1]]. It lands in [[id:item-8][item 8]].
 
 ** TODO [#C] #265 A notebook on a file system that sends no events is never updated from outside :issue:
 :PROPERTIES:
