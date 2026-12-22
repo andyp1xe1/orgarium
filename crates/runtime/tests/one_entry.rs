@@ -144,7 +144,8 @@ fn a_rescan_that_saw_the_notebook_before_it_vanished_brings_nothing_back() {
     let (sub, pic) = (root.join("sub"), under(&root, "sub/pic.png"));
     let open = Scope::Folder(root.clone()).filter();
     let mut idx = LiveIndex::new(Scope::Folder(root.clone()));
-    scanned(&mut idx, walk(&open, &[], &[&sub], &[&pic]));
+    scanned(&mut idx, walk(&open, &[], &[], &[]));
+    idx.remove_under(&root.join("gone-before"));
     let g = idx.next_gen();
     idx.remove_under(&root);
     idx.apply_walk(g, walk(&open, &[], &[&sub], &[&pic]));
