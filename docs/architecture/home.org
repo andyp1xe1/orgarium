@@ -2,8 +2,8 @@
 
 In [[file:./map.org][the ownership map]].
 
-Home is ~Dashboard~, two per window, one for the page and one for the drawer, both inside Home's ~TabViews~. It subscribes only to ~RecentChanged~, holds ~Arc<RecentSnapshot>~ and ~LiveOrder<PathBuf>~, and never reads the disk.
+Home is ~Dashboard~, two per window, one for the page and one for the drawer, both inside Home's ~TabViews~. It subscribes only to ~RecentChanged~, holds ~Arc<RecentSnapshot>~ and ~LiveOrder<PathBuf>~, and never reads the disk. A change leaves the rows in place: a new note goes where the order puts it, a note opened again stays where it was, and a sort by a column waits until every shown note has that column. While a sort holds, a new note without that column yet waits to be listed.
 
 * Today
 
-Today it hears of changes only from hand-placed calls (~refresh_dashboards~) and a refresh on each visit. It subscribes to ~ConfigChanged~, copies ~entries~, and reads the disk itself for notes no notebook has read ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]).
+Today its two views are ~Frame::home~ and ~Drawer::home~ ([[https://github.com/andyp1xe1/orgarium/issues/221][#221]]).

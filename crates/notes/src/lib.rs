@@ -128,23 +128,6 @@ pub fn id_lines(doc: &Document) -> Vec<(Range<usize>, &Property)> {
     out
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Summary {
-    pub title: String,
-    pub titled: bool,
-    pub tags: Vec<String>,
-}
-
-pub fn read_summary(path: &Path) -> std::io::Result<Summary> {
-    let doc = org_syntax::parse(&std::fs::read_to_string(path)?);
-    let explicit = explicit_title(&doc);
-    Ok(Summary {
-        titled: explicit.is_some(),
-        title: explicit.unwrap_or_else(|| title(&doc, path)),
-        tags: file_tags(&doc),
-    })
-}
-
 /// Org reads every `#+filetags:` line.
 pub fn file_tags(doc: &Document) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();

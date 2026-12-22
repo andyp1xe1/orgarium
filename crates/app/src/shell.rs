@@ -83,6 +83,8 @@ mod paste_tests;
 #[cfg(test)]
 mod put_wait_tests;
 mod quit;
+#[cfg(test)]
+mod recent_live_tests;
 mod recent_notes;
 #[cfg(test)]
 mod recent_tests;

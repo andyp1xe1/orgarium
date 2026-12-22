@@ -73,7 +73,9 @@ fn a_recent_note_s_x_and_a_notebook_s_tab_menu_take_them_off_their_lists_and_lea
     let (frame, config, cx) = dashboard(&mut app, &root);
     let place = |cx: &mut VisualTestContext| {
         frame.read_with(cx, |f, cx| match &f.shown {
-            super::frame::Shown::Dashboard(d) => d.read(cx).entries[0].notebook.clone(),
+            super::frame::Shown::Dashboard(d) => {
+                d.read(cx).shown().next().unwrap().notebook.clone()
+            }
             _ => panic!("the window shows Home"),
         })
     };
@@ -101,7 +103,21 @@ fn a_recent_note_s_x_and_a_notebook_s_tab_menu_take_them_off_their_lists_and_lea
         "and its folder once the notebook is gone"
     );
     fs::create_dir_all(work.join(".git")).unwrap();
-    frame.update(cx, |f, cx| f.refresh_home(cx));
+    let named = |look| runtime::Config {
+        tabs: vec![runtime::Tab::Notebook {
+            root: work.clone(),
+            look,
+        }],
+        ..Default::default()
+    };
+    let look = runtime::Look {
+        name: Some("Projects".into()),
+        ..Default::default()
+    };
+    cx.update(|_, cx| super::tests::set_config(named(look), cx));
+    cx.run_until_parked();
+    assert_eq!(place(cx), "Projects", "or its tab's name once listed again");
+    cx.update(|_, cx| super::tests::set_config(Default::default(), cx));
     cx.run_until_parked();
     assert_eq!(place(cx), "work", "or the repository that holds it");
     assert!(work.join("a.org").exists(), "its notes stay");
@@ -157,8 +173,7 @@ fn home_draws_a_note_its_notebook_has_read_from_the_index_not_the_disk() {
     show(runtime::spine::Key::Home, cx);
     let titles = frame.read_with(cx, |f, cx| match &f.shown {
         super::frame::Shown::Dashboard(d) => {
-            let entries = &d.read(cx).entries;
-            entries.iter().map(|e| e.title.clone()).collect::<Vec<_>>()
+            d.read(cx).shown().map(|e| e.name()).collect::<Vec<_>>()
         }
         _ => panic!("the window shows Home"),
     });

@@ -21,7 +21,7 @@ mod store;
 pub mod test_support;
 mod watch;
 
-pub use changed::{Changed, IndexChanged, NotebooksChanged};
+pub use changed::{Changed, IndexChanged, NotebooksChanged, RecentChanged};
 pub use config::{
     Config, ConfigFile, Look, Nested, Problem, Query, Removal, Sources, Tab, nested, resolve_folder,
 };
@@ -42,7 +42,10 @@ pub use note_state::{
 };
 pub use notebook::{Arrivals, LiveIndex, Notebook};
 pub use path::{CanonicalPath, canonicalize, decode_path, encode_path};
-pub use recent::{RECENT_LIMIT, RecentNote, RecentNotes, RecentWriter, load_recent, save_recent};
+pub use recent::{
+    RECENT_LIMIT, RecentEntry, RecentMeta, RecentNote, RecentNotes, RecentSnapshot, RecentWriter,
+    load_recent, read_recent_meta, save_recent,
+};
 pub use signals::{QuitSignal, QuitSignals};
 pub use state::{default_log_path, default_recent_path, default_ui_path};
 pub use store::{AUTOSAVE_DELAY, DocumentStore, FlushResult, NoteReader, StoreEvent};

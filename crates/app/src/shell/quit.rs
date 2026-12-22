@@ -9,10 +9,7 @@ fn flush_recent(cx: &mut App) -> Option<Task<()>> {
         let (path, caret) = (shell.read(cx).path.clone(), shell.read(cx).caret(cx));
         left(&path, caret, cx);
     }
-    let bg = cx.background_executor().clone();
-    let n = notebooks_mut(cx)?;
-    let list = n.recent.0.clone();
-    n.recent_writer.as_mut().map(|w| w.flush(list, &bg))
+    super::recent_notes::flush(cx)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

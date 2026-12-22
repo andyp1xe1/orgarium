@@ -31,7 +31,7 @@ One session works one item of the order of work:
 :ID: queue-4a
 :END:
 
-[[id:pr-4a-5][PR 5]] is next. Claude and Neon implement; reviews follow the ~arch-review~ skill.
+[[id:pr-4a-5][PR 5]] is in review. Claude and Neon implement; reviews follow the ~arch-review~ skill.
 
 ** TODO [#A] 4c's design note                                          :queue:
 :PROPERTIES:
@@ -161,13 +161,14 @@ Merged.
 
 Built and reviewed: one answer to what a path is, one entry per path in the index. Merged.
 
-**** NEXT [#A] PR 5: NotebookRegistry, Recent, event-driven Home       :pr:
+**** DOING [#A] PR 5: NotebookRegistry, Recent, event-driven Home       :pr:
 :PROPERTIES:
 :ID: pr-4a-5
+:BRANCH: home-events
 :NOTES: docs/notes/live-list.org
 :END:
 
-Next, per the note's PR split.
+Built; in review.
 
 *** TODO [#A] 4b, kept pages and navigation                            :item:ui:
 :PROPERTIES:

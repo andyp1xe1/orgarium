@@ -121,10 +121,6 @@ impl Drawer {
         self.view_of(self.shows()).1
     }
 
-    pub(super) fn home_entity(&self) -> Option<Entity<Dashboard>> {
-        self.home.clone()
-    }
-
     pub(super) fn has_view(&self, tab: &Key) -> bool {
         self.trees.contains_key(tab) || (*tab == Key::Home && self.home.is_some())
     }

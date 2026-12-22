@@ -1,3 +1,4 @@
+use crate::recent::RecentSnapshot;
 use notebook::{Index, Scope};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -24,3 +25,4 @@ impl<K, S> Changed<K, S> {
 
 pub type IndexChanged = Changed<PathBuf, Arc<Index>>;
 pub type NotebooksChanged = Changed<Scope, Arc<BTreeSet<Scope>>>;
+pub type RecentChanged = Changed<PathBuf, Arc<RecentSnapshot>>;

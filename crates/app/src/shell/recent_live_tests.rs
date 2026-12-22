@@ -1,0 +1,304 @@
+use super::frame::{Frame, Shown};
+use super::recent_notes::{changed, forget, left, opened, recent_notes, set_recent_file_for_test};
+use super::registry::{acquire_notebook, registry, store};
+use super::tests::{app, folder, real, set_config};
+use gpui::{App, Entity, TestAppContext, VisualTestContext, px, size};
+use notebook::{PathChange, Scope};
+use runtime::spine::Key;
+use runtime::test_support::IoPause;
+use runtime::{
+    CanonicalPath, Notebook, NotebooksChanged, RecentChanged, RecentEntry, RecentSnapshot,
+    StoreEvent, WatchEvent,
+};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+fn write(path: &Path, title: &str) -> PathBuf {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, format!("#+title: {title}\n")).unwrap();
+    path.to_path_buf()
+}
+
+fn list(root: &Path, notes: &[&PathBuf], app: &TestAppContext) {
+    let file = root.join("recent");
+    let lines = notes.iter().map(|p| format!("0\t{}\n", p.display()));
+    fs::write(&file, lines.collect::<String>()).unwrap();
+    app.update(|cx| {
+        crate::init(cx);
+        set_recent_file_for_test(file, cx);
+    });
+}
+
+fn home(app: &mut TestAppContext) -> (Entity<Frame>, &mut VisualTestContext) {
+    let (frame, cx) = app.add_window_view(Frame::dashboard);
+    cx.simulate_resize(size(px(980.), px(700.)));
+    cx.run_until_parked();
+    (frame, cx)
+}
+
+fn drawn(frame: &Entity<Frame>, cx: &VisualTestContext) -> Vec<String> {
+    frame.read_with(cx, |f, cx| match &f.shown {
+        Shown::Dashboard(d) => d.read(cx).shown().map(RecentEntry::name).collect(),
+        _ => panic!("the window shows Home"),
+    })
+}
+
+fn show(frame: &Entity<Frame>, key: Key, cx: &mut VisualTestContext) {
+    cx.update(|window, cx| frame.update(cx, |f, cx| f.show_page(key, window, cx)));
+    cx.run_until_parked();
+}
+
+fn entry(path: &Path, cx: &App) -> RecentEntry {
+    let snapshot = recent_notes(cx).read(cx).snapshot();
+    snapshot.entry(path).expect("a shown note").clone()
+}
+
+fn canon(path: &Path) -> CanonicalPath {
+    CanonicalPath::from_resolved(path.to_path_buf())
+}
+
+fn changed_on_disk(notebook: &Entity<Notebook>, path: &Path, app: &TestAppContext) {
+    let event = WatchEvent::Changed(vec![path.to_path_buf()]);
+    app.update(|cx| notebook.update(cx, |nb, cx| nb.dispatch_watch_event(&event, cx)));
+    app.run_until_parked();
+}
+
+fn saved(path: &Path, app: &TestAppContext) {
+    let event = StoreEvent::Saved {
+        path: canon(path),
+        rev: 1,
+        text: "".into(),
+    };
+    app.update(|cx| store(cx).update(cx, |_, cx| cx.emit(event)));
+}
+
+fn by_path(snapshot: &RecentSnapshot) -> BTreeMap<PathBuf, RecentEntry> {
+    let entries = snapshot.entries().iter();
+    entries.map(|e| (e.path.clone(), e.clone())).collect()
+}
+
+fn follow(at: &mut Arc<RecentSnapshot>, change: &RecentChanged) {
+    let mut entries = by_path(at);
+    let keys = (change.added.iter()).chain(&change.removed);
+    let keys: Vec<_> = keys.chain(&change.updated).collect();
+    let distinct: BTreeSet<_> = keys.iter().collect();
+    assert_eq!(distinct.len(), keys.len(), "no path is in two of the lists");
+    assert!(!keys.is_empty(), "nothing is told when nothing changed");
+    for path in &change.removed {
+        assert!(entries.remove(path).is_some(), "only a shown note leaves");
+    }
+    for path in &change.added {
+        assert!(!entries.contains_key(path), "only a new note arrives");
+    }
+    for path in change.added.iter().chain(&change.updated) {
+        let next = change.snapshot.entry(path).unwrap().clone();
+        assert_ne!(entries.insert(path.clone(), next.clone()), Some(next));
+    }
+    assert_eq!(
+        entries,
+        by_path(&change.snapshot),
+        "the change is the whole"
+    );
+    *at = Arc::clone(&change.snapshot);
+}
+
+#[test]
+fn each_change_of_the_recent_notes_and_the_live_notebooks_tells_all_that_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let notes: Vec<PathBuf> = (0..14)
+        .map(|i| {
+            write(
+                &root.join("loose").join(format!("n{i}.org")),
+                &format!("N{i}"),
+            )
+        })
+        .collect();
+    let work = root.join("work");
+    let inside = write(&work.join("in.org"), "Inside");
+    let app = app();
+    list(&root, &notes.iter().collect::<Vec<_>>(), &app);
+    app.run_until_parked();
+    let at = Rc::new(RefCell::new(
+        app.update(|cx| recent_notes(cx).read(cx).snapshot()),
+    ));
+    let scopes: Rc<RefCell<Vec<NotebooksChanged>>> = Rc::default();
+    let (seen, told) = (Rc::clone(&at), Rc::clone(&scopes));
+    app.update(|cx| {
+        cx.subscribe(&recent_notes(cx), move |_, e: &RecentChanged, _| {
+            follow(&mut seen.borrow_mut(), e)
+        })
+        .detach();
+        cx.subscribe(&registry(cx).unwrap(), move |_, e: &NotebooksChanged, _| {
+            told.borrow_mut().push(e.clone())
+        })
+        .detach();
+    });
+    let step = |run: &mut dyn FnMut(&mut App)| {
+        app.update(|cx| run(cx));
+        app.run_until_parked();
+        app.update(|cx| {
+            let now = recent_notes(cx).read(cx).snapshot();
+            assert_eq!(*at.borrow(), now, "every change was told");
+            assert!(now.entries().iter().all(|e| e.read && e.scope.is_some()));
+        });
+    };
+    step(&mut |cx| opened(&canon(&notes[13]), 0, cx));
+    step(&mut |cx| opened(&canon(&notes[13]), 0, cx));
+    step(&mut |cx| opened(&canon(&inside), 0, cx));
+    let before = Arc::clone(&at.borrow());
+    step(&mut |cx| left(&canon(&inside), 3, cx));
+    assert!(
+        Arc::ptr_eq(&before, &at.borrow()),
+        "a caret alone tells nothing"
+    );
+    let config = runtime::Config {
+        tabs: vec![folder(work.clone())],
+        ..Default::default()
+    };
+    step(&mut |cx| set_config(config.clone(), cx));
+    let mut held = None;
+    let scope = Scope::Folder(work.clone());
+    step(&mut |cx| held = Some(acquire_notebook(scope.clone(), cx)));
+    let moved = root.join("loose").join("moved.org");
+    fs::rename(&notes[1], &moved).unwrap();
+    step(&mut |cx| {
+        let (from, to) = (notes[1].as_path(), moved.as_path());
+        changed(PathChange::Moved { from, to }, cx)
+    });
+    step(&mut |cx| changed(PathChange::Removed(&moved), cx));
+    step(&mut |cx| forget(&notes[2], cx));
+    step(&mut |_| held = None);
+    step(&mut |cx| set_config(Default::default(), cx));
+    let told: Vec<_> = scopes.borrow().iter().cloned().collect();
+    let [open, close] = told.as_slice() else {
+        panic!("one notebook opened and closed: {told:?}");
+    };
+    assert_eq!(
+        (&open.added, open.snapshot.len()),
+        (&vec![scope.clone()], 1)
+    );
+    assert_eq!((&close.removed, close.snapshot.len()), (&vec![scope], 0));
+}
+
+#[test]
+fn a_notebook_that_opens_and_closes_over_a_recent_note_never_blanks_it_and_reads_nothing_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let work = root.join("work");
+    let a = write(&work.join("a.org"), "Alpha");
+    let app = app();
+    let config = runtime::Config {
+        tabs: vec![folder(work.clone())],
+        ..Default::default()
+    };
+    app.update(|cx| set_config(config, cx));
+    list(&root, &[&a], &app);
+    app.run_until_parked();
+    app.update(|cx| {
+        cx.subscribe(&recent_notes(cx), |_, e: &RecentChanged, _| {
+            let e = &e.snapshot.entries()[0];
+            assert!(e.read && e.title.is_some(), "never blank: {e:?}");
+        })
+        .detach()
+    });
+    let scope = Scope::Folder(work.clone());
+    let notebook = app.update(|cx| acquire_notebook(scope.clone(), cx));
+    app.run_until_parked();
+    write(&a, "Alpha two");
+    changed_on_disk(&notebook, &a, &app);
+    let title = |app: &TestAppContext| app.update(|cx| entry(&a, cx).name());
+    assert_eq!(title(&app), "Alpha two", "Home follows the live notebook");
+
+    let pause = IoPause::before();
+    app.update(|_| drop(notebook));
+    app.run_until_parked();
+    assert_eq!(pause.count(), 0, "closing it reads nothing");
+    assert_eq!(title(&app), "Alpha two");
+    drop(pause);
+
+    let notebook = app.update(|cx| acquire_notebook(scope, cx));
+    app.run_until_parked();
+    write(&a, "Alpha three");
+    saved(&a, &app);
+    app.update(|_| drop(notebook));
+    app.run_until_parked();
+    let last = title(&app);
+    assert_eq!(last, "Alpha three", "a save the closed notebook never read");
+}
+
+#[test]
+fn a_note_its_notebook_ignores_is_read_apart_and_again_after_a_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let work = root.join("work");
+    let a = write(&work.join("a.org"), "Alpha");
+    fs::create_dir_all(work.join(".git")).unwrap();
+    fs::write(work.join(".gitignore"), "a.org\n").unwrap();
+    let app = app();
+    list(&root, &[&a], &app);
+    let notebook = app.update(|cx| acquire_notebook(Scope::Folder(work.clone()), cx));
+    app.run_until_parked();
+    let seen = app.update(|cx| entry(&a, cx));
+    assert_eq!((seen.name().as_str(), seen.read), ("Alpha", true));
+    assert_eq!(seen.scope, Some(Scope::Folder(work)));
+    write(&a, "Alpha two");
+    saved(&a, &app);
+    app.run_until_parked();
+    assert_eq!(app.update(|cx| entry(&a, cx).name()), "Alpha two");
+    drop(notebook);
+}
+
+#[test]
+fn home_follows_its_notes_in_place_and_keeps_its_order_and_selection_while_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let work = root.join("work");
+    let paths = ["a", "b", "c"].map(|n| write(&work.join(format!("{n}.org")), n));
+    let mut app = app();
+    let config = runtime::Config {
+        tabs: vec![folder(work.clone())],
+        ..Default::default()
+    };
+    app.update(|cx| set_config(config, cx));
+    list(&root, &paths.iter().collect::<Vec<_>>(), &app);
+    app.run_until_parked();
+    let (frame, cx) = home(&mut app);
+    assert_eq!(drawn(&frame, cx), ["a", "b", "c"], "Home draws at once");
+    cx.simulate_keystrokes("down down");
+    let selected = |cx: &VisualTestContext| {
+        frame.read_with(cx, |f, cx| match &f.shown {
+            Shown::Dashboard(d) => d.read(cx).recent.read(cx).selected(cx),
+            _ => None,
+        })
+    };
+    let at = selected(cx).expect("a row is selected");
+    let scope = Scope::Folder(work.clone());
+    let notebook = cx.update(|_, cx| acquire_notebook(scope, cx));
+    cx.run_until_parked();
+    write(&paths[0], "z");
+    changed_on_disk(&notebook, &paths[0], &cx.cx);
+    assert_eq!(
+        drawn(&frame, cx),
+        ["z", "b", "c"],
+        "a title changes in place"
+    );
+    show(&frame, Key::Notebook(work.clone()), cx);
+    write(&paths[1], "y");
+    changed_on_disk(&notebook, &paths[1], &cx.cx);
+    cx.update(|_, cx| opened(&canon(&paths[2]), 0, cx));
+    let new = write(&work.join("d.org"), "d");
+    changed_on_disk(&notebook, &new, &cx.cx);
+    cx.update(|_, cx| opened(&canon(&new), 0, cx));
+    show(&frame, Key::Home, cx);
+    assert_eq!(
+        drawn(&frame, cx),
+        ["d", "z", "y", "c"],
+        "a new note goes first and a listed one keeps its place"
+    );
+    assert_eq!(selected(cx), Some(at));
+}

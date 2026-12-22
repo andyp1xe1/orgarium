@@ -320,8 +320,8 @@ impl Frame {
 
     fn contract_button(&self, cx: &mut Context<Self>) -> Option<ui_kit::Button> {
         let note = self.contract_to(cx)?;
-        let name = super::registry::indexed_note(&note, cx)
-            .map(|n| n.title)
+        let name = self
+            .shown_title(&note, cx)
             .or_else(|| note.file_stem().map(|s| s.to_string_lossy().into_owned()))?;
         let pal = ui_kit::Palette {
             ink: style::muted(),
@@ -335,6 +335,17 @@ impl Frame {
             .h(px(28.))
             .on_click(cx.listener(|f, _, window, cx| f.contract(window, cx)));
         Some(button)
+    }
+
+    fn shown_title(&self, note: &std::path::Path, cx: &gpui::App) -> Option<String> {
+        let Shown::Notebook(page) = &self.shown else {
+            return None;
+        };
+        let snapshot = page.read(cx).tree.read(cx).latest();
+        match snapshot.entry(note)? {
+            notebook::Entry::Read(n) => Some(n.title.clone()),
+            notebook::Entry::Unread(_) => None,
+        }
     }
 
     fn window_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
