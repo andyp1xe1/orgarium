@@ -421,3 +421,11 @@ Only if item 8's watcher is too slow after a ~git switch~.
 :PROPERTIES:
 :ID: followup-one-home-two-views
 :END:
+
+** TODO [#B] Audit Org's quirks for lint and format rules               :followup:
+:PROPERTIES:
+:ID: followup-quirk-audit
+:PR: [[https://github.com/andyp1xe1/orgarium/pull/277][#277]]
+:END:
+
+A short note first: each place where we read text as Org does but could tell what was meant, and the fix it gets. It says which near misses the parser records for ~org-tools~, so it comes before more lint rules.
