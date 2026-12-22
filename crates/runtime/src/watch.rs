@@ -127,12 +127,13 @@ fn collect(
             return;
         }
         let is_dir = dir_kind || path.is_dir();
+        let vanished = !is_dir && maybe_dir_gone;
         let kept_folder = is_dir && rules.holds(&path, true);
-        if kept_folder || (!is_dir && maybe_dir_gone && nb.was_folder(&path)) {
+        if kept_folder || (vanished && nb.was_folder(&path)) {
             *rescan = true;
             return;
         }
-        if rules.holds(&path, false) {
+        if rules.holds(&path, false) || (vanished && rules.holds(&path, true)) {
             paths.insert(path);
         }
     }

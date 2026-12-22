@@ -1,7 +1,7 @@
 use crate::changed::IndexChanged;
-use crate::marks::Marks;
+use crate::entries::{Entries, Shared, State};
 use notebook::{Complete, Filter, Index, Kind, Listed, Note, Progress, Scan, Scope};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -24,30 +24,9 @@ impl Arrivals {
     }
 }
 
-type Shared = Vec<Arc<Note>>;
-
-#[derive(Clone, Debug, PartialEq)]
-enum State {
-    Listed(Option<SystemTime>),
-    Read(Shared),
-    Gone,
-}
-
-struct Kinds {
-    notes: HashSet<PathBuf>,
-    folders: HashSet<PathBuf>,
-    others: HashSet<PathBuf>,
-}
-
 enum Found {
     Seen(Option<SystemTime>),
     Read(Shared),
-}
-
-impl State {
-    fn shown(&self) -> Option<&Self> {
-        (*self != State::Gone).then_some(self)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,13 +40,10 @@ enum FirstScan {
 pub struct LiveIndex {
     scope: Scope,
     rules: Arc<Filter>,
-    files: BTreeMap<PathBuf, (u64, State)>,
-    folders: Marks,
-    others: Marks,
+    entries: Entries,
     gen_seq: u64,
-    scan_floor: u64,
+    walked: u64,
     first: FirstScan,
-    dirty: BTreeMap<PathBuf, Option<State>>,
     moved: Vec<(PathBuf, PathBuf)>,
 }
 
@@ -76,13 +52,10 @@ impl LiveIndex {
         Self {
             rules: Arc::new(scope.filter()),
             scope,
-            files: BTreeMap::new(),
-            folders: Marks::default(),
-            others: Marks::default(),
+            entries: Entries::default(),
             gen_seq: 0,
-            scan_floor: 0,
+            walked: 0,
             first: FirstScan::Walking(None),
-            dirty: BTreeMap::new(),
             moved: Vec::new(),
         }
     }
@@ -102,111 +75,52 @@ impl LiveIndex {
         }
     }
 
-    fn drop_left_out(&mut self, but: &Kinds) {
-        let rules = Arc::clone(&self.rules);
-        let left: Vec<PathBuf> = (self.files.iter())
-            .filter(|(_, (_, s))| s.shown().is_some())
-            .filter(|(p, _)| !but.notes.contains(*p) && !rules.holds(p, false))
-            .map(|(p, _)| p.clone())
-            .collect();
-        for path in left {
-            self.unlist(&path);
-        }
-        (self.folders).keep_only(|p| but.folders.contains(p) || rules.holds(p, true));
-        (self.others).keep_only(|p| but.others.contains(p) || rules.holds(p, false));
+    pub fn held(&self, path: &Path) -> Option<Kind> {
+        let root = matches!(self.scope, Scope::Folder(_)) && path == self.root();
+        let entry = self.entries.held(path);
+        if root { Some(Kind::Folder) } else { entry }
     }
 
     fn put(&mut self, path: PathBuf, is_dir: bool, op_gen: u64, found: Found) -> bool {
         let kind = self.kind(&path, is_dir);
-        self.file(kind, path, op_gen, found)
+        if matches!(kind, Kind::Left | Kind::Outside) {
+            return false;
+        }
+        let root = self.root().to_path_buf();
+        let above = path.ancestors().skip(1).take_while(|d| *d != root);
+        let files: Vec<(u64, PathBuf)> = above
+            .filter_map(|d| Some((d, self.entries.get(d)?)))
+            .filter(|(_, (_, state))| **state != State::Folder)
+            .map(|(d, (at, _))| (at, d.to_path_buf()))
+            .collect();
+        if files.iter().any(|(at, _)| *at > op_gen) {
+            return false;
+        }
+        let mut changed = false;
+        for (_, file) in files {
+            changed |= self.entries.set(file, op_gen, State::Gone);
+        }
+        changed | self.file(kind, path, op_gen, found)
     }
 
     fn file(&mut self, kind: Kind, path: PathBuf, op_gen: u64, found: Found) -> bool {
-        if matches!(kind, Kind::Left | Kind::Outside) || self.scan_floor > op_gen {
-            return false;
-        }
-        let cleared = self.clear_other_kind(kind, &path, op_gen);
-        cleared
-            | match (kind, found) {
-                (Kind::Folder, _) => self.folders.put(path, op_gen),
-                (Kind::Note, Found::Read(notes)) => self.set(path, op_gen, State::Read(notes)),
-                (Kind::Note, Found::Seen(at)) => {
-                    let read = matches!(self.shown_at(&path), Some(State::Read(_)));
-                    !read && self.set(path, op_gen, State::Listed(at))
-                }
-                _ => self.others.put(path, op_gen),
-            }
-    }
-
-    fn clear_other_kind(&mut self, kind: Kind, path: &Path, op_gen: u64) -> bool {
-        let file = || {
-            let note = self.files.get(path);
-            note.is_some_and(|(at, s)| *at <= op_gen && s.shown().is_some())
-                || self.others.is_on_by(path, op_gen)
+        let next = match (kind, found) {
+            (Kind::Left | Kind::Outside, _) => return false,
+            (Kind::Folder, _) => State::Folder,
+            (Kind::Other, _) => State::Other,
+            (Kind::Note, Found::Read(notes)) => State::Read(notes),
+            (Kind::Note, Found::Seen(_)) if self.entries.is_read(&path) => return false,
+            (Kind::Note, Found::Seen(at)) => State::Listed(at),
         };
-        let clash = match kind {
-            Kind::Folder => file(),
-            _ => self.folders.is_on_by(path, op_gen),
-        };
-        clash && self.remove_under_at(path, op_gen)
-    }
-
-    pub fn held(&self, path: &Path) -> Option<Kind> {
-        let root = matches!(self.scope, Scope::Folder(_)) && path == self.root();
-        if root || self.folders.is_on(path) {
-            Some(Kind::Folder)
-        } else if self.shown_at(path).is_some() {
-            Some(Kind::Note)
-        } else {
-            self.others.is_on(path).then_some(Kind::Other)
+        match kind {
+            Kind::Folder => self.entries.set(path, op_gen, next),
+            _ => self.entries.set_file(path, op_gen, next),
         }
     }
 
     pub fn next_gen(&mut self) -> u64 {
         self.gen_seq += 1;
         self.gen_seq
-    }
-
-    fn floor(&self, path: &Path) -> u64 {
-        let at = self.files.get(path).map_or(0, |(g, _)| *g);
-        at.max(self.scan_floor)
-    }
-
-    fn shown_at(&self, path: &Path) -> Option<&State> {
-        self.files.get(path).and_then(|(_, s)| s.shown())
-    }
-
-    fn mark_dirty(&mut self, path: &Path) {
-        if !self.dirty.contains_key(path) {
-            let before = self.shown_at(path).cloned();
-            self.dirty.insert(path.to_path_buf(), before);
-        }
-    }
-
-    fn write(&mut self, path: PathBuf, op_gen: u64, next: State) {
-        self.mark_dirty(&path);
-        self.files.insert(path, (op_gen, next));
-    }
-
-    fn unlist(&mut self, path: &Path) -> bool {
-        self.mark_dirty(path);
-        let gone = self.files.remove(path);
-        gone.is_some_and(|(_, s)| s.shown().is_some())
-    }
-
-    fn set(&mut self, path: PathBuf, op_gen: u64, next: State) -> bool {
-        if self.floor(&path) > op_gen {
-            return false;
-        }
-        if let Some((at, state)) = self.files.get_mut(&path)
-            && *state == next
-        {
-            *at = op_gen;
-            return false;
-        }
-        let changed = self.shown_at(&path) != next.shown();
-        self.write(path, op_gen, next);
-        changed
     }
 
     pub fn upsert(&mut self, path: PathBuf, entries: Vec<Note>) -> bool {
@@ -219,10 +133,10 @@ impl LiveIndex {
         mut entries: Vec<Note>,
         read_at: Option<SystemTime>,
     ) -> bool {
-        let known = match self.files.get(&path).map(|(_, s)| s) {
+        let known = match self.entries.note(&path) {
             Some(State::Read(notes)) => notes.first().and_then(|n| n.modified),
             Some(State::Listed(at)) => *at,
-            Some(State::Gone) | None => None,
+            _ => None,
         };
         let modified = read_at.max(known);
         entries.iter_mut().for_each(|n| n.modified = modified);
@@ -247,7 +161,7 @@ impl LiveIndex {
             changed |= self.put(path, false, op_gen, read);
         }
         for path in removed {
-            changed |= self.set(path, op_gen, State::Gone);
+            changed |= self.entries.set(path, op_gen, State::Gone);
         }
         changed
     }
@@ -265,7 +179,7 @@ impl LiveIndex {
     }
 
     pub fn progress(&self) -> Progress {
-        let unread = || (self.files.values()).any(|(_, s)| matches!(s, State::Listed(_)));
+        let unread = || (self.entries.iter()).any(|(_, _, s)| matches!(s, State::Listed(_)));
         match self.first {
             FirstScan::Walking(_) => Progress::Walking,
             FirstScan::Reading(_) => Progress::Listed,
@@ -275,7 +189,16 @@ impl LiveIndex {
     }
 
     pub fn apply_walk(&mut self, scan_gen: u64, scan: Scan) -> Vec<PathBuf> {
-        self.rules = Arc::new(scan.filter);
+        if scan_gen < self.walked {
+            return Vec::new();
+        }
+        let Scan {
+            mut notes,
+            mut folders,
+            mut others,
+            filter,
+        } = scan;
+        (self.walked, self.rules) = (scan_gen, Arc::new(filter));
         let at = match self.first {
             FirstScan::Walking(g) => Some(g),
             FirstScan::Reading(g) => Some(Some(g)),
@@ -284,26 +207,38 @@ impl LiveIndex {
         if at.is_some_and(|g| g.is_none_or(|a| a <= scan_gen)) {
             self.first = FirstScan::Reading(scan_gen);
         }
-        let seen = Kinds {
-            notes: scan.notes.iter().map(|n| n.path.clone()).collect(),
-            folders: scan.folders.into_iter().collect(),
-            others: scan.others.into_iter().collect(),
-        };
-        self.drop_left_out(&seen);
-        for path in &seen.folders {
-            self.file(Kind::Folder, path.clone(), scan_gen, Found::Seen(None));
+        let newer: HashSet<PathBuf> = (self.entries.iter())
+            .filter(|(_, at, state)| *at > scan_gen && **state != State::Folder)
+            .map(|(p, _, _)| p.clone())
+            .collect();
+        let stale = |p: &Path| !newer.is_empty() && p.ancestors().any(|d| newer.contains(d));
+        notes.sort_unstable();
+        folders.sort_unstable();
+        others.sort_unstable();
+        self.drop_unlisted(scan_gen, |p, kind| match kind {
+            Kind::Note => notes.binary_search_by(|n| n.path.as_path().cmp(p)).is_ok(),
+            Kind::Folder => folders.binary_search_by(|f| f.as_path().cmp(p)).is_ok(),
+            _ => others.binary_search_by(|o| o.as_path().cmp(p)).is_ok(),
+        });
+        let marks = (folders.into_iter().map(|p| (Kind::Folder, p)))
+            .chain(others.into_iter().map(|p| (Kind::Other, p)));
+        for (kind, path) in marks.filter(|(_, p)| !stale(p)) {
+            self.file(kind, path, scan_gen, Found::Seen(None));
         }
-        for path in &seen.others {
-            self.file(Kind::Other, path.clone(), scan_gen, Found::Seen(None));
-        }
-        self.folders.keep_seen(scan_gen, &seen.folders);
-        self.others.keep_seen(scan_gen, &seen.others);
-        let mut files = Vec::new();
-        for Listed { path, modified } in scan.notes {
-            files.push(path.clone());
-            self.file(Kind::Note, path, scan_gen, Found::Seen(modified));
+        let files = notes.iter().map(|n| n.path.clone()).collect();
+        for note in notes.into_iter().filter(|n| !stale(&n.path)) {
+            self.file(Kind::Note, note.path, scan_gen, Found::Seen(note.modified));
         }
         self.unread_first(files)
+    }
+
+    fn drop_unlisted(&mut self, scan_gen: u64, listed: impl Fn(&Path, Kind) -> bool) {
+        let rules = Arc::clone(&self.rules);
+        let unlisted = |path: &Path, at: u64, kind: Kind| {
+            let waits = kind == Kind::Note || at > scan_gen;
+            !listed(path, kind) && !(waits && rules.holds(path, kind == Kind::Folder))
+        };
+        self.entries.drop_at(scan_gen, unlisted);
     }
 
     pub fn arrived(&mut self, arrivals: &Arrivals) -> (bool, Vec<PathBuf>) {
@@ -326,7 +261,7 @@ impl LiveIndex {
     }
 
     fn unread_first(&self, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
-        let unread = |p: &PathBuf| matches!(self.files.get(p), Some((_, State::Listed(_))));
+        let unread = |p: &PathBuf| matches!(self.entries.note(p), Some(State::Listed(_)));
         files.sort_by_key(|p| !unread(p));
         files
     }
@@ -334,67 +269,36 @@ impl LiveIndex {
     pub fn moved(&mut self, from: &Path, to: &Path) -> (bool, Arrivals, Vec<PathBuf>) {
         let g = self.next_gen();
         let (mut out, mut reread) = (Arrivals::default(), Vec::new());
-        let moving = self.take_moving(from, to, g);
+        let moving = self.entries.vanish(from, g);
         let changed = !moving.is_empty();
-        for (_, next, _) in &moving {
-            if self.shown_at(next).is_some() {
-                self.write(next.clone(), g, State::Gone);
-            }
+        if changed {
+            self.entries.take_under(to, g);
         }
-        for (was, next, found) in moving {
+        for (path, state) in moving {
+            let (Some(next), Some(was)) = (notebook::remap_path(&path, from, to), state.kind())
+            else {
+                continue;
+            };
             let is_dir = was == Kind::Folder;
             let kind = self.kind(&next, is_dir);
             if kind == Kind::Outside {
                 out.add(was, next);
                 continue;
             }
-            let unread = matches!(found, Found::Seen(_));
-            if unread && kind == Kind::Note {
+            let found = match state {
+                State::Read(notes) => Found::Read(moved_notes(&notes, &path, &next)),
+                State::Listed(at) => Found::Seen(at),
+                _ => Found::Seen(None),
+            };
+            if kind == Kind::Note && matches!(found, Found::Seen(_)) {
                 reread.push(next.clone());
             }
-            self.file(kind, next, g, found);
+            self.put(next, is_dir, g, found);
         }
         if changed && from != to {
             self.moved.push((from.to_path_buf(), to.to_path_buf()));
         }
         (changed, out, reread)
-    }
-
-    fn take_moving(&mut self, from: &Path, to: &Path, g: u64) -> Vec<(Kind, PathBuf, Found)> {
-        let mut moving = Vec::new();
-        for (path, state) in self.take_files_under(from, g) {
-            let Some(next) = notebook::remap_path(&path, from, to) else {
-                continue;
-            };
-            let found = match state {
-                State::Read(notes) => Found::Read(moved_notes(&notes, &path, &next)),
-                State::Listed(at) => Found::Seen(at),
-                State::Gone => continue,
-            };
-            moving.push((Kind::Note, next, found));
-        }
-        let folders = self.folders.take_under(from, g);
-        let others = self.others.take_under(from, g);
-        let marks = (folders.into_iter().map(|p| (Kind::Folder, p)))
-            .chain(others.into_iter().map(|p| (Kind::Other, p)));
-        moving.extend(marks.filter_map(|(was, path)| {
-            let next = notebook::remap_path(&path, from, to)?;
-            Some((was, next, Found::Seen(None)))
-        }));
-        moving
-    }
-
-    fn take_files_under(&mut self, path: &Path, g: u64) -> Vec<(PathBuf, State)> {
-        let under = self.files.range(path.to_path_buf()..);
-        let there: Vec<(PathBuf, State)> = under
-            .take_while(|(p, _)| p.starts_with(path))
-            .filter(|(_, (at, state))| *at <= g && state.shown().is_some())
-            .map(|(p, (_, state))| (p.clone(), state.clone()))
-            .collect();
-        for (p, _) in &there {
-            self.write(p.clone(), g, State::Gone);
-        }
-        there
     }
 
     pub fn remove_under(&mut self, path: &Path) -> bool {
@@ -403,24 +307,15 @@ impl LiveIndex {
     }
 
     pub fn remove_under_at(&mut self, path: &Path, op_gen: u64) -> bool {
-        let files = !self.take_files_under(path, op_gen).is_empty();
-        let folders = !self.folders.take_under(path, op_gen).is_empty();
-        let others = !self.others.take_under(path, op_gen).is_empty();
-        files || folders || others
+        !self.entries.vanish(path, op_gen).is_empty()
     }
 
     pub fn finish_scan(&mut self, scan_gen: u64, seen: &HashSet<PathBuf>) -> bool {
-        self.scan_floor = self.scan_floor.max(scan_gen);
-        let pruned: Vec<PathBuf> = (self.files.iter())
-            .filter(|(p, (g, state))| {
-                *g <= scan_gen && !(matches!(state, State::Read(_)) && seen.contains(*p))
-            })
-            .map(|(p, _)| p.clone())
-            .collect();
-        let mut changed = false;
-        for path in pruned {
-            changed |= self.unlist(&path);
-        }
+        let mut changed = self.entries.finish(scan_gen, |p, state| match state {
+            State::Read(_) => seen.contains(p),
+            State::Folder | State::Other => true,
+            State::Listed(_) | State::Gone => false,
+        });
         if let FirstScan::Reading(g) = self.first
             && g <= scan_gen
         {
@@ -438,8 +333,8 @@ impl LiveIndex {
             moved: std::mem::take(&mut self.moved),
             snapshot: self.snapshot(),
         };
-        for (path, before) in std::mem::take(&mut self.dirty) {
-            match (before, self.shown_at(&path)) {
+        for (path, before) in self.entries.take_dirty() {
+            match (before, self.entries.note(&path)) {
                 (None, Some(_)) => delta.added.push(path),
                 (Some(_), None) => delta.removed.push(path),
                 (Some(b), Some(a)) if b != *a => delta.updated.push(path),
@@ -452,18 +347,19 @@ impl LiveIndex {
     pub fn snapshot(&self) -> Arc<Index> {
         let root = self.root().to_path_buf();
         let (mut notes, mut unread) = (Vec::new(), Vec::new());
-        for (path, (_, state)) in &self.files {
+        let (mut folders, mut others) = (Vec::new(), Vec::new());
+        for (path, _, state) in self.entries.iter() {
             match state {
                 State::Read(read) => notes.extend(read.iter().cloned()),
                 State::Listed(modified) => unread.push(Listed {
                     path: path.clone(),
                     modified: *modified,
                 }),
+                State::Folder => folders.push(path.clone()),
+                State::Other => others.push(path.clone()),
                 State::Gone => {}
             }
         }
-        let folders = self.folders.on().cloned().collect();
-        let others = self.others.on().cloned().collect();
         let index = match self.progress() {
             Progress::Read => {
                 let complete = Complete::from_shared(root, notes).with_folders(folders);

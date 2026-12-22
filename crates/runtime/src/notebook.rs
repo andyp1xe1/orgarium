@@ -7,7 +7,7 @@ use crate::watch::{
     WatchEvent, WatchSource, Watches, debounce_loop, start_os_watcher, walk_watched,
 };
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Priority, Subscription, Task};
-use notebook::{Complete, Filter, Index, Kind, Note, Progress, Scope, notes_in, notes_read};
+use notebook::{Complete, Filter, Index, Kind, Note, Scope, notes_in, notes_read};
 use org_model::Document;
 use std::collections::{BTreeSet, HashSet};
 use std::io::ErrorKind;
@@ -130,11 +130,7 @@ impl Notebook {
     }
 
     pub(crate) fn was_folder(&self, gone: &Path) -> bool {
-        let walking = self.scan_task.is_some() || self.index.progress() == Progress::Walking;
-        match self.index.held(gone) {
-            Some(kind) => kind == Kind::Folder,
-            None => walking && gone.extension().is_none() && self.rules().holds(gone, true),
-        }
+        self.index.held(gone) == Some(Kind::Folder)
     }
 
     pub fn update_from_doc(
@@ -255,10 +251,11 @@ impl Notebook {
         let mut there = Arrivals::default();
         let mut changed = false;
         for path in paths {
-            if self.index.kind(path, false) != Kind::Other {
+            let kind = self.index.kind(path, false);
+            if kind == Kind::Note {
                 continue;
             }
-            if path.is_file() {
+            if kind == Kind::Other && path.is_file() {
                 there.others.push(path.clone());
             } else if !path.is_dir() || self.index.kind(path, true) != Kind::Folder {
                 changed |= self.index.remove_under(path);
