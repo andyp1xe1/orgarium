@@ -3,6 +3,7 @@ use common::{app, open};
 use gpui::{Bounds, Entity, Pixels, VisualTestContext};
 use note_page::TextPage;
 use org_text::Selection;
+use std::ops::Range;
 use testkit::Rng;
 
 const NOTE: &str = "#+title: Spans\n#+filetags: :one:two:\n\n\
@@ -19,6 +20,8 @@ const CLOSED: [&str; 5] = [
     "CLOSED: [2026-11-30 Mon 12:00]",
 ];
 
+const MARKS: [&str; 4] = ["*Ana*", "~code~", "=v=", "/so/"];
+
 fn selectable(at: usize) -> bool {
     let inside = |p: &&str| {
         let start = NOTE.find(*p).unwrap();
@@ -27,7 +30,18 @@ fn selectable(at: usize) -> bool {
     NOTE.is_char_boundary(at) && !CLOSED.iter().any(inside)
 }
 
-fn span(rng: &mut Rng, empty: bool) -> std::ops::Range<usize> {
+fn as_cut(span: Range<usize>) -> Range<usize> {
+    let emptied = |m: &Range<usize>| {
+        (m.start..=m.start + 1).contains(&span.start) && (m.end - 1..=m.end).contains(&span.end)
+    };
+    let mut marks = MARKS.iter().map(|m| {
+        let start = NOTE.find(*m).unwrap();
+        start..start + m.len()
+    });
+    marks.find(emptied).unwrap_or(span)
+}
+
+fn span(rng: &mut Rng, empty: bool) -> Range<usize> {
     let next = |mut at: usize| {
         while !selectable(at) {
             at += 1;
@@ -39,7 +53,7 @@ fn span(rng: &mut Rng, empty: bool) -> std::ops::Range<usize> {
         return a..a;
     }
     let most = if rng.one_in(4) { 200 } else { 12 };
-    a..next((a + 1 + rng.below(most)).min(NOTE.len()))
+    as_cut(a..next((a + 1 + rng.below(most)).min(NOTE.len())))
 }
 
 type Drawn = (

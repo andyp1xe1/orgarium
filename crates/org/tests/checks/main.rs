@@ -72,6 +72,26 @@ fn emacs_reads_random_documents_as_we_do() {
     );
 }
 
+fn nested_inputs(seed: u64, n: usize) -> Vec<Input> {
+    let mut rng = Rng::new(seed);
+    (0..n)
+        .map(|case| {
+            let name = format!("nested case {case} of seed {seed}");
+            Input::public(name, random::nested(&mut rng, 11))
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "compares with Org; make test-org"]
+fn emacs_reads_random_nested_elements_as_we_do() {
+    emacs_check(
+        "nested elements: same as org-element",
+        nested_inputs(11, cases(2000, 24_000)),
+        SameAsEmacs,
+    );
+}
+
 #[test]
 #[ignore = "compares with Org; make test-org"]
 fn emacs_aligns_random_tables_as_we_do() {

@@ -50,6 +50,7 @@ pub struct Stroke {
 
 pub struct RowText {
     pub range: Range<usize>,
+    pub body: usize,
     pub ink: usize,
     pub segments: Vec<Segment>,
     pub clusters: Vec<Cluster>,
@@ -103,6 +104,7 @@ impl RowText {
             k.checked_sub(1).map(|p| &self.clusters[p]),
         ) {
             (Some(c), _) if c.range.start == i => c.before(),
+            _ if i == self.body => self.start_x,
             (_, Some(p)) => p.after(),
             (Some(c), None) => c.before(),
             (None, None) => self.start_x,

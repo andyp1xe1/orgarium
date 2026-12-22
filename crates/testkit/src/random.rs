@@ -209,6 +209,56 @@ pub fn document(rng: &mut Rng, max: usize) -> String {
     s
 }
 
+const NESTED: &[&str] = &[
+    "[fn:1] a",
+    "[fn:2]",
+    "- a",
+    "- b",
+    "1. c",
+    "#+begin_src",
+    "#+end_src",
+    "#+begin_quote",
+    "#+end_quote",
+    "#+begin_foo",
+    "#+end_foo",
+    "#+begin: x",
+    "#+end:",
+    ":X:",
+    ":END:",
+    "\\begin{x}",
+    "\\end{x}",
+    "# c",
+    ": f",
+    "| t |",
+    "*x",
+    "y*",
+    "p *q*",
+    "",
+    "",
+    "",
+    "* H",
+];
+
+const INDENTS: &[&str] = &["", "", "  ", "  ", "   ", "    ", "\t", " "];
+
+pub fn nested_line(rng: &mut Rng) -> String {
+    let line = rng.pick(NESTED);
+    let indent = match line.is_empty() || line.starts_with("[fn:") || line == "* H" {
+        true => "",
+        false => rng.pick(INDENTS),
+    };
+    format!("{indent}{line}\n")
+}
+
+pub fn nested(rng: &mut Rng, max: usize) -> String {
+    let first = rng.pick(&["[fn:1] z\n", "- z\n", "  - z\n", "* H\n- z\n"]);
+    let mut s = String::from(first);
+    for _ in 0..2 + rng.below(max) {
+        s.push_str(&nested_line(rng));
+    }
+    s
+}
+
 pub fn inline(rng: &mut Rng) -> String {
     let mut s = String::new();
     for _ in 0..rng.below(8) {

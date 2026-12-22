@@ -1,6 +1,6 @@
 use org_text::Note;
 use std::ops::Range;
-use testkit::Rng;
+use testkit::{Rng, random};
 
 const SNIPPETS: [&str; 24] = [
     "\n#+begin_src\n",
@@ -118,6 +118,30 @@ fn random_edits_read_as_the_whole_note_reads() {
                     assert_same(&note, &history);
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn random_edits_to_nested_elements_read_as_the_whole_note_reads() {
+    for seed in 0..testkit::cases(100, 60_000) as u64 {
+        let mut rng = Rng::new(seed * 7919 + 5);
+        let mut note = Note::new(random::nested(&mut rng, 16).as_str());
+        let mut history = Vec::new();
+        for _ in 0..12 {
+            let ends = note.text().match_indices('\n').map(|(n, _)| n + 1);
+            let starts: Vec<usize> = std::iter::once(0).chain(ends).collect();
+            let from = rng.below(starts.len());
+            let to = (from + rng.below(3)).min(starts.len() - 1);
+            let (to, with) = match rng.below(4) {
+                0 => (to, String::new()),
+                1 => (from, "  ".to_owned()),
+                _ => (to, random::nested_line(&mut rng)),
+            };
+            let range = starts[from]..starts[to];
+            history.push((range.clone(), with.clone()));
+            note.replace(range, &with);
+            assert_same(&note, &history);
         }
     }
 }
@@ -354,6 +378,36 @@ fn line_edits() -> Vec<(&'static str, Vec<Step>)> {
     ]
 }
 
+fn held_edits() -> Vec<(&'static str, Vec<Step>)> {
+    vec![
+        (
+            "[fn:1] a\n\nb\n\n#+begin_src\nc\n\nd\n#+end_src\n\ne\n",
+            vec![
+                ("\nd", "", "\n"),
+                ("\n\nd", "\n", ""),
+                ("d\n", "", "[fn:2] "),
+            ],
+        ),
+        (
+            "[fn:1] a\n\nb\n\nc\n\n#+begin_quote\nd\n\n\ne\n#+end_quote\n",
+            vec![("[fn:1]", "[fn:1] ", ""), ("a", "", "[fn:1] ")],
+        ),
+        (
+            "- a\n\n  p\n\n  b\n\n  \\begin{x}\n c\n  \\end{x}\n\n  # d\n # e\n",
+            vec![
+                ("- a", "- ", ""),
+                ("a", "", "- "),
+                (" c", "", " "),
+                ("- a", "", " "),
+            ],
+        ),
+        (
+            "- a\n  \\begin{x}\n  #+begin_src\n\\end{x}\n\nb\n\nc\n#+end_src\n",
+            vec![("#+end_src", "#+end_src", "d")],
+        ),
+    ]
+}
+
 fn todo_line_edits() -> Vec<(&'static str, Vec<Step>)> {
     let dynamic =
         "* A before\n#+begin: x\n#+begin_src org\n#+TODO: A | B\n#+end_src\n#+end:\n* A x\n";
@@ -388,7 +442,8 @@ fn todo_line_edits() -> Vec<(&'static str, Vec<Step>)> {
 
 #[test]
 fn directed_edits_read_as_the_whole_note_reads() {
-    for (text, steps) in line_edits().into_iter().chain(todo_line_edits()) {
+    let edits = line_edits().into_iter().chain(held_edits());
+    for (text, steps) in edits.chain(todo_line_edits()) {
         edits_read_as_the_whole_note_reads(text, &steps);
     }
     let body = "Some text.\n\n".repeat(200);

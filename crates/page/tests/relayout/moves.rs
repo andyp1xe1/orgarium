@@ -1,5 +1,6 @@
+use super::common::pick::bounds;
 use super::reopen;
-use gpui::{Entity, Modifiers, Pixels, VisualTestContext, point, px};
+use gpui::{Entity, Modifiers, Pixels, Point, VisualTestContext, point, px};
 use note_page::TextPage;
 use org_text::{Selection, TextEditor};
 use testkit::Rng;
@@ -114,9 +115,20 @@ pub(super) fn click(
     fresh: (&Entity<TextPage>, &mut VisualTestContext),
 ) -> String {
     let x = px(rng.below(700) as f32);
+    let bar = bounds(cx, "link-bar").map(|b| b.dilate(px(1.)));
     let shown: Vec<_> = view.read_with(cx, |v, _| {
+        let checkboxes: Vec<Point<Pixels>> = (v.editor.note.blocks())
+            .filter_map(|(_, _, lines)| v.margin_marker(lines.start))
+            .filter_map(|(name, center)| name.starts_with("check").then_some(center))
+            .collect();
+        let near = |a: Pixels, b: Pixels| (a - b).abs() <= px(12.);
+        let acts = |p: &Point<Pixels>| {
+            bar.is_some_and(|b| b.contains(p))
+                || (checkboxes.iter()).any(|c| near(p.x, c.x) && near(p.y, c.y))
+        };
         let rows = (0..v.rows().len()).filter_map(|n| Some((n, v.row_point(n, x)?)));
         rows.filter(|(_, p)| p.y > px(0.) && p.y < px(800.))
+            .filter(|(_, p)| !acts(p))
             .collect()
     });
     if shown.is_empty() {

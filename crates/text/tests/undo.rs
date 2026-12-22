@@ -224,6 +224,74 @@ fn undo_and_redo_give_the_texts_of_whole_snapshots() {
 }
 
 #[test]
+fn a_run_of_deletes_is_one_step_wherever_its_cuts_fall() {
+    type Press = (Dir, Unit);
+    let rows: [(&str, &[Press], usize); 5] = [
+        (
+            "[[linkz|sc]] $1\n",
+            &[(Dir::Forward, Unit::Word), (Dir::Forward, Unit::Word)],
+            1,
+        ),
+        (
+            "|] [[id:1][/it/]]\n",
+            &[(Dir::Forward, Unit::Word), (Dir::Forward, Unit::Word)],
+            1,
+        ),
+        (
+            "ab [[l|inkz]] c\n",
+            &[
+                (Dir::Back, Unit::Grapheme),
+                (Dir::Back, Unit::Grapheme),
+                (Dir::Back, Unit::Grapheme),
+            ],
+            1,
+        ),
+        (
+            "a *b*.| c\n",
+            &[(Dir::Back, Unit::Grapheme), (Dir::Back, Unit::Word)],
+            1,
+        ),
+        (
+            "a *bc|* d\n",
+            &[(Dir::Back, Unit::Grapheme), (Dir::Back, Unit::Grapheme)],
+            2,
+        ),
+    ];
+    let steps = rows.map(|(row, deletes, _)| {
+        let caret = row.find('|').unwrap();
+        let text = row.replacen('|', "", 1);
+        let mut e = TextEditor::new(&text);
+        e.set_selection(Selection::caret(caret));
+        for &(dir, unit) in deletes {
+            let before = e.text().to_owned();
+            e.delete(dir, unit);
+            assert_ne!(e.text(), before, "{row:?}: {dir:?} {unit:?} takes nothing");
+        }
+        let steps = e.undo_steps();
+        while e.undo() {}
+        let back = (e.text(), e.sel);
+        assert_eq!(back, (text.as_str(), Selection::caret(caret)), "{row:?}");
+        (row, steps)
+    });
+    assert_eq!(steps, rows.map(|(row, _, steps)| (row, steps)));
+}
+
+#[test]
+fn a_delete_that_takes_nothing_beside_a_link_leaves_the_typing_run_open() {
+    let text = "[[id:1]]";
+    let start = Selection::caret(text.len());
+    let mut e = TextEditor::new(text);
+    e.set_selection(start);
+    e.type_text("x");
+    e.delete(Dir::Forward, Unit::Grapheme);
+    assert_eq!((e.text(), e.sel), ("[[id:1]]x", Selection::caret(9)));
+    e.type_text("y");
+    assert_eq!(e.undo_steps(), 1);
+    assert!(e.undo());
+    assert_eq!((e.text(), e.sel), (text, start));
+}
+
+#[test]
 fn an_edit_the_history_did_not_make_leaves_nothing_to_undo() {
     let mut e = TextEditor::new("one\n");
     e.set_selection(Selection::caret(3));

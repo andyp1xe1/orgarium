@@ -79,7 +79,7 @@ impl History {
         }
         let open = match self.command.as_mut() {
             Some(opened) => !std::mem::replace(opened, true),
-            None => !self.continues(range, with, group),
+            None => !self.continues(sel.head, range, with, group),
         };
         if open || self.undo.is_empty() {
             self.undo.push(Step {
@@ -114,7 +114,7 @@ impl History {
         }
     }
 
-    fn continues(&self, range: &Range<usize>, with: &str, group: Group) -> bool {
+    fn continues(&self, caret: usize, range: &Range<usize>, with: &str, group: Group) -> bool {
         let Some(run) = self.run.filter(|r| r.group == group) else {
             return false;
         };
@@ -123,9 +123,14 @@ impl History {
                 let new_word = run.after_space && with.starts_with(char::is_alphanumeric);
                 range.is_empty() && range.start == run.at && !new_word
             }
-            Group::Backspace => with.is_empty() && range.end == run.at,
-            Group::Forward => with.is_empty() && range.start == run.at,
+            Group::Backspace | Group::Forward => caret == run.at,
             Group::Other => false,
+        }
+    }
+
+    pub fn left_at(&mut self, caret: usize) {
+        if let Some(run) = &mut self.run {
+            run.at = caret;
         }
     }
 

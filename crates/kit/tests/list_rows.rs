@@ -387,7 +387,7 @@ fn a_name_refused_after_its_row_went_is_dropped(cx: &mut TestAppContext) {
     cx.run_until_parked();
     events(&h, cx);
     update_rows(&h, vec![leaf("a"), leaf("c")], cx);
-    assert!(refuse(&h, "b", cx));
+    assert!(!refuse(&h, "b", cx));
     cx.run_until_parked();
     assert_eq!(editing(&h, cx), None);
     assert_eq!(events(&h, cx), [ListEvent::EditCancelled]);

@@ -202,7 +202,13 @@ fn paragraph_split(b: &Block, before: Option<&Block>, source: &str) -> Option<St
         ) && p.trailing.is_empty()
     });
     let paragraph = matches!(b.kind, BlockKind::Paragraph(_) | BlockKind::Keyword(_));
-    (follows && paragraph).then(|| format!("\n{source}"))
+    let after_item =
+        before.is_some_and(|p| matches!(p.kind, BlockKind::ListItem(_)) && p.trailing.is_empty());
+    let start = source.trim_start().to_ascii_lowercase();
+    let opener = ["#+begin", "\\begin{", ":"]
+        .iter()
+        .any(|o| start.starts_with(o));
+    ((follows || after_item && opener) && paragraph).then(|| format!("\n{source}"))
 }
 
 fn link_bracket(_: &Block, _: Option<&Block>, source: &str) -> Option<String> {

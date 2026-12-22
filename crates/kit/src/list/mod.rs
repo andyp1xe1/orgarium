@@ -330,6 +330,7 @@ impl ListState {
                         cx.notify();
                     }
                 }
+                return false;
             }
             Err(why) => field.update(cx, |f, cx| f.refuse(why, window, cx)),
         }

@@ -134,6 +134,7 @@ impl TextEditor {
         }
         let text = self.text();
         if delimiter == '*' && r.is_empty() && heading_stars(text, r.start) {
+            self.keep_caret();
             return;
         }
         let wrapped = r.start >= d
@@ -309,6 +310,7 @@ fn heading_stars(text: &str, at: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Dir, Unit};
     use chrono::NaiveDate;
     use org_model::Moment;
 
@@ -403,6 +405,14 @@ mod tests {
         e.set_selection(Selection::caret(4));
         e.toggle_mark('/');
         assert_eq!(e.text(), "ab/////\n", "only right after the pair is made");
+        let mut e = TextEditor::new("one two three\n");
+        e.delete(Dir::Forward, Unit::Word);
+        e.toggle_mark('*');
+        assert_eq!(e.text(), " two three\n", "no stars before a space");
+        e.delete(Dir::Forward, Unit::Word);
+        assert_eq!(e.undo_steps(), 2, "the key ends the run of deletes");
+        e.undo();
+        assert_eq!(e.text(), " two three\n");
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use crate::containers::Containers;
+use crate::ends::Ends;
 use crate::lines::{blank, drawer_end, heading};
 use crate::parse::{Context, blocks_until};
 use org_model::{Block, BlockKind, Document, LiteralKind};
@@ -12,15 +13,22 @@ pub fn end_drawer(block: &Block) -> bool {
 }
 
 pub fn open_ended(block: &Block) -> bool {
+    let opens = |line| crate::lines::opener(crate::lines::split_indent(line).1);
     let closed = match &block.kind {
         BlockKind::Begin(_) | BlockKind::Verbatim(_) => true,
         BlockKind::Drawer(_) => !end_drawer(block),
-        BlockKind::Literal(l) => matches!(l.kind, LiteralKind::Dynamic | LiteralKind::LatexEnv),
+        BlockKind::Literal(l) => match l.kind {
+            LiteralKind::Dynamic => true,
+            LiteralKind::LatexEnv => {
+                let lines: Vec<&str> = block.source.split_inclusive('\n').collect();
+                !Ends::new(&lines).hides_past_its_end()
+            }
+            _ => false,
+        },
         _ => false,
     };
     let first = block.source.split('\n').next().unwrap_or("");
-    let (_, rest) = crate::lines::split_indent(crate::lines::without_newline(first));
-    !closed && (crate::lines::opener(rest).is_some() || block.source.lines().any(drawer_end))
+    !closed && (opens(first).is_some() || block.source.lines().any(drawer_end))
 }
 
 #[derive(Debug, PartialEq)]
@@ -166,6 +174,8 @@ mod tests {
             ("#+BEGINNER: value\n", false),
             ("#+begin_\nx\n", false),
             ("\\begin{x\n", false),
+            ("\\begin{x}\n#+begin_src\n\\end{x}\n", true),
+            ("\\begin{x}\n:D:\nq\n:END:\n\\end{x}\n", false),
             ("Text\n", false),
         ];
         for (text, open) in cases {

@@ -58,6 +58,16 @@ pub(super) fn edits() -> Vec<(String, usize, Vec<&'static str>)> {
                 "T",
             ],
         ),
+        (
+            "* a\nb\n".to_owned(),
+            6,
+            vec!["backspace", "left", "left", "left", "ctrl-z"],
+        ),
+        (
+            "* a\nb".to_owned(),
+            5,
+            vec!["\n", "left", "left", "left", "left", "ctrl-z"],
+        ),
     ];
     all.extend(links());
     all

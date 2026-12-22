@@ -321,7 +321,7 @@ fn a_note_gone_from_its_folder_is_not_opened_and_the_drawer_says_so() {
     assert!(!drawn(cx, &name), "and its row is gone");
 }
 
-fn row_menu(cx: &mut VisualTestContext, work: &Path) -> Entity<NotebookTree> {
+pub(super) fn row_menu(cx: &mut VisualTestContext, work: &Path) -> Entity<NotebookTree> {
     on_spine(cx);
     let release = row(&work.join("release.org"));
     let on_row = cx.update(|_, cx| Controls::get(cx, &release)).unwrap();

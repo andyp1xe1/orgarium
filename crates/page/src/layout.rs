@@ -199,12 +199,13 @@ impl TextLayout {
         } else {
             0
         };
-        let kept = if note.doc().final_newline == self.final_newline {
+        let same_end = note.doc().final_newline == self.final_newline;
+        let kept = if same_end {
             same_from_end(&self.ids[start..], &ids[start..])
         } else {
             0
         };
-        let same = front == old_n && old_n == new_n && start == front && kept == 0;
+        let same = same_end && front == old_n && old_n == new_n && start == front;
         let (mut start, mut end) = match same {
             true => (new_n, 0),
             false => (start, new_n - kept),

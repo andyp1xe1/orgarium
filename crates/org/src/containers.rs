@@ -1,10 +1,10 @@
-use crate::lines::{Opener, blank, drawer_end, footnote_label, list_marker, opener, split_indent};
+use crate::lines::{blank, footnote_label, list_marker, split_indent};
 use org_model::{Block, BlockKind, LiteralKind};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Containers {
     items: Vec<usize>,
-    footnote: bool,
+    pub(crate) footnote: bool,
     depth: usize,
 }
 
@@ -39,7 +39,9 @@ impl Containers {
                 true
             }
             BlockKind::Verbatim(_) | BlockKind::Drawer(_) => true,
-            BlockKind::Literal(l) => l.kind == LiteralKind::Dynamic,
+            BlockKind::Literal(l) => {
+                matches!(l.kind, LiteralKind::Dynamic | LiteralKind::LatexEnv)
+            }
             _ => false,
         };
         if !inside {
@@ -82,27 +84,8 @@ impl Containers {
         self.items.iter().rev().find(|&&own| own < at).copied()
     }
 
-    pub(crate) fn reach(&self, lines: &[&str], i: usize, end: usize) -> bool {
-        let gap = |k: usize| blank(lines[k]) && blank(lines[k - 1]);
-        let ends_footnote = |k: usize| gap(k) || footnote_label(lines[k]).is_some();
-        if self.footnote && (i + 1..end).any(ends_footnote) {
-            return false;
-        }
-        let own = match self.item(lines[i]) {
-            Some(own) if drawer_end(lines[i]) => own,
-            _ => return true,
-        };
-        let mut k = i + 1;
-        while k <= end {
-            if gap(k) || !blank(lines[k]) && text_column(lines[k]) <= own {
-                return false;
-            }
-            k = 1 + match opener(split_indent(lines[k]).1) {
-                Some(Opener::Drawer(_)) => return true,
-                Some(open) => crate::parse::block_end(lines, k, &open).unwrap_or(k),
-                None => k,
-            };
-        }
-        true
+    pub(crate) fn hold(&self, first: &str) -> impl Fn(&str) -> bool + use<> {
+        let item = self.item(first);
+        move |line| item.is_none_or(|own| text_column(line) > own)
     }
 }

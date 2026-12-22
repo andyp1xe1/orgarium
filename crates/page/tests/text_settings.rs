@@ -225,17 +225,19 @@ fn key_and_value(
 #[test]
 fn values_stay_in_their_column_whatever_the_key() {
     let mut cx = app();
-    let (view, cx) = open(&mut cx, KEYS);
-    put_caret(&view, cx, KEYS.len());
+    let org = KEYS.replace("\n\nBody", "\n#+email: \n\nBody");
+    let (view, cx) = open(&mut cx, &org);
+    put_caret(&view, cx, org.len());
     let lines = [
         "#+AUTHOR: me",
         "#+date: today",
         "   #+indented: yes",
         "#+a_very_long_custom_keyword_name: me",
+        "#+email: ",
     ];
     let values: Vec<Pixels> = lines
         .iter()
-        .map(|l| key_and_value(&view, cx, KEYS, l).1)
+        .map(|l| key_and_value(&view, cx, &org, l).1)
         .collect();
     assert!(
         values.windows(2).all(|w| w[0] == w[1]),
@@ -252,7 +254,7 @@ fn values_stay_in_their_column_whatever_the_key() {
     put_caret(&view, cx, 0);
     let open: Vec<(Pixels, Pixels)> = lines
         .iter()
-        .map(|l| key_and_value(&view, cx, KEYS, l))
+        .map(|l| key_and_value(&view, cx, &org, l))
         .collect();
     assert!(
         open.iter().all(|(_, v)| *v == values[0]),

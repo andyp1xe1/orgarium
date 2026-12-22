@@ -43,19 +43,23 @@ pub(super) fn wrong_reveal(
         let shown = view.read_with(cx, |v, _| v.shown_at(lines.start));
         for (range, label) in found {
             let org = &text[range.clone()];
-            if org.contains('\n') || text[lines.clone()].matches(org).count() > 1 {
+            let marked = |l: &Range<usize>| {
+                text[l.clone()].contains(['*', '/', '_', '+', '=', '~', '[', '\\', '<'])
+            };
+            let (syntax, plain) = match label {
+                Some(l) if marked(&l) => (&text[range.start..l.start], None),
+                l => (org, l.map(|l| &text[l])),
+            };
+            if org.contains('\n') || text[lines.clone()].matches(syntax).count() > 1 {
                 continue;
             }
             let open = range.start <= head && head <= range.end;
-            if shown.contains(org) != open {
+            if shown.contains(syntax) != open {
                 return Some(format!(
                     "the link {org:?} shows open: {}, with the caret at {head}: {shown:?}",
                     !open
                 ));
             }
-            let plain = label
-                .map(|l| &text[l])
-                .filter(|l| !l.contains(['*', '/', '_', '+', '=', '~', '[', '\\', '<']));
             if let Some(l) = plain.filter(|l| !open && !shown.contains(*l)) {
                 return Some(format!(
                     "the closed link {org:?} does not show its label {l:?}: {shown:?}"

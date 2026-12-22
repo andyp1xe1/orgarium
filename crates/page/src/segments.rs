@@ -107,6 +107,7 @@ pub(super) fn row(
     let clusters = clusters(drawn, &segments, ink..stop, line_levels, start_x);
     RowText {
         range,
+        body,
         ink,
         segments,
         clusters,

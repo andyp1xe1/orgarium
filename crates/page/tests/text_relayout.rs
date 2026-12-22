@@ -352,6 +352,9 @@ fn typed_as_fresh(text: &str, at: usize, keys: &[&str]) {
         if *key == "backspace" {
             cx.simulate_keystrokes(key);
             model.delete(Dir::Back, Unit::Grapheme);
+        } else if *key == "ctrl-z" {
+            cx.simulate_keystrokes(key);
+            model.undo();
         } else if *key == "left" || *key == "right" {
             cx.simulate_keystrokes(key);
             let dir = if *key == "left" {

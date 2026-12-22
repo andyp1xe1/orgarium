@@ -152,7 +152,7 @@ impl NotebookTree {
                         then(p, path, cx);
                         cx.notify();
                     }
-                    Err(why) if !open => p.fail(why, cx),
+                    Err(why) if !open => cx.defer_in(window, |p, _, cx| p.fail(why, cx)),
                     Err(_) => {}
                 }
             });

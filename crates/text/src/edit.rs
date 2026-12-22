@@ -226,13 +226,14 @@ impl TextEditor {
         if cut.range.is_empty() && cut.with.is_empty() {
             return;
         }
-        let group = match (cut.whole_mark, dir) {
+        let group = match (cut.around_caret, dir) {
             (true, _) => Group::Other,
             (false, Dir::Back) => Group::Backspace,
             (false, Dir::Forward) => Group::Forward,
         };
         self.replace_text(cut.range, &cut.with, group);
         self.sel = Selection::caret(cut.caret.unwrap_or(self.sel.head));
+        self.history.left_at(self.sel.head);
     }
 
     fn delete_marker(&mut self, at: usize) -> bool {
