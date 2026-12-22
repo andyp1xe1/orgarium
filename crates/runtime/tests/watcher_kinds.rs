@@ -2,6 +2,7 @@
 use gpui::{AppContext, Entity, TestAppContext};
 use notebook::Scope;
 use notify::event::{CreateKind, Event, EventKind, ModifyKind, RemoveKind, RenameMode};
+use runtime::test_support::IoPause;
 use runtime::{DocumentStore, Notebook, WATCH_DEBOUNCE, WatchSource};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -110,5 +111,41 @@ async fn a_loose_note_replaced_by_a_folder_goes(cx: &mut TestAppContext) {
     let removed = EventKind::Remove(RemoveKind::Any);
     let made = EventKind::Create(CreateKind::Folder);
     send(&tx, &[(removed, &note), (made, &note)], cx);
+    assert!(held(&nb, cx).is_empty());
+}
+
+#[gpui::test]
+async fn a_vanished_path_is_what_the_index_held_not_what_its_name_suggests(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
+    let (license, untold) = (root.join("LICENSE"), root.join("untold.org"));
+    fs::write(&license, "").unwrap();
+    let (nb, tx) = open(Scope::Folder(root.clone()), cx);
+    assert_eq!(held(&nb, cx), std::slice::from_ref(&license));
+
+    fs::write(&untold, "").unwrap();
+    fs::remove_file(&license).unwrap();
+    let removed = EventKind::Remove(RemoveKind::Any);
+    send(&tx, &[(removed, &license)], cx);
+    assert!(held(&nb, cx).is_empty(), "a file gone walks nothing again");
+}
+
+#[gpui::test]
+async fn a_folder_that_vanishes_before_its_walk_lists_is_not_kept(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = runtime::canonicalize(dir.path()).unwrap();
+    let folder = root.join("brief");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("a.png"), "").unwrap();
+    let pause = IoPause::after_commit();
+    let (nb, tx) = open(Scope::Folder(root.clone()), cx);
+    assert!(pause.try_take_started(), "walked, not listed");
+    fs::remove_dir_all(&folder).unwrap();
+    send(&tx, &[(EventKind::Remove(RemoveKind::Any), &folder)], cx);
+    pause.disarm();
+    pause.release();
+    cx.run_until_parked();
     assert!(held(&nb, cx).is_empty());
 }

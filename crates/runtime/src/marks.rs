@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 pub(crate) struct Marks(BTreeMap<PathBuf, (u64, bool)>);
 
 impl Marks {
-    fn is_on(&self, path: &Path) -> bool {
+    pub fn is_on(&self, path: &Path) -> bool {
         self.0.get(path).is_some_and(|(_, on)| *on)
     }
 

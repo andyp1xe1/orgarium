@@ -226,7 +226,7 @@ After item 11: a query over the index's timestamps across the notebooks. The UI 
 :NOTES: docs/notes/path-changes.org
 :END:
 
-A spike tries move 2 on #258 and #259 first. Then the draft note is revised for its 19 Dec goals and signed off. The spike also weighs a smaller step for #258: the watcher asks the index what a vanished path was, instead of guessing from its name.
+A spike tries move 2 on #258 and #259 first. Then the draft note is revised for its 19 Dec goals and signed off. It also covers the watcher's last guess, which 4a's PR 4 leaves: whether a path that vanishes during a walk was a folder.
 
 *** TODO [#B] A node's identity                                         :note:
 :PROPERTIES:

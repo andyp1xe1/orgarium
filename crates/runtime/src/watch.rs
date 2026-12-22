@@ -1,6 +1,6 @@
 use crate::notebook::Notebook;
 use gpui::{AsyncApp, WeakEntity};
-use notebook::{Filter, Scan, Scope};
+use notebook::{Scan, Scope};
 use notify::event::{CreateKind, ModifyKind, RemoveKind};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::BTreeSet;
@@ -68,12 +68,14 @@ pub(crate) async fn debounce_loop(
     let (mut paths, mut rescan) = (BTreeSet::new(), false);
     while let Ok(first) = rx.recv().await {
         cx.background_executor().timer(WATCH_DEBOUNCE).await;
-        let Ok(filter) = this.read_with(cx, |nb, _| nb.rules()) else {
-            return;
+        let batch = |nb: &Notebook, _: &gpui::App| {
+            collect(first, nb, &mut paths, &mut rescan);
+            while let Ok(more) = rx.try_recv() {
+                collect(more, nb, &mut paths, &mut rescan);
+            }
         };
-        collect(first, &filter, &mut paths, &mut rescan);
-        while let Ok(more) = rx.try_recv() {
-            collect(more, &filter, &mut paths, &mut rescan);
+        if this.read_with(cx, batch).is_err() {
+            return;
         }
         let event = if rescan {
             paths.clear();
@@ -95,7 +97,7 @@ pub(crate) async fn debounce_loop(
 
 fn collect(
     msg: notify::Result<Event>,
-    filter: &Filter,
+    nb: &Notebook,
     paths: &mut BTreeSet<PathBuf>,
     rescan: &mut bool,
 ) {
@@ -118,19 +120,19 @@ fn collect(
         ev.kind,
         EventKind::Modify(ModifyKind::Name(_)) | EventKind::Remove(RemoveKind::Any)
     );
+    let rules = nb.rules();
     for path in ev.paths {
-        if filter.is_rule(&path) {
+        if rules.is_rule(&path) {
             *rescan = true;
             return;
         }
         let is_dir = dir_kind || path.is_dir();
-        let as_file = filter.holds(&path, false);
-        let maybe_dir = is_dir || (maybe_dir_gone && (path.extension().is_none() || !as_file));
-        if maybe_dir && filter.holds(&path, true) {
+        let kept_folder = is_dir && rules.holds(&path, true);
+        if kept_folder || (!is_dir && maybe_dir_gone && nb.was_folder(&path)) {
             *rescan = true;
             return;
         }
-        if as_file {
+        if rules.holds(&path, false) {
             paths.insert(path);
         }
     }

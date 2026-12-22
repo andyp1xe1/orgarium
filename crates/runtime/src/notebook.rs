@@ -7,7 +7,7 @@ use crate::watch::{
     WatchEvent, WatchSource, Watches, debounce_loop, start_os_watcher, walk_watched,
 };
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Priority, Subscription, Task};
-use notebook::{Complete, Filter, Index, Kind, Note, Scope, notes_in, notes_read};
+use notebook::{Complete, Filter, Index, Kind, Note, Progress, Scope, notes_in, notes_read};
 use org_model::Document;
 use std::collections::{BTreeSet, HashSet};
 use std::io::ErrorKind;
@@ -125,8 +125,16 @@ impl Notebook {
         &self.scope
     }
 
-    pub(crate) fn rules(&self) -> Arc<Filter> {
-        Arc::clone(self.index.rules())
+    pub(crate) fn rules(&self) -> &Filter {
+        self.index.rules()
+    }
+
+    pub(crate) fn was_folder(&self, gone: &Path) -> bool {
+        let walking = self.scan_task.is_some() || self.index.progress() == Progress::Walking;
+        match self.index.held(gone) {
+            Some(kind) => kind == Kind::Folder,
+            None => walking && gone.extension().is_none() && self.rules().holds(gone, true),
+        }
     }
 
     pub fn update_from_doc(

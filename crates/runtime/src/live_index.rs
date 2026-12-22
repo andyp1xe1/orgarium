@@ -151,6 +151,17 @@ impl LiveIndex {
         clash && self.remove_under_at(path, op_gen)
     }
 
+    pub fn held(&self, path: &Path) -> Option<Kind> {
+        let root = matches!(self.scope, Scope::Folder(_)) && path == self.root();
+        if root || self.folders.is_on(path) {
+            Some(Kind::Folder)
+        } else if self.shown_at(path).is_some() {
+            Some(Kind::Note)
+        } else {
+            self.others.is_on(path).then_some(Kind::Other)
+        }
+    }
+
     pub fn next_gen(&mut self) -> u64 {
         self.gen_seq += 1;
         self.gen_seq
