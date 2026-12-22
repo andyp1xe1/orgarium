@@ -1,6 +1,6 @@
 #+title: The live list (4a)
 
-Signed off 2026-12-18, and PR 4's rules on the snapshot and ~is_note~ (#254, #253) on 2026-12-21. PR 1 built in #248, PR 2 in #274, PR 3 in #281, PR 4 on branch ~live-list-pr4~; PR 5 to come.
+Signed off 2026-12-18, and PR 4's rules on the snapshot and ~is_note~ (#254, #253) on 2026-12-21. PR 1 built in #248, PR 2 in #274, PR 3 in #281, PR 4 in #300; PR 5 to come.
 
 Covers part 4a of [[https://github.com/andyp1xe1/orgarium/issues/221][#221]]. Part 4b closes #221. This is item 4a of the index plan. It builds on item 2 ([[file:./archive/config-owner.org][config-owner.org]]) and item 3 ([[file:./archive/partial-and-complete.org][partial-and-complete.org]]), uses [[file:./live-list-spike.org][live-list-spike.org]], and follows item 5's direction, from a ~docs/plan.org~ check line, that every owner publishing state uses one snapshot-and-change shape over public types.
 

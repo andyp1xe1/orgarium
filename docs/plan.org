@@ -31,7 +31,7 @@ One session works one item of the order of work:
 :ID: queue-4a
 :END:
 
-[[id:pr-4a-4][PR 4]] is being built, then [[id:pr-4a-5][PR 5]]. Claude and Neon implement; reviews follow the ~arch-review~ skill.
+[[id:pr-4a-4][PR 4]] waits for the owner, then [[id:pr-4a-5][PR 5]]. Claude and Neon implement; reviews follow the ~arch-review~ skill.
 
 ** TODO [#A] 4c's design note                                          :queue:
 :PROPERTIES:
@@ -150,15 +150,16 @@ Fixed in #281.
 
 Merged.
 
-**** DOING [#A] PR 4: the rules on the snapshot, one is_note           :pr:
+**** REVIEW [#A] PR 4: the rules on the snapshot, one is_note           :pr:
 :PROPERTIES:
 :ID: pr-4a-4
 :ISSUES: [[https://github.com/andyp1xe1/orgarium/issues/253][#253]] [[https://github.com/andyp1xe1/orgarium/issues/254][#254]]
+:PRS: [[https://github.com/andyp1xe1/orgarium/pull/300][#300]]
 :BRANCH: live-list-pr4
 :NOTES: docs/notes/live-list.org
 :END:
 
-Built and reworked after its review: one answer to what a path is, one door into the index. Next is its merge.
+Built and reviewed: one answer to what a path is, one entry per path in the index. It waits for the owner to merge it.
 
 **** TODO [#A] PR 5: NotebookRegistry, Recent, event-driven Home       :pr:
 :PROPERTIES:
