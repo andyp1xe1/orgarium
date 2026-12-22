@@ -434,6 +434,23 @@ const CASES: &[(&str, &str, &str)] = &[
         "[fn:1] t\n- a\n  #+begin_src\nq\n\n\n*b\n#+end_src\nc*\n",
         "footnote-definition\nitem\nbold\t*b #+end_src c*\n",
     ),
+    (
+        "a LaTeX environment in a footnote does not close on the next footnote's line",
+        "[fn:1] a\n\\begin{x}\n[fn:2] \\end{x}\n",
+        "footnote-definition\nlatex-fragment\t\\begin{x}\nfootnote-definition\n\
+         latex-fragment\t\\end{x}\n",
+    ),
+    (
+        "a no-break space makes a line no blank line and no end line",
+        "#+begin_src\nx\n\u{a0}#+end_src\n#+end_src\u{a0}\n* H\n#+begin: x\n\u{a0}#+end:\n* H\n\
+         - a\n  \u{a0}\n\n  *b\nc*\n\n[fn:1] a\n#+begin_src\nb\n\u{a0}\n\n#+end_src\n",
+        "headline\t-\t-\tH\t\nheadline\t-\t-\tH\t\nitem\nfootnote-definition\nsrc-block\n",
+    ),
+    (
+        "a block's name follows its underscore at once",
+        "#+begin_ src\nx\n#+end_src\n",
+        "",
+    ),
 ];
 
 #[test]

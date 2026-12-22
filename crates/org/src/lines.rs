@@ -3,7 +3,7 @@ pub fn without_newline(line: &str) -> &str {
 }
 
 pub fn blank(line: &str) -> bool {
-    line.trim().is_empty()
+    line.trim_matches([' ', '\t', '\r', '\n']).is_empty()
 }
 
 pub fn split_indent(line: &str) -> (&str, &str) {
@@ -38,10 +38,12 @@ pub fn rule(rest: &str) -> bool {
 }
 
 pub fn fixed_width(rest: &str) -> bool {
+    let rest = rest.strip_suffix('\r').unwrap_or(rest);
     rest == ":" || rest.starts_with(": ")
 }
 
 pub fn comment(rest: &str) -> bool {
+    let rest = rest.strip_suffix('\r').unwrap_or(rest);
     rest == "#" || rest.starts_with("# ")
 }
 
@@ -57,7 +59,7 @@ pub fn drawer_name(rest: &str) -> Option<&str> {
     ok.then_some(inner)
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Opener<'a> {
     Block(String),
     Dynamic,
@@ -102,7 +104,7 @@ pub fn opener(rest: &str) -> Option<Opener<'_>> {
     if !head.eq_ignore_ascii_case("#+begin_") {
         return None;
     }
-    let name = rest[8..].split_whitespace().next()?;
+    let name = (rest[8..].split(char::is_whitespace).next()).filter(|name| !name.is_empty())?;
     Some(Opener::Block(name.to_ascii_lowercase()))
 }
 
@@ -143,7 +145,7 @@ pub struct Marker {
 }
 
 pub fn list_marker(indent: &str, rest: &str) -> Option<Marker> {
-    let b = rest.as_bytes();
+    let b = rest.strip_suffix('\r').unwrap_or(rest).as_bytes();
     let bullet = match b.first()? {
         b'-' | b'+' => 1,
         b'*' if !indent.is_empty() => 1,

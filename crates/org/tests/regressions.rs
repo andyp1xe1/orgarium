@@ -74,7 +74,7 @@ fn property_lines_are_read_as_org_property_drawer_re_reads_them() {
 
 /// Emacs reads a file with DOS line ends as LF.
 #[test]
-fn a_latex_environment_reads_the_same_with_crlf_line_ends() {
+fn elements_read_the_same_with_crlf_line_ends() {
     let kinds = |src: &str| -> Vec<String> {
         let blocks = org_syntax::parse(src).blocks;
         blocks
@@ -86,6 +86,9 @@ fn a_latex_environment_reads_the_same_with_crlf_line_ends() {
         "\\begin{equation}\nx\n\\end{equation}\n",
         "a\n\\begin{equation}\nx\n\\end{equation} \nb\n",
         "\\begin{a}\\end{a}\n",
+        "- a\n  # c\n  #\n  # d\n# e\n",
+        "- a\n  : c\n  :\n  : d\n: e\n",
+        "-\n  *a\nb*\n",
     ] {
         let crlf = lf.replace('\n', "\r\n");
         assert_eq!(kinds(&crlf), kinds(lf), "{crlf:?}");

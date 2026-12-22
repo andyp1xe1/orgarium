@@ -1,11 +1,10 @@
-use crate::lines::{Opener, blank, drawer_end, footnote_label, list_marker, opener, split_indent};
-use crate::parse::close;
+use crate::lines::{blank, footnote_label, list_marker, split_indent};
 use org_model::{Block, BlockKind, LiteralKind};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Containers {
     items: Vec<usize>,
-    footnote: bool,
+    pub(crate) footnote: bool,
     depth: usize,
 }
 
@@ -80,7 +79,7 @@ impl Containers {
         }
     }
 
-    fn item(&self, line: &str) -> Option<usize> {
+    pub(crate) fn item(&self, line: &str) -> Option<usize> {
         let at = text_column(line);
         self.items.iter().rev().find(|&&own| own < at).copied()
     }
@@ -88,32 +87,5 @@ impl Containers {
     pub(crate) fn hold(&self, first: &str) -> impl Fn(&str) -> bool + use<> {
         let item = self.item(first);
         move |line| item.is_none_or(|own| text_column(line) > own)
-    }
-
-    /// As `org-element--list-struct`.
-    pub(crate) fn reach(&self, lines: &[&str], i: usize, end: usize) -> bool {
-        let gap = |k: usize| blank(lines[k]) && blank(lines[k - 1]);
-        let ends_footnote = |k: usize| gap(k) || footnote_label(lines[k]).is_some();
-        let in_footnote =
-            |i: usize, end: usize| !(self.footnote && (i + 1..end).any(ends_footnote));
-        if !in_footnote(i, end) {
-            return false;
-        }
-        let Some(own) = self.item(lines[i]) else {
-            return true;
-        };
-        let skip = |k: usize| match opener(split_indent(lines[k]).1)? {
-            Opener::Latex(_) => None,
-            Opener::Drawer(_) if drawer_end(lines[k]) => None,
-            opens => close(lines, k, &opens).filter(|&end| in_footnote(k, end)),
-        };
-        let mut k = i;
-        while k <= end {
-            if gap(k) || !blank(lines[k]) && text_column(lines[k]) <= own {
-                return false;
-            }
-            k = 1 + skip(k).unwrap_or(k);
-        }
-        true
     }
 }

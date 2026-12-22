@@ -1,5 +1,6 @@
 use crate::containers::Containers;
-use crate::lines::{Opener, blank, drawer_end, heading};
+use crate::ends::Ends;
+use crate::lines::{blank, drawer_end, heading};
 use crate::parse::{Context, blocks_until};
 use org_model::{Block, BlockKind, Document, LiteralKind};
 
@@ -18,8 +19,10 @@ pub fn open_ended(block: &Block) -> bool {
         BlockKind::Drawer(_) => !end_drawer(block),
         BlockKind::Literal(l) => match l.kind {
             LiteralKind::Dynamic => true,
-            LiteralKind::LatexEnv => (block.source.lines().skip(1))
-                .all(|line| matches!(opens(line), None | Some(Opener::Latex(_)))),
+            LiteralKind::LatexEnv => {
+                let lines: Vec<&str> = block.source.split_inclusive('\n').collect();
+                !Ends::new(&lines).hides_past_its_end()
+            }
             _ => false,
         },
         _ => false,
@@ -171,6 +174,8 @@ mod tests {
             ("#+BEGINNER: value\n", false),
             ("#+begin_\nx\n", false),
             ("\\begin{x\n", false),
+            ("\\begin{x}\n#+begin_src\n\\end{x}\n", true),
+            ("\\begin{x}\n:D:\nq\n:END:\n\\end{x}\n", false),
             ("Text\n", false),
         ];
         for (text, open) in cases {

@@ -1,4 +1,5 @@
 use crate::containers::Containers;
+use crate::ends::Ends;
 use crate::lines::*;
 use org_model::*;
 
@@ -54,6 +55,7 @@ pub fn blocks_until(
     open: &mut Containers,
     stop: &mut dyn FnMut(usize, &[Block], &Containers) -> bool,
 ) -> usize {
+    let mut ends = Ends::new(lines);
     let mut read = doc.blocks.len();
     while i < lines.len() {
         doc.blocks[read..].iter().for_each(|b| open.read(b));
@@ -61,7 +63,7 @@ pub fn blocks_until(
         if stop(i, &doc.blocks, open) {
             break;
         }
-        if let Some(end) = container_end(lines, i, open) {
+        if let Some(end) = container_end(lines, i, open, &mut ends) {
             let inner = Context {
                 todo: cx.todo.clone(),
                 top_level: false,
@@ -99,7 +101,7 @@ pub fn blocks_until(
             properties: after_heading || after_planning || top,
             open,
         };
-        let (kind, used) = element(lines, i, place, cx);
+        let (kind, used) = element(lines, i, place, cx, &mut ends);
         let source = lines[i..i + used].concat();
         i += used;
         let mut trailing = String::new();
@@ -127,30 +129,17 @@ pub(crate) fn file_properties_may_follow(blocks: &[Block]) -> bool {
 
 const VERBATIM: [&str; 5] = ["src", "example", "export", "comment", "verse"];
 
-fn container_end(lines: &[&str], i: usize, open: &Containers) -> Option<usize> {
+fn container_end<'a>(
+    lines: &[&'a str],
+    i: usize,
+    open: &Containers,
+    ends: &mut Ends<'_, 'a>,
+) -> Option<usize> {
     match opener(split_indent(lines[i]).1)? {
         Opener::Block(name) if VERBATIM.contains(&name.as_str()) => None,
-        opens @ Opener::Block(_) => close_in(lines, i, &opens, open),
+        opens @ Opener::Block(_) => ends.close_in(i, &opens, open),
         _ => None,
     }
-}
-
-pub(crate) fn close(lines: &[&str], i: usize, opens: &Opener) -> Option<usize> {
-    match opens {
-        Opener::Dynamic => find(lines, i + 1, |l| {
-            l.trim_start().to_ascii_lowercase().starts_with("#+end:")
-        }),
-        Opener::Block(name) => {
-            let end = format!("#+end_{name}");
-            find(lines, i + 1, |l| l.trim().eq_ignore_ascii_case(&end))
-        }
-        Opener::Latex(name) => find(lines, i, |l| latex_end(l, name)),
-        Opener::Drawer(_) => find(lines, i + 1, drawer_end),
-    }
-}
-
-fn close_in(lines: &[&str], i: usize, opens: &Opener, open: &Containers) -> Option<usize> {
-    close(lines, i, opens).filter(|&end| open.reach(lines, i, end))
 }
 
 fn literal(kind: LiteralKind, lines: &[&str]) -> BlockKind {
@@ -169,7 +158,13 @@ fn run(lines: &[&str], i: usize, open: &Containers, test: impl Fn(&str) -> bool)
         .count()
 }
 
-fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, usize) {
+fn element<'a>(
+    lines: &[&'a str],
+    i: usize,
+    place: Place,
+    cx: &Context,
+    ends: &mut Ends<'_, 'a>,
+) -> (BlockKind, usize) {
     let line = without_newline(lines[i]);
     let (indent, rest) = split_indent(line);
     if let Some(level) = heading(line) {
@@ -186,18 +181,18 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
     {
         return (BlockKind::Planning(p), 1);
     }
-    if let Some(found) = drawer(lines, i, place) {
+    if let Some(found) = drawer(lines, i, place, ends) {
         return found;
     }
     let opens = opener(rest);
     if opens == Some(Opener::Dynamic)
-        && let Some(end) = close_in(lines, i, &Opener::Dynamic, place.open)
+        && let Some(end) = ends.close_in(i, &Opener::Dynamic, place.open)
     {
         return (literal(LiteralKind::Dynamic, &lines[i..=end]), end - i + 1);
     }
     if let Some(block @ Opener::Block(name)) = &opens
         && VERBATIM.contains(&name.as_str())
-        && let Some(end) = close_in(lines, i, block, place.open)
+        && let Some(end) = ends.close_in(i, block, place.open)
     {
         let v = Verbatim {
             open: line.to_owned(),
@@ -234,7 +229,7 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
         return (literal(LiteralKind::Comment, &lines[i..i + n]), n);
     }
     if let Some(latex @ Opener::Latex(_)) = &opens
-        && let Some(end) = close_in(lines, i, latex, place.open)
+        && let Some(end) = ends.close_in(i, latex, place.open)
     {
         return (literal(LiteralKind::LatexEnv, &lines[i..=end]), end - i + 1);
     }
@@ -254,20 +249,13 @@ fn element(lines: &[&str], i: usize, place: Place, cx: &Context) -> (BlockKind, 
     if line.starts_with("%%(") {
         return (literal(LiteralKind::Diary, &lines[i..=i]), 1);
     }
-    if let Some(found) = footnote(lines, i, place.open) {
+    if let Some(found) = footnote(lines, i, place.open, ends) {
         return found;
     }
     if let Some(marker) = list_marker(indent, rest) {
-        return list_item(lines, i, indent, rest, marker, place.open);
+        return list_item(lines, i, indent, rest, marker, place.open, ends);
     }
-    paragraph(lines, i, place.open)
-}
-
-/// Org's sections end every element at a heading.
-fn find(lines: &[&str], from: usize, test: impl Fn(&str) -> bool) -> Option<usize> {
-    (from..lines.len())
-        .take_while(|&j| heading(lines[j]).is_none())
-        .find(|&j| test(without_newline(lines[j])))
+    paragraph(lines, i, place.open, ends)
 }
 
 fn planning(indent: &str, rest: &str) -> Option<Planning> {
@@ -304,10 +292,15 @@ fn planning(indent: &str, rest: &str) -> Option<Planning> {
     })
 }
 
-fn drawer(lines: &[&str], i: usize, place: Place) -> Option<(BlockKind, usize)> {
+fn drawer<'a>(
+    lines: &[&'a str],
+    i: usize,
+    place: Place,
+    ends: &mut Ends<'_, 'a>,
+) -> Option<(BlockKind, usize)> {
     let (indent, rest) = split_indent(lines[i]);
     let name = drawer_name(rest)?;
-    let end = close_in(lines, i, &Opener::Drawer(name), place.open)?;
+    let end = ends.close_in(i, &Opener::Drawer(name), place.open)?;
     let body_lines = &lines[i + 1..end];
     let props = (place.properties && name.eq_ignore_ascii_case("properties")).then(|| {
         body_lines
@@ -406,13 +399,20 @@ fn join(first: &str, rest: &[&str], hang: &str) -> String {
     text
 }
 
-fn text_lines(lines: &[&str], i: usize, open: &Containers) -> usize {
+fn text_lines<'a>(
+    lines: &[&'a str],
+    i: usize,
+    open: &Containers,
+    ends: &mut Ends<'_, 'a>,
+    held: impl Fn(&str) -> bool,
+) -> usize {
     let mut open = open.clone();
     open.enter(lines[i]);
     let mut n = i + 1;
     while n < lines.len()
+        && held(lines[n])
         && (!starts_element(lines[n])
-            || drawer_end(lines[n]) && close_in(lines, n, &Opener::Drawer("end"), &open).is_none())
+            || drawer_end(lines[n]) && ends.close_in(n, &Opener::Drawer("end"), &open).is_none())
     {
         open.pass(lines[n]);
         n += 1;
@@ -420,21 +420,20 @@ fn text_lines(lines: &[&str], i: usize, open: &Containers) -> usize {
     n - i
 }
 
-fn list_item(
-    lines: &[&str],
+fn list_item<'a>(
+    lines: &[&'a str],
     i: usize,
     indent: &str,
     rest: &str,
     marker: crate::lines::Marker,
     open: &Containers,
+    ends: &mut Ends<'_, 'a>,
 ) -> (BlockKind, usize) {
     let len = marker.len;
     let own = columns(indent);
-    let cont = lines[i + 1..i + text_lines(lines, i, open)]
-        .iter()
-        .take_while(|l| columns(split_indent(l).0) > own)
-        .count();
-    let more = &lines[i + 1..i + 1 + cont];
+    let held = |l: &str| columns(split_indent(l).0) > own;
+    let n = text_lines(lines, i, open, ends, held);
+    let more = &lines[i + 1..i + n];
     let hang = common_indent(more.iter().copied());
     let item = ListItem {
         indent: indent.into(),
@@ -443,15 +442,20 @@ fn list_item(
         text: crate::inline::parse(&join(&rest[len..], more, &hang)),
         continuation_indent: hang,
     };
-    (BlockKind::ListItem(item), cont + 1)
+    (BlockKind::ListItem(item), n)
 }
 
-fn footnote(lines: &[&str], i: usize, open: &Containers) -> Option<(BlockKind, usize)> {
+fn footnote<'a>(
+    lines: &[&'a str],
+    i: usize,
+    open: &Containers,
+    ends: &mut Ends<'_, 'a>,
+) -> Option<(BlockKind, usize)> {
     let line = without_newline(lines[i]);
     let label = footnote_label(line)?;
     let after = &line[4 + label.len() + 1..];
     let text = after.trim_start_matches([' ', '\t']);
-    let n = text_lines(lines, i, open);
+    let n = text_lines(lines, i, open, ends, |_| true);
     let more = &lines[i + 1..i + n];
     let hang = common_indent(more.iter().copied());
     let f = Footnote {
@@ -463,12 +467,13 @@ fn footnote(lines: &[&str], i: usize, open: &Containers) -> Option<(BlockKind, u
     Some((BlockKind::Footnote(f), n))
 }
 
-fn paragraph(lines: &[&str], i: usize, open: &Containers) -> (BlockKind, usize) {
-    let held = open.hold(lines[i]);
-    let n = lines[i..i + text_lines(lines, i, open)]
-        .iter()
-        .take_while(|l| held(l))
-        .count();
+fn paragraph<'a>(
+    lines: &[&'a str],
+    i: usize,
+    open: &Containers,
+    ends: &mut Ends<'_, 'a>,
+) -> (BlockKind, usize) {
+    let n = text_lines(lines, i, open, ends, open.hold(lines[i]));
     let all = &lines[i..i + n];
     let indent = common_indent(all.iter().copied());
     let first = &without_newline(all[0])[indent.len()..];
