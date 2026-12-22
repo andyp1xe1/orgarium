@@ -1,6 +1,6 @@
 use org_text::Note;
 use std::ops::Range;
-use testkit::Rng;
+use testkit::{Rng, random};
 
 const SNIPPETS: [&str; 24] = [
     "\n#+begin_src\n",
@@ -118,6 +118,30 @@ fn random_edits_read_as_the_whole_note_reads() {
                     assert_same(&note, &history);
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn random_edits_to_nested_elements_read_as_the_whole_note_reads() {
+    for seed in 0..testkit::cases(100, 60_000) as u64 {
+        let mut rng = Rng::new(seed * 7919 + 5);
+        let mut note = Note::new(random::nested(&mut rng, 16).as_str());
+        let mut history = Vec::new();
+        for _ in 0..12 {
+            let ends = note.text().match_indices('\n').map(|(n, _)| n + 1);
+            let starts: Vec<usize> = std::iter::once(0).chain(ends).collect();
+            let from = rng.below(starts.len());
+            let to = (from + rng.below(3)).min(starts.len() - 1);
+            let (to, with) = match rng.below(4) {
+                0 => (to, String::new()),
+                1 => (from, "  ".to_owned()),
+                _ => (to, random::nested_line(&mut rng)),
+            };
+            let range = starts[from]..starts[to];
+            history.push((range.clone(), with.clone()));
+            note.replace(range, &with);
+            assert_same(&note, &history);
         }
     }
 }
