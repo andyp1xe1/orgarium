@@ -66,6 +66,10 @@ impl LiveIndex {
         self.rules.kind(path, is_dir)
     }
 
+    pub fn is_folder(&self, path: &Path) -> bool {
+        self.entries.is_folder(path)
+    }
+
     fn put(&mut self, path: PathBuf, is_dir: bool, op_gen: u64, note: State) -> bool {
         let state = match self.kind(&path, is_dir) {
             Kind::Note => note,

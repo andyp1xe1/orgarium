@@ -114,11 +114,14 @@ fn collect(
     let rules = nb.rules();
     for path in ev.paths {
         let folder = rules.holds(&path, true);
-        if rules.is_rule(&path) || (folder && path.is_dir()) {
+        let is_dir = folder && path.is_dir();
+        let lost_rules = folder && !is_dir && rules.has_rules_under(&path);
+        if rules.is_rule(&path) || is_dir || lost_rules {
             *rescan = true;
             return;
         }
-        if rules.holds(&path, false) || (folder && !path.exists()) {
+        let was_folder = folder && (nb.is_folder(&path) || !path.exists());
+        if was_folder || rules.holds(&path, false) {
             paths.insert(path);
         }
     }

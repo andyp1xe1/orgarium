@@ -226,6 +226,10 @@ impl Filter {
         self.git != Some(false) && rule && self.scope.holds(path)
     }
 
+    pub fn has_rules_under(&self, dir: &Path) -> bool {
+        self.rules.iter().any(|r| r.path().starts_with(dir))
+    }
+
     /// As git decides: an ignored folder's contents stay ignored.
     fn ignored(&self, path: &Path, is_dir: bool) -> bool {
         let root = self.scope.root();

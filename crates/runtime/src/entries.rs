@@ -68,6 +68,10 @@ impl Entries {
         state.is_note().then_some(state)
     }
 
+    pub fn is_folder(&self, path: &Path) -> bool {
+        path == self.root || matches!(self.map.get(path), Some((_, State::Folder)))
+    }
+
     pub fn set(&mut self, path: PathBuf, g: u64, next: State) -> bool {
         if self.floor > g {
             return false;
@@ -139,7 +143,11 @@ impl Entries {
 
     fn files_above(&self, path: &Path, g: u64) -> Option<Vec<PathBuf>> {
         let mut files = Vec::new();
-        for dir in path.ancestors().skip(1).take_while(|d| *d != self.root) {
+        for dir in path
+            .ancestors()
+            .skip(1)
+            .take_while(|d| d.starts_with(&self.root))
+        {
             match self.map.get(dir) {
                 Some((at, State::Folder)) if *at <= g => break,
                 None | Some((_, State::Folder)) => {}

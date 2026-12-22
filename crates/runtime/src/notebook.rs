@@ -129,6 +129,10 @@ impl Notebook {
         self.index.rules()
     }
 
+    pub(crate) fn is_folder(&self, path: &Path) -> bool {
+        self.index.is_folder(path)
+    }
+
     pub fn update_from_doc(
         &mut self,
         path: &CanonicalPath,

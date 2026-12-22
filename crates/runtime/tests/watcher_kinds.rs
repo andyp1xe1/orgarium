@@ -183,3 +183,64 @@ async fn an_open_note_hears_that_its_folder_is_gone(cx: &mut TestAppContext) {
     send(&tx, &[(GONE, &folder)], cx);
     assert_ne!(phase(cx), before);
 }
+
+#[gpui::test]
+async fn a_notebook_that_vanishes_before_its_walk_lists_is_empty(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let real = runtime::canonicalize(dir.path()).unwrap();
+    let root = real.join("my.notes");
+    fs::create_dir_all(root.join("sub")).unwrap();
+    fs::write(under(&root, "sub/pic.png"), "").unwrap();
+    let pause = IoPause::after_commit();
+    let (nb, tx) = open(Scope::Folder(root.clone()), cx);
+    assert!(pause.try_take_started(), "walked, not listed");
+    fs::rename(&root, real.join("away")).unwrap();
+    send(&tx, &[(GONE, &root)], cx);
+    drop(pause);
+    cx.run_until_parked();
+    assert!(held(&nb, cx).is_empty());
+}
+
+#[gpui::test]
+async fn a_folder_replaced_by_an_ignored_file_goes(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let real = runtime::canonicalize(dir.path()).unwrap();
+    let root = real.join("notes");
+    let sub = root.join("sub");
+    fs::create_dir_all(root.join(".git")).unwrap();
+    fs::create_dir(&sub).unwrap();
+    fs::write(root.join(".gitignore"), "*\n!*/\n!*.org\n").unwrap();
+    fs::write(sub.join("a.org"), "").unwrap();
+    fs::write(root.join("b.org"), "").unwrap();
+    let (nb, tx) = open(Scope::Folder(root.clone()), cx);
+    let (removed, made) = (
+        EventKind::Remove(RemoveKind::Folder),
+        EventKind::Create(CreateKind::File),
+    );
+    for (path, left) in [(&sub, vec![root.join("b.org")]), (&root, vec![])] {
+        fs::rename(path, real.join(format!("away{}", left.len()))).unwrap();
+        fs::write(path, "").unwrap();
+        send(&tx, &[(removed, path), (made, path)], cx);
+        assert_eq!(held(&nb, cx), left);
+    }
+}
+
+#[gpui::test]
+async fn a_folder_moved_away_takes_its_rules_along(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let real = runtime::canonicalize(dir.path()).unwrap();
+    let (root, sub) = (real.join("repo"), under(&real, "repo/sub"));
+    fs::create_dir_all(root.join(".git")).unwrap();
+    fs::create_dir(&sub).unwrap();
+    fs::write(sub.join(".gitignore"), "secret.org\n").unwrap();
+    let (nb, tx) = open(Scope::Folder(root), cx);
+    let covers = |cx: &mut TestAppContext| {
+        nb.read_with(cx, |n, _| {
+            n.snapshot().covers(&sub.join("secret.org"), false)
+        })
+    };
+    assert_eq!(covers(cx), Some(false));
+    fs::rename(&sub, real.join("away")).unwrap();
+    send(&tx, &[(GONE, &sub)], cx);
+    assert_eq!(covers(cx), Some(true));
+}

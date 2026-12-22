@@ -139,6 +139,19 @@ fn a_first_walk_gives_way_to_what_changed_since_it_began() {
 }
 
 #[test]
+fn a_rescan_that_saw_the_notebook_before_it_vanished_brings_nothing_back() {
+    let root = PathBuf::from("/nb");
+    let (sub, pic) = (root.join("sub"), under(&root, "sub/pic.png"));
+    let open = Scope::Folder(root.clone()).filter();
+    let mut idx = LiveIndex::new(Scope::Folder(root.clone()));
+    scanned(&mut idx, walk(&open, &[], &[&sub], &[&pic]));
+    let g = idx.next_gen();
+    idx.remove_under(&root);
+    idx.apply_walk(g, walk(&open, &[], &[&sub], &[&pic]));
+    assert_eq!((held(&idx, &sub), held(&idx, &pic)), (None, None));
+}
+
+#[test]
 fn a_move_replaces_what_was_there_whatever_either_was() {
     let dir = tempfile::tempdir().unwrap();
     let root = runtime::canonicalize(dir.path()).unwrap();
