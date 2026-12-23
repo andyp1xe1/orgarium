@@ -441,7 +441,7 @@ Only if item 8's watcher is too slow after a ~git switch~.
 :ID: followup-one-home-two-views
 :END:
 
-** REVIEW [#B] A linter and a formatter for Org's quirks              :followup:
+** TODO [#B] A linter and a formatter for Org's quirks                :followup:
 :PROPERTIES:
 :ID: followup-quirk-audit
 :ISSUES: [[https://github.com/andyp1xe1/orgarium/issues/308][#308]]
@@ -449,4 +449,4 @@ Only if item 8's watcher is too slow after a ~git switch~.
 :NOTES: docs/notes/org-quirks.org
 :END:
 
-The note waits for sign-off. #308 comes first, then ~org-lint~ with its first rules.
+#308 comes first, then ~org-lint~ with its first rules, as the note orders them.
