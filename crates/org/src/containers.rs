@@ -28,31 +28,36 @@ impl Containers {
     }
 
     pub fn read(&mut self, block: &Block) {
-        let inside = self.in_block();
+        self.begin(block);
+        self.end(block);
+    }
+
+    pub(crate) fn items(&self) -> usize {
+        self.items.len()
+    }
+
+    pub(crate) fn begin(&mut self, block: &Block) {
+        if !self.in_block() {
+            self.enter(block.source.split('\n').next().unwrap_or_default());
+        }
+    }
+
+    pub(crate) fn end(&mut self, block: &Block) {
         let opaque = match &block.kind {
-            BlockKind::Begin(_) => {
-                self.depth += 1;
-                true
-            }
-            BlockKind::End(_) => {
-                self.depth = self.depth.saturating_sub(1);
-                true
-            }
+            BlockKind::Begin(_) | BlockKind::End(_) => true,
             BlockKind::Verbatim(_) | BlockKind::Drawer(_) => true,
             BlockKind::Literal(l) => {
                 matches!(l.kind, LiteralKind::Dynamic | LiteralKind::LatexEnv)
             }
             _ => false,
         };
-        if !inside {
-            let (first, rest) = block
-                .source
-                .split_once('\n')
-                .unwrap_or((block.source.as_str(), ""));
-            self.enter(first);
-            if !opaque {
-                rest.split('\n').for_each(|l| self.pass(l));
-            }
+        if !self.in_block() && !opaque {
+            block.source.split('\n').skip(1).for_each(|l| self.pass(l));
+        }
+        match &block.kind {
+            BlockKind::Begin(_) => self.depth += 1,
+            BlockKind::End(_) => self.depth = self.depth.saturating_sub(1),
+            _ => {}
         }
         let ends =
             matches!(block.kind, BlockKind::Heading(_)) || block.trailing.matches('\n').count() > 1;

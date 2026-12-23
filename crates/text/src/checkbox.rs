@@ -1,7 +1,7 @@
 //! As `org-toggle-checkbox`.
 use crate::edit::TextEditor;
-use crate::lists::List;
 use org_model::{BlockKind, DrawerBody, ListItem};
+use org_syntax::List;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -20,10 +20,12 @@ impl TextEditor {
             return false;
         };
         let (heading, body) = self.section(i);
-        let lists = self.note.lists(body.clone());
-        let Some((list, _, at)) = lists.of(i) else {
+        let quote = crate::cookies::quote_around(self.note.doc(), i, body.clone());
+        let found = org_syntax::lists(&self.note.doc().blocks, quote.clone());
+        let Some((l, at)) = found.holder[i - quote.start] else {
             return false;
         };
+        let list = &found.lists[l];
         let mut boxes: HashMap<usize, char> = self.boxes(list);
         boxes.insert(i, if c == 'X' { ' ' } else { 'X' });
         fix_parents(list, &mut boxes);
@@ -83,7 +85,7 @@ impl TextEditor {
     fn boxes(&self, list: &List) -> HashMap<usize, char> {
         list.items
             .iter()
-            .filter_map(|(b, _, _)| Some((*b, self.item(*b)?.checkbox()?)))
+            .filter_map(|i| Some((i.block, self.item(i.block)?.checkbox()?)))
             .collect()
     }
 
@@ -108,14 +110,14 @@ impl TextEditor {
 fn fix_parents(list: &List, boxes: &mut HashMap<usize, char>) {
     let mut parents: Vec<usize> = (0..list.items.len())
         .filter(|&p| {
-            boxes.contains_key(&list.items[p].0) && list.children(Some(p)).next().is_some()
+            boxes.contains_key(&list.items[p].block) && list.children(Some(p)).next().is_some()
         })
         .collect();
-    parents.sort_by_key(|&p| std::cmp::Reverse(list.items[p].1));
+    parents.reverse();
     for p in parents {
         let marks: Vec<char> = list
             .children(Some(p))
-            .filter_map(|b| boxes.get(&b).copied())
+            .filter_map(|i| boxes.get(&i.block).copied())
             .collect();
         let (on, off) = (marks.contains(&'X'), marks.contains(&' '));
         let mark = match () {
@@ -124,7 +126,7 @@ fn fix_parents(list: &List, boxes: &mut HashMap<usize, char>) {
             _ if off => ' ',
             _ => continue,
         };
-        boxes.insert(list.items[p].0, mark);
+        boxes.insert(list.items[p].block, mark);
     }
 }
 
@@ -134,7 +136,7 @@ fn hold_order(list: &List, boxes: &mut HashMap<usize, char>, toggled: usize) -> 
         .items
         .iter()
         .enumerate()
-        .map(|(k, (b, _, _))| (k, *b))
+        .map(|(k, i)| (k, i.block))
         .filter(|(_, b)| boxes.contains_key(b))
         .collect();
     let Some(first) = order.iter().position(|(_, b)| boxes[b] == ' ') else {

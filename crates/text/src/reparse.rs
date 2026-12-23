@@ -47,9 +47,10 @@ impl Note {
         let edit_end = range.start + with.len();
         let shift = |at: usize| at + range.len() - with.len();
         let doc = &self.doc;
+        let open = Containers::after(&doc.blocks[..first]);
         let mut cursor = Cursor {
             next: first,
-            open: Containers::after(&doc.blocks[..first]),
+            open: open.clone(),
         };
         let mut met = None;
         let part = org_syntax::parse_from(
@@ -75,7 +76,7 @@ impl Note {
         }
         self.splice(
             first..last,
-            part,
+            (part, open),
             with.len() as isize - range.len() as isize,
         );
     }
@@ -109,7 +110,12 @@ impl Note {
         (at > 0).then_some(at)
     }
 
-    fn splice(&mut self, old: Range<usize>, part: org_syntax::Partial, delta: isize) {
+    fn splice(
+        &mut self,
+        old: Range<usize>,
+        (part, open): (org_syntax::Partial, Containers),
+        delta: isize,
+    ) {
         let doc = Arc::make_mut(&mut self.doc);
         let at = match part.leading {
             Some(leading) => {
@@ -120,9 +126,6 @@ impl Note {
         };
         doc.final_newline = part.final_newline;
         let n = part.blocks.len();
-        let shape = crate::lists::shape;
-        let same_lists =
-            (doc.blocks[old.clone()].iter().map(shape)).eq(part.blocks.iter().map(shape));
         let old_blocks: Vec<Block> = doc.blocks.splice(old.clone(), part.blocks).collect();
         let mut ranges = Vec::with_capacity(n);
         crate::block_lines(
@@ -135,21 +138,17 @@ impl Note {
             *r = r.start.wrapping_add_signed(delta)..r.end.wrapping_add_signed(delta);
         }
         self.lines.splice(old.clone(), ranges);
-        let open = doc.blocks[old.start..old.start + n]
+        let open_ended = doc.blocks[old.start..old.start + n]
             .iter()
             .map(org_syntax::open_ended);
-        self.open_ended.splice(old.clone(), open);
+        self.open_ended.splice(old.clone(), open_ended);
         let old_ids: Vec<u64> = self
             .ids
             .splice(old.clone(), std::iter::repeat_n(0, n))
             .collect();
-        let old_indents = self.indents[old.clone()].to_vec();
         let new = old.start..old.start + n;
-        if !same_lists {
-            let blank = std::iter::repeat_n(Indent::default(), n);
-            self.indents.splice(old.clone(), blank);
-            self.read_indents(new.clone());
-        }
+        let indents = crate::indent::indents(&self.doc.blocks[new.clone()], open);
+        let old_indents: Vec<Indent> = self.indents.splice(old.clone(), indents).collect();
         let (was, was_title) = (self.settings.clone(), self.settings_title);
         let settled = self.settled(&old_blocks, &old, &new);
         if !settled {

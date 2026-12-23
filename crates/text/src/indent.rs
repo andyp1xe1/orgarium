@@ -1,6 +1,6 @@
 use crate::Note;
-use org_model::BlockKind;
-use std::ops::Range;
+use org_model::Block;
+use org_syntax::Containers;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Indent {
@@ -12,67 +12,18 @@ impl Note {
     pub(crate) fn indent(&self, i: usize) -> Indent {
         self.indents.get(i).copied().unwrap_or_default()
     }
+}
 
-    fn own_indent(&self, j: usize) -> (usize, bool) {
-        let (block, lines) = self.block(j).expect("a block");
-        let line = &self.text()[lines];
-        let ws = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
-        let item = matches!(block.kind, BlockKind::ListItem(_));
-        (org_syntax::columns(ws), item)
-    }
-
-    fn ends_every_list(&self, j: usize, depth: usize, gap_known: bool) -> bool {
-        if depth > 0 {
-            return false;
-        }
-        let (block, _) = self.block(j).expect("a block");
-        let flat = self.own_indent(j) == (0, false) && !matches!(block.kind, BlockKind::End(_));
-        let gap = || {
-            let (lines, above) = (&self.lines[j], &self.lines[j - 1]);
-            crate::lists::ends_lists(&self.text()[above.end..lines.start])
-        };
-        flat || (j > 0 && gap_known && gap())
-    }
-
-    fn list_span(&self, changed: Range<usize>) -> Range<usize> {
-        let n = self.doc().blocks.len();
-        let (start, end) = (changed.start.min(n), changed.end.min(n));
-        let blocks = &self.doc().blocks;
-        let heading = (0..start)
-            .rev()
-            .find(|&k| matches!(blocks[k].kind, BlockKind::Heading(_)));
-        let first = heading.unwrap_or(0);
-        let (mut from, mut depth) = (first, 0usize);
-        for (j, block) in blocks.iter().enumerate().skip(first) {
-            if j <= start && self.ends_every_list(j, depth, true) {
-                from = j;
-            }
-            if j >= end && self.ends_every_list(j, depth, j > end) {
-                return from..j + 1;
-            }
-            match block.kind {
-                BlockKind::Begin(_) => depth += 1,
-                BlockKind::End(_) => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-        }
-        from..n
-    }
-
-    pub(crate) fn read_indents(&mut self, changed: Range<usize>) {
-        self.indents
-            .resize(self.doc().blocks.len(), Indent::default());
-        let span = self.list_span(changed.clone());
-        let held = self.holders(span.clone());
-        for (j, items) in span.zip(held) {
-            let columns = self.own_indent(j).0;
-            let indent = Indent { items, columns };
-            if self.indents[j] != indent && !changed.contains(&j) {
-                self.ids[j] = crate::next_id();
-            }
-            self.indents[j] = indent;
-        }
-    }
+pub(crate) fn indents(blocks: &[Block], open: Containers) -> Vec<Indent> {
+    let held = org_syntax::held(blocks, open);
+    (blocks.iter().zip(held))
+        .map(|(b, items)| {
+            let line = b.source.split('\n').next().unwrap_or_default();
+            let text = line.trim_start_matches([' ', '\t']);
+            let columns = org_syntax::columns(&line[..line.len() - text.len()]);
+            Indent { items, columns }
+        })
+        .collect()
 }
 
 #[cfg(test)]
