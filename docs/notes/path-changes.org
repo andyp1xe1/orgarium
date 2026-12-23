@@ -2,7 +2,7 @@
 
 Draft. Reviewed, not yet signed off.
 
-Covers the app's side of [[https://github.com/andyp1xe1/orgarium/issues/218][#218]]. This is item 6 of the index plan. It builds on item 3 ([[file:./archive/partial-and-complete.org][partial-and-complete.org]], for ~Notebook::complete~ and ~check_move_path~) and item 4, where Home follows ~RecentChanged~ from ~Recent~, which follows live notebooks' ~IndexChanged~.
+Covers the app's side of [[https://github.com/andyp1xe1/orgarium/issues/218][#218]]. This is item 6 of the index plan. It builds on item 3 ([[file:./archive/partial-and-complete.org][partial-and-complete.org]], for ~Notebook::complete~ and ~check_move_path~) and item 4, where Home joins ~Recent~'s list with ~NoteDetails~, which finds renames made outside the app for the notes it holds (~live-list.org~, /What later items replace/).
 
 * Problem
 
@@ -79,6 +79,7 @@ Readers subscribe to ~PathChanged~. The app subscribes the store and each notebo
 | ~DocumentStore~ | ~rebind_under~ | ~discard_under~ if ~trashed~, else as a watcher removal | - |
 | each ~Notebook~ | ~moved~ when it holds both ends; ~remove_under(from)~ when only ~from~; ~record_arrived(listing)~ when only ~to~ | ~remove_under~ | ~record_arrived(listing)~ |
 | ~Recent~ | follow and emit ~RecentChanged~ | same | - |
+| ~NoteDetails~ | follow and emit ~DetailsChanged~ | same | - |
 | held clip, ~Dragging~ | follow; dropped when the row moves to another notebook | dropped if gone | - |
 | each ~Frame~ | history, ~left_on_note~, ~Drawer.from~ | same; ~leave_removed~ only if ~trashed~, its root from ~listed_root~ or the shell's notebook | - |
 | each ~Shell~, ~NotebookTree~ | ~on_path_moved~ | - | - |

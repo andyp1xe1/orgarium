@@ -2,4 +2,4 @@
 
 In [[file:./map.org][the ownership map]].
 
-Today it has no owner. Notebook trees hear recorded moves through ~IndexChanged.moved~. ~shell/files.rs~ still tells open notes, history, recent notes and held clips by hand, and a move made outside the app reaches only the index and the store ([[https://github.com/andyp1xe1/orgarium/issues/218][#218]]).
+Today it has no owner. Notebook trees hear recorded moves through ~IndexChanged.moved~. ~shell/files.rs~ still tells open notes, history, recent notes, note details and held clips by hand, and a move made outside the app reaches only the index, the store, and, when it is a note Home shows, note details and the recent notes ([[https://github.com/andyp1xe1/orgarium/issues/218][#218]]).

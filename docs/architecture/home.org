@@ -2,7 +2,9 @@
 
 In [[file:./map.org][the ownership map]].
 
-Home is ~Dashboard~, two per window, one for the page and one for the drawer, both inside Home's ~TabViews~. It subscribes only to ~RecentChanged~, holds ~Arc<RecentSnapshot>~ and ~LiveOrder<PathBuf>~, and never reads the disk. A change leaves the rows in place: a new note goes where the order puts it, a note opened again stays where it was, and a sort by a column waits until every shown note has that column. While a sort holds, a new note without that column yet waits to be listed.
+Owner: ~HomeList~ (~shell/home_list.rs~), one for the app, on the UI thread. It decides what Home shows: the first twelve recent notes that are there, each with its details and its notebook's name. It joins ~Recent~'s list, ~NoteDetails~ and ~Settings~ into ~Arc<HomeRows>~ and emits ~HomeChanged~. It asks ~NoteDetails~ for the notes it needs. Item 5 replaces it with a view.
+
+~Dashboard~ draws it, two per window, one for the page and one for the drawer, both inside Home's ~TabViews~. It subscribes only to ~HomeChanged~, holds the rows' snapshot and its own ~LiveOrder<PathBuf>~, sort and selection, and never reads the disk. A change leaves the rows in place: a new note goes where the order puts it, a note opened again stays where it was, and a sort by a column waits until every shown note has that column. While a sort holds, a new note without that column yet waits to be listed.
 
 * Today
 

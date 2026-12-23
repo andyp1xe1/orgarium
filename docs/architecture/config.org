@@ -2,7 +2,7 @@
 
 In [[file:./map.org][the ownership map]].
 
-Owner: ~Settings~ (~shell/settings.rs~). It is made at launch with the config read then. ~Settings::set~ sets it after ~list_folder~ or ~unlist~ write ~config.toml~ on ~blocking~. It is updated live when ~config.toml~ changes on disk. A file that does not parse keeps the last good config, and the window says so until it parses. It emits ~ConfigChanged~ with the config before and after, a typed event from the entity, not ~observe_global~. The questions readers ask of a change (~roots_changed~, ~root_removed~, ~left~, ~changed~) are methods on it, so no reader works out a diff on its own. Derived: tabs, roots, names, scopes, which ~ui_state~ entries are kept. Readers: each ~Frame~ with its ~Trail~ and kept pages, each ~Shell~, ~Recent~, ~ui_state~, the held clip.
+Owner: ~Settings~ (~shell/settings.rs~). It is made at launch with the config read then. ~Settings::set~ sets it after ~list_folder~ or ~unlist~ write ~config.toml~ on ~blocking~. It is updated live when ~config.toml~ changes on disk. A file that does not parse keeps the last good config, and the window says so until it parses. It emits ~ConfigChanged~ with the config before and after, a typed event from the entity, not ~observe_global~. The questions readers ask of a change (~roots_changed~, ~root_removed~, ~left~, ~changed~) are methods on it, so no reader works out a diff on its own. Derived: tabs, roots, names, scopes, which ~ui_state~ entries are kept. Readers: each ~Frame~ with its ~Trail~ and kept pages, each ~Shell~, ~NoteDetails~, ~HomeList~, ~ui_state~, the held clip.
 
 * Today
 

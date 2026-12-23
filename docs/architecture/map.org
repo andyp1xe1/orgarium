@@ -37,8 +37,9 @@ Each concept has one owner. Other parts derive from it or read it. A change reac
 - [[file:./tabs.org][Tabs]]: derived from the config by ~runtime::spine::spine~, not owned.
 - [[file:./drawer.org][Drawer]]: ~Frame~ (~Drawer~).
 - [[file:./ui-state.org][UI state]]: ~ui_state~ (the ~Kept~ global), the app's own persistence.
-- [[file:./home.org][Home]]: ~Dashboard~, from ~Recent~'s snapshot.
-- [[file:./recent-notes.org][Recent notes]]: the ~Recent~ entity.
+- [[file:./home.org][Home]]: ~HomeList~, from the recent notes and their details. ~Dashboard~ draws it.
+- [[file:./recent-notes.org][Recent notes]]: ~Recent~, the list alone.
+- [[file:./note-details.org][Note details]]: ~NoteDetails~, from the live notebooks and the files.
 - [[file:./config.org][Config]]: ~Settings~.
 - [[file:./held-clip-and-drag.org][Held clip and drag]]: the ~paste::Held~ and ~notebook_moves::Dragging~ globals.
 - [[file:./watcher.org][Watcher]]: each ~Notebook~, later item 8's tree service.

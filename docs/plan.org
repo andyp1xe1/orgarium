@@ -161,7 +161,7 @@ Merged.
 
 Built and reviewed: one answer to what a path is, one entry per path in the index. Merged.
 
-**** REVIEW [#A] PR 5: NotebookRegistry, Recent, event-driven Home       :pr:
+**** DOING [#A] PR 5: NotebookRegistry, Recent, note details, Home       :pr:
 :PROPERTIES:
 :ID: pr-4a-5
 :PRS: [[https://github.com/andyp1xe1/orgarium/pull/309][#309]]
@@ -169,7 +169,7 @@ Built and reviewed: one answer to what a path is, one entry per path in the inde
 :NOTES: docs/notes/live-list.org
 :END:
 
-Built and reviewed; waits for the owner.
+Being split so views can reuse it: ~Recent~ is the list alone, ~NoteDetails~ knows the notes, ~HomeList~ joins them.
 
 *** TODO [#A] 4b, kept pages and navigation                            :item:ui:
 :PROPERTIES:

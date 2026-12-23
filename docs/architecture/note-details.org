@@ -1,0 +1,11 @@
+#+title: Note details
+
+In [[file:./map.org][the ownership map]].
+
+Owner: ~NoteDetails~ (~shell/note_details.rs~), one for the app, on the UI thread. It answers what a single note is called, its tags, when it changed, its scope, and whether it is there, for a reader that has a path and no notebook. A reader that shows a notebook reads the notebook's [[file:./index-snapshot.org][index snapshot]] instead. It publishes ~Arc<Details>~ for the wanted paths and emits ~DetailsChanged~. Reader: ~HomeList~, which says what it wants.
+
+It derives a note's details from the live notebook that covers it, its scope's own first, else from the file, read on ~blocking~ one batch at a time. What it last told stays until something newer is known, so a reader never sees a known note go blank. A save, a move, or a notebook dropping a note marks it stale, and it is read again once no live notebook covers it. Only ~FileWatch~ ([[file:./watcher.org][Watcher]]) says a note is gone or renamed.
+
+* Today
+
+Today ~files.rs~ tells it of the app's moves by hand ([[https://github.com/andyp1xe1/orgarium/issues/218][#218]]). It reads the files of listed notebooks that are not open ([[https://github.com/andyp1xe1/orgarium/issues/225][#225]]). A change another program makes to a note no live notebook watches shows once a window is active again, and a repository made or removed around a note already placed is not seen.
