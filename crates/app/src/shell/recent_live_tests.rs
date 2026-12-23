@@ -57,6 +57,11 @@ fn entry(path: &Path, cx: &App) -> RecentEntry {
     snapshot.entry(path).expect("a shown note").clone()
 }
 
+fn tell(news: Vec<FileNews>, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| recent_notes(cx).update(cx, |r, cx| r.on_files(news, cx)));
+    cx.run_until_parked();
+}
+
 fn canon(path: &Path) -> CanonicalPath {
     CanonicalPath::from_resolved(path.to_path_buf())
 }
@@ -284,6 +289,12 @@ fn a_note_its_notebook_does_not_hold_is_read_from_disk_before_it_is_placed() {
     );
     fs::remove_file(&a).unwrap();
     changed_on_disk(&notebook, &a, &cx.cx);
+    assert_eq!(
+        drawn(&frame, cx),
+        ["New", "A", "b"],
+        "until it is known gone"
+    );
+    tell(vec![FileNews::Gone(a.clone())], cx);
     assert_eq!(drawn(&frame, cx), ["New", "b"], "a deleted one leaves");
     let kept = cx.update(|_, cx| super::recent_notes::recent(cx).0.len());
     assert_eq!(kept, 3, "and the list keeps it");
@@ -385,35 +396,27 @@ fn a_recent_note_no_notebook_covers_follows_what_other_programs_do_to_its_file()
     let mut app = app();
     list(&root, &[&a, &missing, &b], &app);
     let (frame, cx) = home(&mut app);
+    tell(vec![FileNews::Gone(missing.clone())], cx);
     assert_eq!(drawn(&frame, cx), ["a", "b"], "a missing note is not shown");
-    let tell = |news: FileNews, cx: &mut VisualTestContext| {
-        cx.update(|_, cx| recent_notes(cx).update(cx, |r, cx| r.on_files(vec![news], cx)));
-        cx.run_until_parked();
-    };
     let there = |path: &PathBuf| FileNews::There {
         path: path.clone(),
         modified: runtime::modified(path),
     };
     let pause = IoPause::before();
-    tell(there(&a), cx);
+    tell(vec![there(&a)], cx);
     assert_eq!(pause.count(), 0, "a file that did not change is not read");
     drop(pause);
     write(&a, "changed");
-    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
-    let file = fs::File::options().write(true).open(&a).unwrap();
-    file.set_modified(later).unwrap();
-    tell(there(&a), cx);
+    tell(vec![FileNews::Changed(a.clone())], cx);
     assert_eq!(drawn(&frame, cx), ["changed", "b"]);
     let to = loose.join("c.org");
     fs::rename(&a, &to).unwrap();
     let from = a.clone();
-    tell(
-        FileNews::Moved {
-            from,
-            to: to.clone(),
-        },
-        cx,
-    );
+    let moved = |from, to: &PathBuf| FileNews::Moved {
+        from,
+        to: to.clone(),
+    };
+    tell(vec![moved(from, &to)], cx);
     assert_eq!(
         drawn(&frame, cx),
         ["changed", "b"],
@@ -421,12 +424,43 @@ fn a_recent_note_no_notebook_covers_follows_what_other_programs_do_to_its_file()
     );
     let listed = cx.update(|_, cx| super::recent_notes::recent(cx).0[0].path.clone());
     assert_eq!(listed, to);
+    cx.update(|_, cx| left(&canon(&a), 4, cx));
+    let notes = cx.update(|_, cx| super::recent_notes::recent(cx));
+    assert_eq!(
+        notes.caret_of(&to),
+        Some(4),
+        "a window still at the old name"
+    );
+    assert_eq!(notes.caret_of(&a), None);
     fs::remove_file(&to).unwrap();
-    tell(FileNews::Gone(to.clone()), cx);
+    tell(vec![FileNews::Gone(to.clone())], cx);
     assert_eq!(drawn(&frame, cx), ["b"]);
     write(&to, "back");
     write(&missing, "found");
-    tell(there(&to), cx);
-    tell(there(&missing), cx);
+    tell(vec![there(&to), there(&missing)], cx);
     assert_eq!(drawn(&frame, cx), ["back", "found", "b"]);
+
+    fs::remove_file(&missing).unwrap();
+    tell(vec![FileNews::Gone(missing.clone())], cx);
+    fs::rename(&to, &missing).unwrap();
+    let pause = IoPause::before();
+    tell(vec![moved(to, &missing)], cx);
+    assert_eq!(
+        drawn(&frame, cx),
+        ["back", "b"],
+        "over a note that was gone"
+    );
+    let started = pause.count();
+    for _ in 0..5 {
+        tell(vec![FileNews::Changed(missing.clone())], cx);
+    }
+    assert_eq!(
+        pause.count(),
+        started,
+        "news while a note is read starts no other read"
+    );
+    write(&missing, "last");
+    drop(pause);
+    cx.run_until_parked();
+    assert_eq!(drawn(&frame, cx), ["last", "b"]);
 }

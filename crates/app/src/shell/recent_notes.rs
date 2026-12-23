@@ -26,12 +26,14 @@ pub(super) struct Recent {
     scopes: HashMap<PathBuf, Scope>,
     fallback: HashMap<PathBuf, RecentMeta>,
     stale: HashSet<PathBuf>,
+    unsure: HashSet<PathBuf>,
     unplaced: HashSet<PathBuf>,
     gone: HashSet<PathBuf>,
+    renamed: HashMap<PathBuf, PathBuf>,
     files: Option<(FileWatch, Task<()>)>,
     wanted: BTreeSet<PathBuf>,
     moved: Vec<(PathBuf, PathBuf)>,
-    reading: Option<(Vec<Lookup>, Task<()>)>,
+    reading: Option<Task<()>>,
     _events: [Subscription; 3],
 }
 
@@ -68,8 +70,10 @@ impl Recent {
             scopes: HashMap::new(),
             fallback: HashMap::new(),
             stale: HashSet::new(),
+            unsure: HashSet::new(),
             unplaced: HashSet::new(),
             gone: HashSet::new(),
+            renamed: HashMap::new(),
             files: watch_files.then(|| Self::watch_files(cx)),
             wanted: BTreeSet::new(),
             moved: Vec::new(),
@@ -100,8 +104,11 @@ impl Recent {
                         self.mark_stale(&path);
                     }
                 }
+                FileNews::Changed(path) => self.mark_stale(&path),
                 FileNews::Gone(path) => _ = self.gone.insert(path),
                 FileNews::Moved { from, to } => {
+                    self.gone.remove(&to);
+                    self.renamed.insert(from.clone(), to.clone());
                     let (from, to) = (from.as_path(), to.as_path());
                     self.change(notebook::PathChange::Moved { from, to }, cx);
                 }
@@ -151,13 +158,14 @@ impl Recent {
     fn mark_stale(&mut self, path: &Path) {
         if self.snapshot.entry(path).is_some() {
             self.stale.insert(path.to_path_buf());
-            (self.reading).take_if(|(asked, _)| asked.iter().any(|l| l.path == path));
+            self.unsure.insert(path.to_path_buf());
         }
     }
 
     fn on_store(&mut self, event: &StoreEvent, cx: &mut Context<Self>) {
         if let StoreEvent::Saved { path, .. } = event {
             self.gone.remove(path.as_path());
+            self.renamed.remove(path.as_path());
             self.mark_stale(path.as_path());
             self.settle(cx);
         }
@@ -166,6 +174,7 @@ impl Recent {
     fn follow(&mut self, change: notebook::PathChange) {
         let moved = |path: &Path| change.apply(path).is_none_or(|to| to != path);
         self.scopes.retain(|path, _| !moved(path));
+        self.renamed.retain(|_, to| change.follow(to));
         for entry in self.snapshot.entries() {
             if let Some(to) = change.apply(&entry.path).filter(|to| *to != entry.path) {
                 self.stale.insert(to.clone());
@@ -297,14 +306,10 @@ impl Recent {
     }
 
     fn look_up(&mut self, lookups: Vec<Lookup>, roots: Vec<PathBuf>, cx: &mut Context<Self>) {
-        if lookups.is_empty() {
-            self.reading = None;
+        if lookups.is_empty() || self.reading.is_some() {
             return;
         }
-        if (self.reading.as_ref()).is_some_and(|(reading, _)| *reading == lookups) {
-            return;
-        }
-        let asked = lookups.clone();
+        self.unsure.clear();
         let read = runtime::spawn_io(cx, move || {
             let read = |l: Lookup| {
                 let scope = l.scope.then(|| Scope::for_note(&l.path, &roots));
@@ -319,10 +324,12 @@ impl Recent {
                 r.reading = None;
                 for (path, scope, meta) in read {
                     if let Some(meta) = meta {
-                        r.stale.remove(&path);
+                        if !r.unsure.contains(&path) {
+                            r.stale.remove(&path);
+                        }
                         match meta {
                             Some(meta) => _ = r.fallback.insert(path.clone(), meta),
-                            None => _ = r.gone.insert(path.clone()),
+                            None => _ = r.fallback.entry(path.clone()).or_default(),
                         }
                     }
                     if let Some(scope) = scope {
@@ -333,7 +340,7 @@ impl Recent {
                 r.settle(cx);
             });
         });
-        self.reading = Some((asked, task));
+        self.reading = Some(task);
     }
 }
 
@@ -411,12 +418,18 @@ pub fn caret_of(path: &CanonicalPath, cx: &App) -> Option<usize> {
 pub(super) fn opened(path: &CanonicalPath, caret: usize, cx: &mut App) {
     recent_notes(cx).update(cx, |r, cx| {
         r.gone.remove(path.as_path());
+        r.renamed.remove(path.as_path());
         r.edit(|list| list.opened(path.as_path(), caret), cx);
     });
 }
 
 pub(super) fn left(path: &CanonicalPath, caret: usize, cx: &mut App) {
-    edit(cx, |list| list.left(path.as_path(), caret));
+    let at = path.as_path();
+    recent_notes(cx).update(cx, |r, cx| {
+        let path = r.renamed.get(at).cloned();
+        let path = path.unwrap_or_else(|| at.to_path_buf());
+        r.edit(|list| list.left(&path, caret), cx);
+    });
 }
 
 pub(super) fn changed(change: notebook::PathChange, cx: &mut App) {
