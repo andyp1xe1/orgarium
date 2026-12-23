@@ -20,16 +20,13 @@ impl TextEditor {
             return false;
         };
         let (heading, body) = self.section(i);
-        let quote = crate::cookies::quote_around(self.note.doc(), i, body.clone());
-        let found = org_syntax::lists(&self.note.doc().blocks, quote.clone());
-        let Some((l, at)) = found.holder[i - quote.start] else {
+        let Some((list, at)) = org_syntax::list_of(&self.note.doc().blocks, i) else {
             return false;
         };
-        let list = &found.lists[l];
-        let mut boxes: HashMap<usize, char> = self.boxes(list);
+        let mut boxes: HashMap<usize, char> = self.boxes(&list);
         boxes.insert(i, if c == 'X' { ' ' } else { 'X' });
-        fix_parents(list, &mut boxes);
-        if self.ordered(heading) && !hold_order(list, &mut boxes, at) {
+        fix_parents(&list, &mut boxes);
+        if self.ordered(heading) && !hold_order(&list, &mut boxes, at) {
             return false;
         }
         let mut edits = self.box_edits(&boxes);

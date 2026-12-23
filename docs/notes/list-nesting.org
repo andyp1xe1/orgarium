@@ -14,8 +14,8 @@ After an edit, ~indent.rs~ also guesses how far the nesting may have changed (~s
 
 The parser (~org-syntax~) owns list nesting. Its state is ~Containers~, and all else is read from it:
 
-- ~held(blocks, open)~ says how many items hold each block, given what is open above. The page's indents read it.
-- ~lists(blocks, range)~ gives the lists of a range: each item with its parent, and the item that holds each block. A quote's lists are its own. Checkboxes and cookies read it, and ~org-lint~ will.
+- ~item_depths(blocks, open)~ says how many items hold each block, given what is open above. The page's indents read it.
+- ~lists(blocks, range)~ gives the lists of a range: each item with its parent, and the item that holds each block. A quote's lists are its own. Cookies read it, and ~org-lint~ will. ~list_of~ gives the one list an item is in, for its checkbox.
 
 The note (~org-text~) keeps the indents of its blocks, as it does today.
 

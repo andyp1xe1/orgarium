@@ -115,7 +115,7 @@ fn scan_container(
     let mut own_cookies = Vec::new();
     let mut j = blocks.start;
     while j < blocks.end {
-        let holder = direct.holder[j - blocks.start];
+        let holder = direct.holder(j);
         let contributes = holder.is_none_or(|(l, _)| !has_box[l]);
         match &note.doc().blocks[j].kind {
             BlockKind::Begin(_) => {
@@ -311,21 +311,6 @@ fn box_mark(note: &Note, b: usize, overrides: &HashMap<usize, char>) -> Option<c
             BlockKind::ListItem(it) => it.checkbox(),
             _ => None,
         })
-}
-
-pub(crate) fn quote_around(doc: &Document, i: usize, within: Range<usize>) -> Range<usize> {
-    let mut depth = 0usize;
-    for j in (within.start..i).rev() {
-        match doc.blocks[j].kind {
-            BlockKind::End(_) => depth += 1,
-            BlockKind::Begin(_) if depth == 0 => {
-                return j + 1..matching_end(doc, j, within.end);
-            }
-            BlockKind::Begin(_) => depth -= 1,
-            _ => {}
-        }
-    }
-    within
 }
 
 fn matching_end(doc: &Document, open: usize, limit: usize) -> usize {

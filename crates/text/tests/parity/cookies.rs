@@ -87,6 +87,16 @@ fn container_cases() -> Vec<Case> {
             "* H [/]\n- [ ] p [/]\n  - [ ] c1\n  :NOTES:\n  [/]\n  - [X] d1\n  :END:\n",
         ],
     ));
+    out.extend(map(
+        "checkbox",
+        "] b",
+        &[
+            "* H [/]\n- a\n  #+begin_quote\n  - [ ] q\n  #+end_quote\n\n\n- [ ] b\n",
+            "* H [/]\n- [ ] a\n  - [X] a1\n  #+begin_quote\n  x\n  #+end_quote\n\n\n- [ ] b\n",
+            "* H [/]\n:PROPERTIES:\n:ORDERED: t\n:END:\n- [ ] a\n  #+begin_quote\n  x\n  #+end_quote\n\n\n- [ ] b\n",
+            "* H [/]\n#+begin_quote\n[/]\n- a\n  #+begin_center\n  - [ ] q\n  #+end_center\n\n\n- [ ] b\n#+end_quote\n",
+        ],
+    ));
     out.push(ok(
         "checkbox",
         "  - [ ] a\n- [ ] b [/]\n\n  para [/]\n  - [ ] c\n",

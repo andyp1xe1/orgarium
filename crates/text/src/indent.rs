@@ -15,8 +15,8 @@ impl Note {
 }
 
 pub(crate) fn indents(blocks: &[Block], open: Containers) -> Vec<Indent> {
-    let held = org_syntax::held(blocks, open);
-    (blocks.iter().zip(held))
+    let depths = org_syntax::item_depths(blocks, open);
+    (blocks.iter().zip(depths))
         .map(|(b, items)| {
             let line = b.source.split('\n').next().unwrap_or_default();
             let text = line.trim_start_matches([' ', '\t']);

@@ -9,7 +9,7 @@ pub struct Containers {
 }
 
 /// As `org-current-text-column`.
-pub fn text_column(line: &str) -> usize {
+pub(crate) fn text_column(line: &str) -> usize {
     let (indent, _) = split_indent(line);
     indent.bytes().map(|b| if b == b'\t' { 8 } else { 1 }).sum()
 }
@@ -32,13 +32,19 @@ impl Containers {
         self.end(block);
     }
 
-    pub(crate) fn items(&self) -> usize {
+    pub(crate) fn open_items(&self) -> usize {
         self.items.len()
     }
 
     pub(crate) fn begin(&mut self, block: &Block) {
         if !self.in_block() {
-            self.enter(block.source.split('\n').next().unwrap_or_default());
+            let first = block.source.split('\n').next().unwrap_or_default();
+            self.pass(first);
+            match &block.kind {
+                BlockKind::Footnote(_) => self.footnote = true,
+                BlockKind::ListItem(_) => self.items.push(text_column(first)),
+                _ => {}
+            }
         }
     }
 
