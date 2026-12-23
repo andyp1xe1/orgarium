@@ -174,7 +174,10 @@ impl Files {
                 let mut above = file.ancestors().skip(1);
                 above.find(|dir| dir.is_dir()).map(Path::to_path_buf)
             };
-            let folders: BTreeSet<PathBuf> = self.wanted.iter().filter_map(nearest).collect();
+            let mut folders: BTreeSet<PathBuf> = self.wanted.iter().filter_map(nearest).collect();
+            let above = folders.iter().filter_map(|f| f.parent());
+            let above: Vec<_> = above.map(Path::to_path_buf).collect();
+            folders.extend(above);
             for old in self.folders.difference(&folders) {
                 _ = watcher.unwatch(old);
             }
@@ -223,15 +226,13 @@ impl Files {
 }
 
 fn renamed(path: &Path, renames: &[(PathBuf, PathBuf)]) -> Option<PathBuf> {
-    let mut at = path;
+    let mut at = path.to_path_buf();
     for (from, to) in renames {
-        if from == at {
-            at = to;
-        }
+        at = notebook::remap_path(&at, from, to).unwrap_or(at);
     }
     let name = at.file_name()?.to_string_lossy();
     let note = notebook::is_note(&name) || at.extension() == path.extension();
-    (at != path && note && at.is_file()).then(|| at.to_path_buf())
+    (at != path && note && at.is_file()).then_some(at)
 }
 
 #[cfg(test)]

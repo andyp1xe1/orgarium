@@ -16,11 +16,19 @@ fn name(mode: RenameMode) -> EventKind {
     EventKind::Modify(ModifyKind::Name(mode))
 }
 
+type Rename = (&'static str, &'static str, bool);
+type Case = (
+    &'static str,
+    &'static [Rename],
+    &'static [&'static str],
+    Option<&'static str>,
+);
+
 #[test]
 fn a_rename_is_followed_only_to_a_note_and_only_when_the_old_name_is_gone() {
     let dir = tempfile::tempdir().unwrap();
     let at = |name: &str| dir.path().join(name);
-    let cases: [(&str, &[(&str, &str, bool)], &[&str], Option<&str>); 6] = [
+    let cases: [Case; 6] = [
         (
             "renamed",
             &[("a.org", "b.org", true)],
@@ -128,6 +136,16 @@ fn the_real_watcher_tells_of_a_wanted_file_changed_renamed_removed_and_back() {
         let (from, to) = (a.clone(), b.clone());
         assert_eq!(round(&mut files), [FileNews::Moved { from, to }]);
         fs::rename(&b, &a).unwrap();
+        there(round(&mut files), &a);
+    }
+    if cfg!(any(target_os = "linux", windows)) {
+        let (inner, outer) = (root.join("in").join("other"), root.join("out"));
+        fs::rename(&folder, &inner).expect("a watched folder can be renamed");
+        let (from, to) = (a.clone(), inner.join("a.org"));
+        assert_eq!(round(&mut files), [FileNews::Moved { from, to }]);
+        fs::rename(root.join("in"), &outer).expect("a folder above a watched one can be renamed");
+        fs::rename(&outer, root.join("in")).unwrap();
+        fs::rename(&inner, &folder).unwrap();
         there(round(&mut files), &a);
     }
     fs::remove_file(&a).unwrap();
