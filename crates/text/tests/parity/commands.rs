@@ -380,6 +380,7 @@ pub fn cases() -> Vec<Case> {
 
 pub fn exceptions() -> Vec<Exception> {
     let tags = "Org aligns tags to its tags column; the app keeps them in the column they were in";
+    let uneven = "Org's list commands nest an unevenly indented list in their own way; the app nests it as Org's parser does";
     vec![
         (
             case("todo-left", "* x :a:\n", "x", "ok"),
@@ -400,6 +401,26 @@ pub fn exceptions() -> Vec<Exception> {
             case("checkbox", " \t- [ ] p [/]\n\t - [ ] c\n", "] c", "ok"),
             " \t- [ ] p [0/0]\n\t - [X] c\n",
             "Org's list commands count a tab to the next tab stop; the app counts it eight, as Org's parser does",
+        ),
+        (
+            case(
+                "checkbox",
+                "- [ ] a [/]\n    - [ ] b [/]\n  text [/]\n      - [ ] c\n",
+                "] c",
+                "ok",
+            ),
+            "- [-] a [1/2]\n    - [ ] b [0/0]\n  text [1/2]\n      - [X] c\n",
+            uneven,
+        ),
+        (
+            case(
+                "checkbox",
+                "* h [/]\n  - [ ] a\n- [ ] b\n\n  para\n  - [ ] c\n",
+                "] b",
+                "ok",
+            ),
+            "* h [0/2]\n  - [ ] a\n- [ ] b\n\n  para\n  - [ ] c\n",
+            uneven,
         ),
     ]
 }

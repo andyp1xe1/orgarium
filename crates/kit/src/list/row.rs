@@ -219,6 +219,7 @@ fn buttons(id: &SharedString, selected: bool, look: &Look, ask: Asker) -> Option
             .flex_none()
             .flex()
             .w(px(look.buttons()))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(!selected, |d| {
                 d.opacity(0.).group_hover(ROW_GROUP, |s| s.opacity(1.))
             })

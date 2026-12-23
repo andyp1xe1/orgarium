@@ -45,6 +45,7 @@ impl Dashboard {
                 }
             }
             ListEvent::Remove(id) => {
+                self.recent.update(cx, |l, cx| l.focus(window, cx));
                 if let Some(p) = path(id) {
                     self.run(Row::Recent(p), 3, cx);
                 }

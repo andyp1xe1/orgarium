@@ -2,7 +2,7 @@ use super::Shell;
 use super::frame::{Frame, Shown};
 use super::notebook_page_tests::{drawn, notebook};
 use super::notebook_tree::NotebookTree;
-use super::tests::{app, folder, frame, open, real, step_key};
+use super::tests::{app, folder, frame, open, real, step_key, text};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use std::path::{Path, PathBuf};
 use testkit::under;
@@ -175,7 +175,18 @@ fn a_note_clicked_in_the_drawer_opens_here_and_the_drawer_stays_until_the_pointe
     assert_eq!(drawer(cx), (false, false));
     cx.simulate_keystrokes(step_key(super::history::Step::Back));
     cx.run_until_parked();
-    assert_eq!(shown(&shell, cx), under(&work, "meetings/plan.org"));
+    let plan = under(&work, "meetings/plan.org");
+    assert_eq!(shown(&shell, cx), plan);
+    click(cx, "tab-home");
+    let recent = format!("home-row-{}", runtime::encode_path(&release));
+    click(cx, &format!("{recent}-remove"));
+    assert_eq!(shown(&shell, cx), plan, "a row's x opens no note");
+    assert!(!drawn(cx, &recent), "and takes it off the recent notes");
+    assert!(drawer_has_keys(cx), "the drawer has the keys");
+    away(cx);
+    assert_eq!(drawer(cx), (false, false));
+    cx.simulate_input("!");
+    assert!(text(&shell, cx).contains('!'), "then the note has them");
 }
 
 #[test]
@@ -347,9 +358,11 @@ fn polls(cx: &mut VisualTestContext) -> bool {
 fn a_row_s_menu_or_its_rename_locks_the_drawer_without_polling_until_it_closes() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app();
-    let (_, work, cx) = plan(&mut app, &real(&dir));
+    let (shell, work, cx) = plan(&mut app, &real(&dir));
 
     let tree = row_menu(cx, &work);
+    let kept = under(&work, "meetings/plan.org");
+    assert_eq!(shown(&shell, cx), kept, "the window keeps its note");
     away(cx);
     assert_eq!(drawer(cx), (true, false), "the menu locks the drawer");
     assert!(!polls(cx), "no hover timer polls while locked");

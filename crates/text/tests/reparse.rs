@@ -407,6 +407,14 @@ fn held_edits() -> Vec<(&'static str, Vec<Step>)> {
             "- a\n  \\begin{x}\n  #+begin_src\n\\end{x}\n\nb\n\nc\n#+end_src\n",
             vec![("#+end_src", "#+end_src", "d")],
         ),
+        (
+            "  - a\n- b\n\n  para\n\n  more\n",
+            vec![("- b", "", "  "), ("  - a", "  ", "")],
+        ),
+        (
+            "- a\n    - b\n  text\n      - c\n\n    more\n",
+            vec![("  text", "", "   "), ("    - b", "  ", "")],
+        ),
     ]
 }
 

@@ -58,6 +58,7 @@ fn container_cases() -> Vec<Case> {
             "* H [/]\n- [ ] a\n:NOTES:\n[/]\n- [ ] d1\n#+begin_quote\n[/]\n- [X] q1\n#+end_quote\n:END:\n",
             "* H [/]\n- [ ] a\n#+begin_quote\n[/]\n- [ ] q1\n:NOTES:\n[/]\n- [X] d1\n:END:\n#+end_quote\n",
             "* H [/]\n- [ ] a\n  para [/]\n",
+            "  - [ ] a\n- [ ] b\n\n  para [/]\n",
             "* H [/]\n- [ ] a\n- [ ] p [/]\n  #+begin_quote\n  [/]\n  - [X] q1\n  #+end_quote\n",
             "* H [/]\n- [ ] a\n- plain\n  #+begin_quote\n  [/]\n  - [X] q1\n  #+end_quote\n",
             "* H [/]\n- [ ] a\n#+begin_quote\n[/]\n- [ ] q1\n",
@@ -85,6 +86,11 @@ fn container_cases() -> Vec<Case> {
             "* H [/]\n- [ ] p [/]\n  - [ ] c1\n  #+begin_quote\n  [/]\n  - [X] q1\n  #+end_quote\n",
             "* H [/]\n- [ ] p [/]\n  - [ ] c1\n  :NOTES:\n  [/]\n  - [X] d1\n  :END:\n",
         ],
+    ));
+    out.push(ok(
+        "checkbox",
+        "  - [ ] a\n- [ ] b [/]\n\n  para [/]\n  - [ ] c\n",
+        "] c",
     ));
     out.push(ok(
         "checkbox",

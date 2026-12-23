@@ -1,6 +1,7 @@
 use super::notebook_commands_tests::{
     field_error, page_on_plan, rescan, unread_only, with_page, with_page_in,
 };
+use super::notebook_page_tests::drawn;
 use super::report_tests::alerted;
 use super::tests::{app, folder, real};
 use super::views_tests::{set_tabs, show};
@@ -200,4 +201,32 @@ fn a_moved_folder_matched_by_an_underscore_rule_stays_in_the_tree() {
     assert!(task.is_ready());
     let pending = with_page(&frame, cx, |p, _| p.pending_new_note.clone());
     assert_eq!(pending, Some(moved));
+}
+
+#[test]
+fn a_new_folder_gone_before_it_is_named_raises_no_alert_and_one_with_a_file_in_it_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app();
+    let (frame, work, cx) = page_on_plan(&mut app, &real(&dir));
+    let new = work.join("Untitled folder");
+    for (case, stays) in [("gone", false), ("gone unseen", false), ("filled", true)] {
+        with_page_in(&frame, cx, |p, w, cx| p.new_folder(work.clone(), w, cx));
+        cx.run_until_parked();
+        let editing = with_page(&frame, cx, |p, cx| p.list.read(cx).editing());
+        assert_eq!(editing.as_deref(), Some("folder:Untitled folder"), "{case}");
+        match stays {
+            true => fs::write(new.join("kept.txt"), "").unwrap(),
+            false => fs::remove_dir(&new).unwrap(),
+        }
+        match case {
+            "gone" => rescan(&frame, cx),
+            _ => cx.simulate_keystrokes("escape"),
+        }
+        let alert = alerted(cx);
+        assert_eq!(alert.is_some(), stays, "{case}: {alert:?}");
+        let editing = with_page(&frame, cx, |p, cx| p.list.read(cx).editing());
+        assert_eq!(editing, None, "{case}: its name field goes");
+        let row = drawn(cx, "row-folder:Untitled folder");
+        assert_eq!((new.exists(), row), (stays, stays), "{case}: folder, row");
+    }
 }

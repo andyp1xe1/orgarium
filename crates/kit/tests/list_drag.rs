@@ -153,6 +153,10 @@ fn a_sidebar_list_has_no_titles_and_opens_a_note_on_one_click_but_not_a_folder(
     cx.simulate_click(f, Modifiers::none());
     assert_eq!(events(&h, cx), [], "a folder opens in place");
     assert!(drawn(cx, "row-c"));
+    let more = center(cx, "row-f-menu");
+    cx.simulate_click(more, Modifiers::none());
+    assert!(matches!(&events(&h, cx)[..], [ListEvent::Menu { id: Some(id), .. }] if id == "f"));
+    assert!(drawn(cx, "row-c"), "its menu's button leaves it open");
 }
 
 fn wait(cx: &mut VisualTestContext, ms: u64) {

@@ -64,8 +64,9 @@ pub(super) fn discard_new_folder(
     cx: &mut App,
 ) -> Task<Result<(), String>> {
     let p = path.clone();
-    let removed = runtime::spawn_io(cx, move || {
-        runtime::remove_empty_folder(&p).map_err(|e| e.to_string())
+    let removed = runtime::spawn_io(cx, move || match runtime::remove_empty_folder(&p) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
     });
     cx.spawn(async move |cx| {
         removed.await?;

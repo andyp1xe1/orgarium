@@ -127,6 +127,19 @@ mod tests {
             indents("- a\n  | x |\n#+TBLFM: $1=1\n  more\n"),
             [(1, 0), (1, 2), (0, 2)]
         );
+        assert_eq!(
+            indents("- a\n  - b\n    | x |\n  #+TBLFM: $1=1\n"),
+            [(1, 0), (2, 2), (2, 4)]
+        );
         assert_eq!(indents("- a\n\n  \u{a0}\n"), [(1, 0), (1, 2)]);
+        assert_eq!(indents("  - a\n- b\n\n  para\n"), [(1, 2), (1, 0), (1, 2)]);
+        assert_eq!(
+            indents("  - a\n- b\n\n  para\n  - c\n"),
+            [(1, 2), (1, 0), (1, 2), (2, 2)]
+        );
+        assert_eq!(
+            indents("- a\n    - b\n  text\n      - c\n"),
+            [(1, 0), (2, 4), (1, 2), (2, 6)]
+        );
     }
 }

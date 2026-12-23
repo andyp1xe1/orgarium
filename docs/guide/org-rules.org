@@ -27,10 +27,11 @@ Each difference is a named exception in ~crates/org/tests/checks/exceptions.rs~ 
 - The source keeps every zero-width space. A block's rich text drops one only where it separates a delimiter from a word.
 - Every ~#+TODO:~ line that reads as a keyword declares states, inside drawers and quotes too. Inside a source or example block, the line is text.
 - When lists are read, a tab in an indentation counts eight columns wherever it stands, as ~org-element~ counts it, on the page and in commands. Org's list commands count to the next tab stop.
+- A list with uneven indentation nests as ~org-element~ nests it, on the page and in commands. Text ends every item it is not indented deeper than, so a deeper item after that text belongs to the item that still holds it. Org's list commands nest some of these lists differently, so there they can tick another parent or write another count.
 
 * What commands write
 
-Commands write what Org writes, and ~crates/text/tests/command_parity.rs~ compares them with Emacs. Three choices differ:
+Commands write what Org writes, and ~crates/text/tests/command_parity.rs~ compares them with Emacs. Apart from the list and checkbox rules above, three choices differ:
 
 - A command keeps the tags ending in the column where they ended, and counts columns as ~string-width~ does. Org aligns tags to its own tags column instead.
 - A link label gets a zero-width space between every two ~]~ and after a final one. ~org-link-make-string~ leaves a ~]]~ in a run of three.

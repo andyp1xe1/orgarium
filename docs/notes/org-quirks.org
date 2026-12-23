@@ -1,0 +1,842 @@
+#+title: Org quirks, a linter and a formatter
+
+Org 9.8.13 sometimes reads text in a way its writer did not mean, and sometimes contradicts itself. This note lists those places and says who handles each: the parser, a linter or a formatter.
+
+* 1. The design
+
+The parser reads what Org reads. A linter says what was probably meant. A fix changes the text, so that the app and Emacs then read the same thing.
+
+- *The parser (~org-syntax~)* stays as Org reads real notes, and records nothing for the linter. It becomes the one owner of list nesting, which ~crates/text/src/lists.rs~ works out a second time today (#308). It exports the line tests a linter needs (~opener~, ~drawer_name~, ~drawer_end~, ~text_column~), so that no rule is written twice.
+- *~org-lint~ (~crates/lint~, new)* owns linting and formatting. ~lint(&Note)~ returns findings, each with a range, a rule, a message and perhaps a fix. ~format(&Note)~ returns edits. Both only read the note. The crate stands on ~org-text~, so typing can never come to depend on it.
+- *The app, the language server and a command* all use ~org-lint~, and each applies the edits in its own way. The app passes them to ~TextEditor::apply_edits~, which makes them one undo step. The server sends them to its editor. The command writes the file.
+- *The rest of the spike's ~org-tools~* (outline, folds, the link at a place, code actions) goes into ~org-lsp~, its only user. There is no crate named for tools in general.
+
+Fixes come in three kinds:
+
+- *SAFE:* changes neither the content nor how Org reads it. The formatter applies these when it is asked to format.
+- *OFFERED:* changes content, or guesses. The writer accepts each one.
+- *WARNING ONLY:* no fix is clear.
+
+In the app, "Format note" is a command, and findings are quiet marks with a fix to accept. The app does not format on save: that would change files opened for something else, and fill the diffs of notes kept in git. Linting runs in the background after a pause, on a snapshot of the note, and a result for an older revision is dropped.
+
+** Why the parser does not shrink
+
+A parser with simpler nesting rules could drop about 78 lines: the ends of footnotes and items in ~ends.rs~, ~text_column~, ~:END:~ drawers and ~star_bullet~. But a linter that says "Org reads this differently" needs those same rules, so they would move and not go. Until a note is linted, the app and Emacs would read it differently, and commands would write by a structure Emacs does not see. Section 5 compares the designs in full.
+
+The duplication worth removing is list nesting. One owner for it takes out some 100 to 150 lines and the contradiction with them.
+
+** Where we differ from Org
+
+[[file:../guide/org-parity.org][About Org parity]] covers this design as it stands. We keep a reading of our own where Org drops text or contradicts itself:
+
+- ~- [x]~ is a ticked box (#4 below). Org's parser sees no box, and its counter sees an unticked one. Whoever typed it meant done.
+- A ~[#A]~ inside a title, a lower-case ~scheduled:~, ~:a::b:~, an impossible date and a label holding ~]]~ stay text.
+- Subscripts are not read, a box toggles from any line of its item, tags keep their column, and removing a middle date keeps a space.
+
+Syntax in the wrong case, such as ~* todo buy milk~, is a finding and not a reading of our own (#56). Org reads a title there, and ~* done deal~ or ~* next steps~ really are titles. The linter offers the right case.
+
+We follow Org where we differ by accident: a comment among the settings (#40), emoji in drawer names (#304), combining marks in tags and footnote labels (#303), an unclosed ~#+begin:~ or ~#+begin_NAME:~, a ~CLOCK:~ line with no clock in it, a dynamic block with no name, ranges that mix active and inactive dates, and ~COMMENT~ on a heading.
+
+* 2. What to build first
+
+1. *One list nesting (#308).* The page and the commands take it from the parser.
+2. *~org-lint~ with its first rules*, all for text that is lost or misread:
+   - a ~* ~ line inside a block that closes further down (#1)
+   - a table row such as ~|-5|10|~, which Org takes for a rule and erases when it aligns (#12)
+   - a ~:PROPERTIES:~ drawer or a planning line that is out of place, so Org ignores it (#2, #3)
+   - a block or drawer cut off by the end of its footnote (#13)
+   - ~- [x]~, with ~- [X]~ offered (#4)
+   - a TODO word in the wrong case, with ~* TODO~ offered for ~* todo~ (#56)
+3. *The formatter:* align tables, close a row's last cell, and trim spaces after an end line. It leaves alone any table with a row like ~|-5|10|~. A test checks that Org reads every formatted note as it did before.
+4. *"Format note" and the marks in the app*, then the language server and the command.
+
+More rules wait until these have been used. Each rule needs a test for its false alarm as well as for its catch.
+
+* 3. Table of every quirk
+
+All readings below were run in Org 9.8.13 (~emacs -Q --batch~, ~org-element-use-cache nil~). Likelihood is our judgement for everyday notes. Ranked by harm, then likelihood. The numbers are names, not ranks. Rare harmless entries appear in this table only.
+
+| # | Name | Area | Group | Harm | Likelihood | Who handles it | Fix |
+|---+------+------+-------+------+------------+----------------+-----|
+| 1 | Unescaped ~* ~ or ~#+end_~ inside a block | Blocks | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | LINT | OFFERED |
+| 2 | Misplaced or corrupted ~:PROPERTIES:~ drawer | Drawers | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | LINT | OFFERED |
+| 3 | Misplaced planning line (blank line, after properties, or line 2) | Planning | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | LINT | OFFERED |
+| 4 | Lowercase checkbox ~- [x]~ | Lists | ORG CONTRADICTS ITSELF | text lost or misread | common | PARSER (keep) + LINT | OFFERED |
+| 5 | Inactive timestamp in ~SCHEDULED:~ / ~DEADLINE:~ | Planning | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | LINT | OFFERED |
+| 6 | Orphaned affiliated keyword (~#+name:~, ~#+caption:~, ~#+tblfm:~) | Keywords / Tables | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | LINT | OFFERED |
+| 7 | Unclosed block, drawer, or LaTeX environment | Blocks / Drawers | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | LINT | WARNING ONLY |
+| 8 | Bar (\vert) inside code, verbatim, or link in a table cell | Tables | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | LINT | WARNING ONLY |
+| 9 | Missing space after ~#~, ~:~, or ~*~ (tab/NBSP) | Comments / Headings | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | LINT | OFFERED |
+| 10 | Underscores in identifiers (~foo_bar~) and ~a_http://~ eating a link | Subscripts / Links | ORG CONTRADICTS ITSELF | text lost or misread | common | PARSER (keep) + LINT | OFFERED |
+| 56 | TODO word in the wrong case (~* todo~) | Headings | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | LINT | OFFERED |
+| 11 | Non-Latin / modern punctuation emphasis borders | Emphasis | ORG IS CONSISTENT BUT SURPRISING | wrong look only | common | LINT | WARNING ONLY |
+| 12 | Table row starting with bar-dash (\vert-) eats data | Tables | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | LINT + FORMAT guard | OFFERED |
+| 13 | Block or drawer in a footnote cut off by two blank lines or ~[fn:]~ | Footnotes / Blocks | ORG CONTRADICTS ITSELF | text lost or misread | occasional | LINT | OFFERED |
+| 14 | Unevenly indented lists (#308) | Lists | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PARSER + LINT | OFFERED |
+| 15 | Mixed tabs and spaces in list indentation | Lists | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PARSER + LINT | OFFERED |
+| 16 | Trailing text or NBSP on ~#+end_~ / ~:END:~ / ~#+end:~ | Blocks / Whitespace | ORG CONTRADICTS ITSELF | text lost or misread | occasional | LINT / FORMAT | OFFERED / SAFE |
+| 17 | Unescaped ~[~ or ~]~ in a link target | Links | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | LINT | OFFERED |
+| 18 | ~]]~ in link labels and ~org-link-make-string~ bug on ~]]]~ | Links | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PARSER (keep) + LINT | OFFERED |
+| 19 | Invalid calendar date or wrong weekday in timestamp | Timestamps | WE DIFFER ON PURPOSE | text lost or misread | occasional | PARSER (keep) + LINT | OFFERED / WARNING ONLY |
+| 20 | Lowercase ~scheduled:~, extra text, or duplicate ~SCHEDULED:~ | Planning | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PARSER (keep) + LINT | OFFERED / WARNING ONLY |
+| 21 | Priority ~[#A]~ mid-title, lowercase, no-space, or after ~COMMENT~ | Headings | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PARSER (keep) + LINT | OFFERED |
+| 22 | Backslash Windows paths and ~$...$~ currency read as LaTeX | LaTeX | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | LINT | OFFERED / WARNING ONLY |
+| 23 | Clock duration mismatch, active clock, or invalid ~CLOCK:~ | Clocks | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PARSER (follow) + LINT | OFFERED / WARNING ONLY |
+| 24 | ~#+TODO:~ / ~#+FILETAGS:~ / ~#+STARTUP:~ inside quotes or drawers | Keywords | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | LINT | WARNING ONLY |
+| 25 | Comment between file-top keywords (#40) | Keywords | WE DIFFER ON PURPOSE | text lost or misread | occasional | PARSER (follow) | — |
+| 26 | Combining marks and emoji in drawers, tags, footnotes (#303, #304) | Headings / Drawers | WE DIFFER ON PURPOSE | text lost or misread | occasional | PARSER (follow) | — |
+| 27 | Same-type nested blocks (~#+begin_quote~ in ~#+begin_quote~) | Blocks | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | LINT | WARNING ONLY |
+| 28 | Mixed CRLF/LF line endings breaking drawers and blocks | Whitespace | ORG CONTRADICTS ITSELF | text lost or misread | occasional | LINT | OFFERED |
+| 29 | NBSP (U+00A0) in blank lines, ~#+filetags:~, or after ~*~/~-~ | Whitespace | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | LINT | OFFERED |
+| 30 | Stray ~:END:~ opening a drawer | Drawers | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | rare | LINT | WARNING ONLY |
+| 31 | Tab after TODO keyword (~* TODO\ttitle~) | Headings | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | rare | LINT | OFFERED |
+| 32 | Uppercase ~[FN:1]~ footnote definition or reference | Footnotes | ORG CONTRADICTS ITSELF | text lost or misread | rare | PARSER (keep) + LINT | OFFERED |
+| 33 | Paragraph split on unclosed opener | Blocks | WE DIFFER ON PURPOSE | text lost or misread | rare | PARSER (keep) + LINT | WARNING ONLY |
+| 34 | Unclosed ~#+begin:~ or ~#+begin_NAME:~ as keyword | Keywords / Blocks | WE DIFFER ON PURPOSE | text lost or misread | rare | PARSER (follow) + LINT | WARNING ONLY |
+| 35 | Inline ~src_lang{}~ / ~call_fn()~ ignored inside table cells | Inline code / Tables | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | rare | LINT | WARNING ONLY |
+| 36 | Indented ~%%(diary-...)~ read as paragraph | Diary | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | rare | LINT | OFFERED |
+| 37 | Emphasis across 3+ lines (2+ newlines) | Emphasis | ORG CONTRADICTS ITSELF | wrong look only | common | LINT | WARNING ONLY |
+| 38 | Overlapping emphasis (~*a /b* c/~) | Emphasis | ORG CONTRADICTS ITSELF | wrong look only | occasional | LINT | WARNING ONLY |
+| 39 | Table cell emphasis without spaces (\vert*bold*\vert) | Tables / Emphasis | ORG CONTRADICTS ITSELF | wrong look only | occasional | FORMAT | SAFE |
+| 40 | Description list with two ~::~ (~- a :: b :: c~) | Lists | ORG CONTRADICTS ITSELF | wrong look only | occasional | LINT | OFFERED |
+| 41 | ~#+nocolon~ fontified as meta-line, parsed as paragraph | Keywords | ORG CONTRADICTS ITSELF | wrong look only | occasional | LINT | WARNING ONLY |
+| 42 | Table alignment quirks (missing trailing bar, ~[fn::*b*]~, rule-only, #39) | Tables | ORG CONTRADICTS ITSELF | wrong look only | occasional | FORMAT | SAFE |
+| 43 | Mixed list bullets at same level (~-~, ~+~, ~1.~) | Lists | ORG IS CONSISTENT BUT SURPRISING | wrong look only | occasional | LINT | OFFERED |
+| 44 | Empty heading tag ~:a::b:~ | Headings | WE DIFFER ON PURPOSE | wrong look only | rare | PARSER (keep) + LINT | OFFERED |
+| 45 | Checkbox toggled from continuation line | Lists | WE DIFFER ON PURPOSE | harmless | common | nobody (keep) | — |
+| 46 | Tag column kept on edit; space kept on middle planning removal | Headings / Planning | WE DIFFER ON PURPOSE | harmless | common | nobody (keep) | — |
+| 47 | Keyword named ~:~ (~#+::x~) | Keywords | WE DIFFER ON PURPOSE | harmless | rare | nobody (keep) | — |
+| 48 | Nameless dynamic block (~#+begin:~) or text after ~#+end:~ | Blocks | WE DIFFER ON PURPOSE | harmless | rare | PARSER (follow) | — |
+| 49 | Dual keyword greedy ~]:~ (~#+caption[a]: b]: c~) | Keywords | ORG IS CONSISTENT BUT SURPRISING | harmless | rare | nobody | — |
+| 50 | Mixed active/inactive range (~<d1>--[d2]~) & 2nd-half repeater | Timestamps | WE DIFFER ON PURPOSE | harmless | rare | PARSER (follow) | — |
+| 51 | Bare URL with 3+ nested parens (~https://x/a(b(c(d)))~) | Links | ORG IS CONSISTENT BUT SURPRISING | harmless | rare | nobody | — |
+| 52 | Radio targets (~<<<radio>>>~) | Links | WE DIFFER ON PURPOSE | harmless | rare | nobody (keep) | — |
+| 53 | Inline objects nested past 100 deep | Inline | WE DIFFER ON PURPOSE | harmless | rare | nobody (keep) | — |
+| 54 | Trailing ~\\~ line break on last line of a paragraph | Line breaks | ORG IS CONSISTENT BUT SURPRISING | harmless | rare | nobody | — |
+| 55 | Empty ~#+TODO:~ removing defaults, or bar glued to TODO word | Keywords | ORG IS CONSISTENT BUT SURPRISING | harmless | rare | LINT | WARNING ONLY |
+
+* 4. Quirk details
+
+** 1. Unescaped ~* ~ or ~#+end_~ inside a block
+
+- *Example:*
+  #+begin_src org
+  ,#+begin_src org
+  ,* Heading
+  ,#+end_src
+  #+end_src
+- *Readings:* Org's parser ends the block search at ~* Heading~, turning ~#+begin_src org~ into a paragraph, ~* Heading~ into a real headline, and ~#+end_src~ into a paragraph. Orgarium matches. Similarly, an unescaped ~#+end_src~ inside an ~org~ source block closes the outer block early.
+- *Intent:* High confidence when a matching ~#+end_src~ appears below the heading with no intervening ~#+begin_src~. Medium if the writer forgot ~#+end_src~ above a real heading.
+- *Fix (OFFERED):* Prefix the inner ~* ~ (or ~#+end_src~) line with a comma:
+  #+begin_src org
+  ,#+begin_src org
+  ,,* Heading
+  ,#+end_src
+  #+end_src
+  Org 9.8.13 parses this as one ~src-block~ whose ~:value~ is unescaped back to ~* Heading\n~.
+- *False alarm:* A writer forgot to close a ~#+begin_src~ block, wrote a real heading ~* Next section~, and later has a stray ~#+end_src~. Narrow the lint to fire only when a matching closer appears after the heading with no opener between them, and always keep the fix ~OFFERED~.
+
+** 2. Misplaced or corrupted ~:PROPERTIES:~ drawer
+
+- *Example:*
+  #+begin_src org
+  ,* H
+
+  :PROPERTIES:
+  :ID: 1
+  :END:
+  #+end_src
+  Or ~#+title: T~ above ~:PROPERTIES:~, or a blank / non-property line inside ~:PROPERTIES:~.
+- *Readings:* Org's parser and ~org-entry-get~ demote ~:PROPERTIES:~ to a plain ~drawer~; ~:ID:~, ~:ORDERED:~, and ~:COOKIE_DATA:~ silently stop working. Orgarium matches.
+- *Intent:* Very high confidence: nobody names a plain drawer ~PROPERTIES~ by accident.
+- *Fix (OFFERED):* Remove the blank line between heading and drawer (or move ~:PROPERTIES:~ above ~#+title:~, or remove a blank line inside it):
+  #+begin_src org
+  ,* H
+  :PROPERTIES:
+  :ID: 1
+  :END:
+  #+end_src
+  Org 9.8.13 parses a ~property-drawer~ with ~node-property ("ID" "1")~.
+- *False alarm:* Documenting Org syntax outside a code block by writing a literal ~:PROPERTIES:~ example in prose. Rare; flagging it is still helpful.
+
+** 3. Misplaced planning line (blank line, after properties, or line 2)
+
+- *Example:*
+  #+begin_src org
+  ,* H
+  :PROPERTIES:
+  :ID: 1
+  :END:
+  SCHEDULED: <2026-12-22 Tue>
+  #+end_src
+  Or ~SCHEDULED:~ after a blank line, or ~DEADLINE:~ on the line below ~SCHEDULED:~.
+- *Readings:* Org's parser and ~org-entry-get~ read the line as a plain paragraph; the heading has no ~:scheduled~ or ~:deadline~. Orgarium matches.
+- *Intent:* Very high confidence right under a heading, property drawer, or planning line.
+- *Fix (OFFERED):* Move the planning line directly under the heading (or join two consecutive planning lines onto one line):
+  #+begin_src org
+  ,* H
+  SCHEDULED: <2026-12-22 Tue>
+  :PROPERTIES:
+  :ID: 1
+  :END:
+  #+end_src
+  Org 9.8.13 parses ~planning~ with ~:scheduled "<2026-12-22 Tue>"~ followed by ~property-drawer~.
+- *False alarm:* Quoting a planning line in prose inside a body paragraph. Restrict the lint to lines immediately after a heading's blank line, immediately after its ~:PROPERTIES:~ drawer, or immediately after a ~planning~ line.
+
+** 4. Lowercase checkbox ~- [x]~
+
+- *Example:*
+  #+begin_src org
+  ,* H [/]
+  - [x] a
+  - [ ] b
+  #+end_src
+- *Readings:* Org contradicts itself in three ways: ~org-element~ parses ~:checkbox nil~ (not a checkbox); ~font-lock~ gives it no checkbox face; ~org-list-struct~ and ~org-update-checkbox-count~ count it as an *unchecked* box (~[0/2]~), and ~org-toggle-checkbox~ turns ~[x]~ into ~[X]~ instead of ~[ ]~. Orgarium reads a ticked box.
+- *Intent:* Very high confidence: the writer meant a checked Markdown/Org box ~[X]~.
+- *Decision & Fix (PARSER keep + LINT, OFFERED):* Keep reading a ticked box, which is what the writer meant, and record it in ~org-rules.org~. Until the fix is accepted, Emacs counts the box as unticked, so a cookie can differ between the two. Lint ~- [x] ~ and offer ~- [X] ~:
+  #+begin_src org
+  ,* H [/]
+  - [X] a
+  - [ ] b
+  #+end_src
+  Org 9.8.13 reads ~:checkbox on~, highlights it, and counts ~[1/2]~.
+- *False alarm:* A list item whose text literally starts with the mathematical variable ~[x]~ (e.g. ~- [x] denotes the floor of x~). Rare enough that an offered fix is safe.
+
+** 5. Inactive timestamp in ~SCHEDULED:~ / ~DEADLINE:~
+
+- *Example:*
+  #+begin_src org
+  ,* H
+  SCHEDULED: [2026-12-22 Tue]
+  #+end_src
+- *Readings:* Org's parser reads ~:scheduled "[2026-12-22 Tue]"~, and Orgarium matches, but Org's agenda ignores inactive timestamps (and ~org-lint~ flags ~planning-inactive~ with ~:trust 'high~).
+- *Intent:* High confidence when the writer typed brackets by hand; medium if the writer deliberately deactivated a task without deleting the date.
+- *Fix (OFFERED):* Change ~[...]~ to ~<...>~:
+  #+begin_src org
+  ,* H
+  SCHEDULED: <2026-12-22 Tue>
+  #+end_src
+  Org 9.8.13 reads an active scheduled timestamp.
+- *False alarm:* Users who intentionally change ~<...>~ to ~[...]~ to keep a historical deadline out of the agenda. Keeping this ~OFFERED~ (never auto-fixed) respects that habit.
+
+** 6. Orphaned affiliated keyword (~#+name:~, ~#+caption:~, ~#+attr_~, ~#+tblfm:~)
+
+- *Example:*
+  #+begin_src org
+  ,#+name: t1
+
+  | a |
+  #+end_src
+  Or a regular keyword (~#+title:~) between ~#+name:~ and the table, or a blank line before ~#+TBLFM:~.
+- *Readings:* Org's parser reads ~#+name: t1~ as a plain ~keyword~ detached from the table (~table~ has ~:name nil~). Same for ~#+TBLFM:~ after a blank line. Orgarium's ~settings.rs~ matches for top-of-file settings; ~crates/org~ does not yet attach affiliated keywords (#12).
+- *Intent:* High confidence when an element (table, block, paragraph) follows after one blank line.
+- *Fix (OFFERED):* Delete the blank line:
+  #+begin_src org
+  ,#+name: t1
+  | a |
+  #+end_src
+  Org 9.8.13 attaches ~:name "t1"~ to the ~table~.
+- *False alarm:* Someone parked a ~#+name:~ or ~#+tblfm:~ stub while drafting, or wrote ~#+results:~ with an empty body. Keep ~OFFERED~ and fire only when detached from any element.
+
+** 7. Unclosed block, drawer, or LaTeX environment
+
+- *Example:*
+  #+begin_src org
+  ,#+begin_src python
+  x = 1
+  #+end_src
+- *Readings:* Org's parser reads a plain paragraph (and even turns ~_src~ into a subscript). Orgarium matches (except ~#+begin:~ and ~#+begin_NAME:~; see #34).
+- *Intent:* High confidence that the closer is missing.
+- *Fix (WARNING ONLY):* A tool cannot know where the block was meant to end.
+- *False alarm:* Prose discussing Org syntax (e.g. a note about ~#+begin_src~). Rare outside code blocks.
+
+** 8. Pipe ~|~ inside code, verbatim, or link in a table cell
+
+- *Example:*
+  #+begin_src org
+  | ~a|b~ | [[x|y]] |
+  #+end_src
+- *Readings:* Org's parser splits table cells on ~|~ before parsing inline objects, producing four broken cells: ~~a~, ~b~~, ~[[x~, ~y]]~. Orgarium matches.
+- *Intent:* High confidence when a cell contains an unclosed ~~~, ~=~, or ~[[~ and the next cell closes it.
+- *Fix (WARNING ONLY):* Org has no escape for ~|~ inside verbatim/code; outside verbatim the entity is ~\vert~, which changes content inside code. Warn and explain ~\vert~.
+- *False alarm:* A table intentionally showing literal unmatched delimiters across adjacent columns (e.g. a syntax reference table). Narrow the lint to adjacent cells with matching unmatched pairs.
+
+** 9. Missing space after ~#~, ~:~, or ~*~ (tab/NBSP)
+
+- *Example:*
+  #+begin_src org
+  #comment
+  :fixed
+  *	tab-heading
+  #+end_src
+- *Readings:* Org's parser reads all three as plain paragraphs. (A heading requires ASCII space after ~*~; a comment requires ~# ~ or bare ~#~; fixed-width requires ~: ~ or bare ~:~.) Orgarium matches.
+- *Intent:* High confidence for ~*\ttitle~; medium for ~#tag~ (could be a hashtag or C preprocessor directive) and ~:foo~ (could be a Clojure keyword or symbol).
+- *Fix (OFFERED):* Insert a space (~# comment~, ~* title~). Checked in Org 9.8.13: ~* title~ parses as ~headline~.
+- *False alarm:* Hashtags (~#todo~), IRC channels (~#emacs~), and symbols (~:ok~) at the start of a line are very common in real notes. *Drop the lint for ~#word~ and ~:word~*; keep it only for ~*\t~ and ~*\u00a0~ (tab or NBSP right after leading stars).
+
+** 10. Underscores in identifiers (~foo_bar~) and ~a_http://~ eating a link
+
+- *Example:*
+  #+begin_src org
+  foo_bar and a_http://example.org
+  #+end_src
+- *Readings:* Org's parser (under default ~org-use-sub-superscripts t~) reads ~_bar~ and ~_http~ as ~subscript~ objects, so ~a_http://example.org~ has *no link* in ~org-element~ while ~font-lock~ and ~org-link-any-re~ highlight ~http://example.org~ as a clickable ~org-link~. Orgarium intentionally parses no subscripts (~org-rules.org~), so Orgarium reads plain text plus a bare URL.
+- *Intent:* In ~a_http://...~, the writer almost certainly wanted a link or a literal identifier, not a subscript ~_http~ followed by ~://example.org~.
+- *Decision & Fix (PARSER keep + LINT, OFFERED):* Keep ignoring subscripts in Orgarium (real notes use ~snake_case~ constantly). Do *not* lint every ~foo_bar~ (massive false-alarm rate); lint only the ~org-element~-vs-~font-lock~ collision where ~_~ or ~^~ immediately precedes a URL, macro, or inline src (~a_http://example.org~ -> ~a_[[http://example.org]]~). Checked in Org 9.8.13: ~a_[[http://example.org]]~ parses as a real link in both ~org-element~ and ~font-lock~.
+- *False alarm:* A math formula literally subscripting the word ~http~ followed by ~://~. Effectively zero.
+
+** 11. Non-Latin / modern punctuation emphasis borders
+
+- *Example:*
+  #+begin_src org
+  中文*粗体*中文
+  “*bold*” —*bold*— [*bold*]
+  #+end_src
+- *Readings:* Both Org's parser and ~font-lock~ read all four as plain text because ~org-emphasis-regexp-components~ allows only ASCII ~-('"{~ before and ~-.,;:!?'\")}\[~ after (plus whitespace and ZWSP). Orgarium matches.
+- *Intent:* Medium-high when paired markers wrap a short phrase inside smart quotes or CJK text.
+- *Fix (WARNING ONLY):* Inserting ZWSP fixes Org's reading (~中文\u200b*粗体*\u200b中文~), but injecting invisible Unicode characters surprises writers and breaks grep. Warn only (or skip by default).
+- *False alarm:* Literal asterisks in globs (~[*.org]~), multiplication (~2*3*4~), or C++ pointers (~*ptr*~). High false-alarm rate unless restricted tightly (e.g. smart quotes ~“*...*”~ or em-dashes ~—*...*—~ only).
+
+** 12. Table row starting with ~|-~ eats data (~|-5|10|~)
+
+- *Example:*
+  #+begin_src org
+  | a | b |
+  |-5|10|
+  | 3 | 4 |
+  #+end_src
+- *Readings:* Org's parser reads any line starting with ~|-~ as a ~table-row~ of type ~rule~. Running ~org-table-align~ (or our ~align_table~, which nothing in the app calls yet) *permanently deletes ~-5|10~* and replaces the row with ~|---+---|~!
+- *Intent:* Near-100% certain the writer meant a data row with ~-5~ when characters other than ~-~, ~+~, ~|~, and whitespace appear on a ~|-~ line.
+- *Fix (LINT + FORMAT guard, OFFERED):* Insert a space after the leading pipe:
+  #+begin_src org
+  | a | b |
+  | -5 | 10 |
+  | 3 | 4 |
+  #+end_src
+  Org 9.8.13 reads a ~standard~ row with cells ~"-5"~ and ~"10"~ that survives ~org-table-align~. *Crucially, ~org-lint::format~ must refuse to align any table that has such a row* until the writer accepts the fix.
+- *False alarm:* A decorative ASCII divider like ~|--- total ---|~. Still better warned than silently erased by the formatter.
+
+** 13. Block or drawer in a footnote cut off by two blank lines or ~[fn:]~
+
+- *Example:*
+  #+begin_src org
+  [fn:1] note
+
+  ,#+begin_src python
+  a = 1
+
+
+  b = 2
+  ,#+end_src
+  #+end_src
+- *Readings:* Org contradicts itself: ~org-element~ ends the footnote at the two blank lines, breaking ~#+begin_src~ into plain paragraphs (and turning ~_src~ into subscripts), while ~font-lock~ highlights the entire block as ~org-block-begin-line~ / ~org-block~ / ~org-block-end-line~! For a list inside the footnote holding that block, ~org-list-struct~ also ignores the footnote cutoff and keeps items below in the same list. Orgarium matches ~org-element~.
+- *Intent:* Very high confidence: the writer placed a multi-paragraph code block inside a footnote, unaware of the two-blank-line rule.
+- *Fix (OFFERED):* Collapse the two blank lines to one:
+  #+begin_src org
+  [fn:1] note
+
+  ,#+begin_src python
+  a = 1
+
+  b = 2
+  ,#+end_src
+  #+end_src
+  Org 9.8.13 parses the entire ~src-block~ inside ~footnote-definition~. (Offered, not safe, because removing a blank line changes code content.)
+- *False alarm:* An intentionally unclosed ~#+begin_src~ in ~[fn:1]~ followed later by an unrelated ~#+end_src~ outside the footnote. Rare.
+
+** 14. Unevenly indented lists (#308)
+
+- *Example:*
+  #+begin_src org
+  - [ ] a
+      - [ ] b [/]
+    text
+        - [ ] c
+  #+end_src
+  And:
+  #+begin_src org
+      - a
+    - b
+
+      para
+  #+end_src
+- *Readings:* Org contradicts itself. In the first case, ~text~ ends ~b~, so ~org-element~ makes ~c~ a child of ~a~ (sibling of ~b~); ~org-list-parents-alist~ ignores ~text~ and makes ~c~ a child of ~b~. Running ~org-toggle-checkbox~ on ~c~ ticks ~b~ to ~[X]~, writes ~[0/0]~ in ~b~'s cookie, and silently re-indents ~text~ to column 4. In the second case, ~org-element~ puts ~para~ inside ~b~; ~org-list-struct~ puts ~para~ outside the list. Today Orgarium carries both contradictions (~crates/org~ follows ~org-element~, ~crates/text/src/lists.rs~ follows ~org-list-struct~).
+- *Intent:* High confidence the indentation is accidental; medium on whether ~c~ was meant as a sibling of ~b~ or a child of ~b~.
+- *Decision & Fix (PARSER + LINT, OFFERED):* Unify ~crates/text/src/lists.rs~ onto ~org-element~'s nesting (#308), and lint lists where ~org-element~ and ~org-list-struct~ disagree. Aligning ~c~ to ~b~'s indent (4 spaces) makes both Org's parser and Org's commands agree that ~c~ is a child of ~a~ (~elem = cmd = ((1) (9 . 1) (32 . 1))~).
+- *False alarm:* Deliberately staggered sibling indents inside a list. Rare, and flagging it saves real Emacs checkbox corruption.
+
+** 15. Mixed tabs and spaces in list indentation
+
+- *Example:* (line 1 starts with space + tab; line 2 starts with tab + space)
+  #+begin_src org
+   	- [ ] p [/]
+  	 - [ ] c
+  #+end_src
+- *Readings:* Org contradicts itself. ~org-element~ uses ~org-current-text-column~ (tab = 8 unconditionally, so both lines are column 9: siblings). ~org-list-struct~ uses tab stops (line 1 is col 8, line 2 is col 9: parent and child). Ticking ~c~ in Emacs ticks ~p~ as its parent while setting ~p~'s cookie to ~[0/0]~. Orgarium follows ~org-element~ on the page and in commands.
+- *Intent:* Ambiguous — visually ~c~ looks indented under ~p~, while Org's parser sees siblings.
+- *Fix (PARSER + LINT, OFFERED):* Expand leading tabs to spaces (offering either aligned siblings or nested child). Verified in Org 9.8.13: both ~        - [ ] p [/]\n        - [ ] c~ and ~        - [ ] p [/]\n         - [ ] c~ make ~org-element~ and ~org-list-struct~ agree completely.
+- *False alarm:* Tabs used consistently with no preceding spaces (~"\t- a\n\t\t- b"~) never trigger because tab-stop and ~text_column~ agree. Fire only when a list item's indentation has a space before a tab.
+
+** 16. Trailing text or NBSP on ~#+end_~ / ~:END:~ / ~#+end:~
+
+- *Example:*
+  #+begin_src org
+  ,#+begin_src
+  x
+  ,#+end_src trailing
+  #+end_src
+  Or ~#+end_src\u00a0~ (trailing non-breaking space).
+- *Readings:* Org contradicts itself: ~org-element~ rejects the closer and reads the whole block as a ~paragraph~, while ~font-lock~ still highlights it as a valid ~org-block-begin-line~ / ~org-block~ / ~org-block-end-line~! Orgarium matches ~org-element~ for ~#+end_src~ and ~:END:~ (though ~ends.rs~ currently accepts trailing text on ~#+end:~; see #48).
+- *Intent:* High confidence: trailing NBSP is accidental; trailing text was meant on the next line.
+- *Fix:*
+  - Trailing *ASCII* spaces/tabs on a valid closer (~#+end_src   ~): *SAFE* trim in ~FORMAT~ (leaves Org's AST identical).
+  - Trailing *NBSP* or text (~#+end_src\u00a0~, ~#+end_src extra~): *OFFERED* in ~LINT~ (remove NBSP or insert a newline before ~extra~). Verified in Org 9.8.13 to restore the ~src-block~.
+- *False alarm:* A paragraph quoting ~#+end_src foo~ in prose without a matching opener above. Only fire when an unclosed opener of the same kind sits above in the same section.
+
+** 17. Unescaped ~[~ or ~]~ in a link target
+
+- *Example:*
+  #+begin_src org
+  [[file:a[1].org][doc]]
+  #+end_src
+- *Readings:* Org's parser rejects the bracket link, falling back to a bare plain link ~file:a[1].org~ surrounded by literal ~[[~ and ~][doc]]~. Orgarium matches.
+- *Intent:* Very high confidence: the writer typed a filename or URL containing brackets inside ~[[...]]~.
+- *Fix (OFFERED):* Escape the brackets with backslashes: ~[[file:a\[1\].org][doc]]~. Verified in Org 9.8.13 to parse as one bracket link to ~file:a[1].org~ with label ~doc~.
+- *False alarm:* Double brackets around prose containing a URL, e.g. ~[[see https://a.org/x[1]]]~. Narrow to ~[[<known-scheme>:...]]~ or ~[[...][...]]~ shapes.
+
+** 18. ~]]~ in link labels and ~org-link-make-string~ bug on ~]]]~
+
+- *Example:*
+  #+begin_src org
+  [[https://a.org][a]]]b]]
+  [[https://a.org][]]]
+  #+end_src
+- *Readings:* Org's own ~org-link-make-string~ turns label ~a]]]b~ into ~[[https://a.org][a]\u200b]]b]]~, which still contains ~]]~ and breaks Org's own parser at ~[[https://a.org][a]\u200b]]~, leaving ~b]]~ outside. On ~[[a][]]]~, Org reads a link with label ~]~, while Orgarium intentionally reads text (~org-rules.org~) and Orgarium's link writer inserts ZWSP between every two ~]~.
+- *Intent:* High confidence when a link is immediately followed by ~]~ or ~...]]~ on the same line.
+- *Decision & Fix (PARSER keep + LINT, OFFERED):* Keep Orgarium's safer writer and non-backtracking label end. Lint trailing ~]~ right after a link (~org-lint-confusing-brackets~) and offer inserting ZWSP between consecutive ~]~ (~[[https://a.org][a]\u200b]\u200b]b]]~). Verified in Org 9.8.13.
+- *False alarm:* A link inside square brackets in prose: ~[see [[https://a.org][link]]]~. Only offer the fix when ~[[...][...]]~ is followed by text ending in ~]]~; otherwise warn only when unmatched ~]~ follows.
+
+** 19. Invalid calendar date or wrong weekday in timestamp
+
+- *Example:*
+  #+begin_src org
+  <2026-02-31 Mon> and <2026-12-22 Mon>
+  #+end_src
+- *Readings:* Org's parser reads ~<2026-02-31 Mon>~ as a valid ~timestamp~, and ~org-time-string-to-time~ silently rolls it over to ~2026-03-03 Tue~. Orgarium rejects invalid calendar dates (reads plain text). Both accept wrong weekdays (~2026-12-22~ is Tuesday, not Monday). Note: ~docs/guide/org-rules.org~ cites ~[-124-11-25]~ as a difference, but Org 9.8.13 rejects ~[-124-11-25]~ too.
+- *Intent:* Very high confidence that ~2026-02-31~ and ~2026-12-22 Mon~ are mistakes.
+- *Decision & Fix (PARSER keep + LINT):* Keep rejecting impossible calendar dates in ~crates/org~. Lint impossible dates as ~WARNING ONLY~ (cannot guess the intended day) and wrong weekdays as ~OFFERED~ (~<2026-12-22 Mon>~ -> ~<2026-12-22 Tue>~; could be a wrong day number rather than wrong weekday, so never ~SAFE~).
+- *False alarm:* Intentional examples of bad dates in documentation. Rare.
+
+** 20. Lowercase ~scheduled:~, extra text, or duplicate ~SCHEDULED:~
+
+- *Example:*
+  #+begin_src org
+  ,* H1
+  scheduled: <2026-12-22 Tue>
+  ,* H2
+  SCHEDULED: <2026-12-22 Tue> extra text
+  ,* H3
+  SCHEDULED: <2026-12-22 Tue> SCHEDULED: <2026-12-29 Tue>
+  #+end_src
+- *Readings:* Org contradicts itself. On ~H1~, ~org-element~ parses an empty ~planning~ (dropping the date!) while ~org-entry-get~ returns ~"<2026-12-22 Tue>"~. On ~H2~, ~org-element~ silently drops ~extra text~ from the AST. On ~H3~, both pick the second date (~2026-12-29~) and the first is ignored. Orgarium intentionally rejects ~H1~ and ~H2~ as plain paragraphs (~org-rules.org~).
+- *Intent:* High confidence on all three.
+- *Decision & Fix (PARSER keep + LINT):* Keep Orgarium's strict planning parser (plain text is safer than dropping text). Lint ~H1~ -> uppercase ~SCHEDULED:~ (~OFFERED~), ~H2~ -> split ~extra text~ to next line (~OFFERED~), ~H3~ -> ~WARNING ONLY~ (cannot guess which date to keep). Verified in Org 9.8.13.
+- *False alarm:* A body paragraph right under a heading starting with ~Scheduled: ~ in prose. Keeping ~H1~ ~OFFERED~ (and only firing when followed by a valid Org timestamp) prevents bad edits.
+
+** 21. Priority ~[#A]~ mid-title, lowercase, no-space, or after ~COMMENT~
+
+- *Example:*
+  #+begin_src org
+  ,* foo [#A] bar
+  ,* TODO COMMENT [#A] title
+  ,* [#a] lower
+  ,* [#A]no-space
+  #+end_src
+- *Readings:* Org contradicts itself on all four:
+  - ~* foo [#A] bar~: ~org-element~ reads priority ~A~ and *drops ~foo~* (~:raw-value "bar"~); ~org-get-heading~ keeps ~"foo [#A] bar"~; ~font-lock~ highlights ~[#A]~ mid-title. Orgarium keeps ~foo [#A] bar~ as plain title (~org-rules.org~).
+  - ~* TODO COMMENT [#A] title~: ~org-element~ searches forward for ~[#A]~, *uncomments the heading* (~:commentedp nil~), and drops ~COMMENT~ from the title!
+  - ~* [#a] lower~: ~org-element~ reads priority ~97~ (~'a'~); ~font-lock~ and ~org-get-heading~ ignore it.
+  - ~* [#A]no-space~: ~org-element~ reads priority ~A~; ~org-get-heading~ leaves ~[#A]~ attached.
+- *Intent:* High confidence on ~COMMENT [#A]~, ~[#a]~, and ~[#A]no-space~; medium on mid-title ~[#A]~ (could be a literal reference in a title).
+- *Decision & Fix (PARSER keep + LINT, OFFERED):* Keep Orgarium's rule that priority stands only at the start of the title (and add ~COMMENT~ parsing to ~crates/org/src/heading.rs~). Lint and offer: ~* TODO [#A] COMMENT title~, ~* [#A] foo bar~, ~* [#A] lower~, ~* [#A] no-space~. Verified in Org 9.8.13.
+- *False alarm:* A heading literally about issue syntax ~* Fix [#A] priority parsing~. Only ~OFFERED~, never automatic.
+
+** 22. Backslash Windows paths and ~$...$~ currency read as LaTeX
+
+- *Example:*
+  #+begin_src org
+  C:\Users\name\file.txt
+  Price: $100 (US$).
+  #+end_src
+- *Readings:* Org's parser reads ~\Users~, ~\name~, ~\file~ as ~latex-fragment~s (and ~\alpha~ in ~C:\Users\alpha~ as an ~entity~), and ~$100 (US$~ as a single ~latex-fragment~. Orgarium matches.
+- *Intent:* Very high confidence for ~C:\...~ paths and currency ~$100 (US$)~ (digits right after ~$~ with prose inside).
+- *Fix (LINT):* For ~C:\...~ paths, offer wrapping in ~=...=~ verbatim (~OFFERED~). For ambiguous ~$...$~ math containing spaces or currency patterns, ~WARNING ONLY~ (suggest ~\(...\)~ for math or ~\dollar~ for currency, matching ~org-lint-LaTeX-$~).
+- *False alarm:* Real single-dollar LaTeX math like ~$x + y$~ is very common in academic Org notes. *Do not lint all ~$...$~*; fire only when the fragment contains digits/currency cues or multi-word prose without math operators, or looks like a Windows drive path ~[A-Za-z]:\~.
+
+** 23. Clock duration mismatch, active clock, or invalid ~CLOCK:~
+
+- *Example:*
+  #+begin_src org
+  ,* H
+  CLOCK: [2026-12-22 Tue 10:00]--[2026-12-22 Tue 11:00] =>  5:00
+  CLOCK: <2026-12-22 Tue 10:00>
+  CLOCK: bad
+  #+end_src
+- *Readings:* Org contradicts itself on the first line: ~org-element~ stores ~:duration "5:00"~ while ~org-clock-sum~ recomputes ~60~ minutes (~1:00~) from the timestamps. On lines 2 and 3, ~org-element~ reads plain paragraphs, while Orgarium's ~crates/org/src/parse.rs~ reads every ~CLOCK:~ line as ~LiteralKind::Clock~ (and rejects lowercase ~clock:~, which Org accepts).
+- *Decision & Fix (PARSER follow + LINT):* Match ~org-element-clock-line-re~ in ~crates/org~ (dropping ~clock_lines~ from ~exceptions.rs~), and lint duration mismatches (~OFFERED~: update ~=> 5:00~ to ~=> 1:00~) and malformed ~CLOCK:~ lines (~WARNING ONLY~).
+- *False alarm:* Manually edited ~CLOCK: => 1:30~ summary lines with no timestamps are valid in Org; do not flag duration-only lines.
+
+** 24. ~#+TODO:~ / ~#+FILETAGS:~ / ~#+STARTUP:~ inside quotes or drawers
+
+- *Example:*
+  #+begin_src org
+  ,#+begin_quote
+  ,#+TODO: Q1 | Q2
+  ,#+end_quote
+  ,* Q1 h
+  #+end_src
+- *Readings:* Org activates ~#+TODO:~, ~#+FILETAGS:~, and ~#+STARTUP:~ inside quote blocks, drawers, and dynamic blocks for the whole file (while ignoring them in ~src~, ~example~, and comments). Orgarium matches.
+- *Intent:* Medium-high confidence that a ~#+TODO:~ inside a quote or notes drawer was quoted text, not a buffer-wide setting.
+- *Fix (WARNING ONLY):* Moving it out or turning it into a ~src~ block changes structure; warn the writer that Org applies it globally.
+- *False alarm:* Some users intentionally hide setup keywords inside a ~:SETUP:~ drawer. Keep as a low-noise warning or skip ~:SETUP:~ drawers.
+
+** 25. Comment between file-top keywords (#40)
+
+- *Example:*
+  #+begin_src org
+  ,#+title: T
+  # note
+  ,#+author: Ada
+  #+end_src
+- *Readings:* Org reads ~#+author: Ada~ as a file keyword. Orgarium's ~settings.rs~ stops the settings block at ~# note~.
+- *Decision (PARSER follow):* Follow Org (#40). A comment between top-of-file keywords is normal in real notes and is not an Org quirk to lint.
+
+** 26. Combining marks and emoji in drawers, tags, footnotes (#303, #304)
+
+- *Example:*
+  #+begin_src org
+  ,* Plan :नोट्स:
+  :📝:
+  x
+  :END:
+  #+end_src
+- *Readings:* Org reads ~नोट्स~ as a tag and ~📝~ as a drawer name. Orgarium's ~is_tags~ and ~footnote_label~ reject many combining marks, and ~drawer_name~ rejects emoji.
+- *Decision (PARSER follow):* Follow Org (#303, #304). These are Unicode bugs in our parser, not Org quirks.
+
+** 27. Same-type nested blocks (~#+begin_quote~ in ~#+begin_quote~)
+
+- *Example:*
+  #+begin_src org
+  ,#+begin_quote
+  ,#+begin_quote
+  inner
+  ,#+end_quote
+  outer
+  ,#+end_quote
+  #+end_src
+- *Readings:* Org does not count block nesting depth; the first ~#+end_quote~ closes the outer block, leaving ~outer~ and the second ~#+end_quote~ as a plain paragraph. Orgarium matches.
+- *Intent:* High confidence when a stray ~#+end_quote~ follows a ~quote-block~ whose body contains ~#+begin_quote~.
+- *Fix (WARNING ONLY):* Org has no way to nest two quote blocks directly; warn the writer.
+- *False alarm:* A quote block quoting an incomplete ~#+begin_quote~ line followed elsewhere by an unrelated stray closer. Narrow to a matching closer in the next paragraph.
+
+** 28. Mixed CRLF/LF line endings breaking drawers and blocks
+
+- *Example:* A file with LF lines plus a CRLF drawer (~:PROPERTIES:\r\n:A: 1\r\n:END:\r\n~).
+- *Readings:* When Emacs does not decode the file as pure ~dos~ (mixed line endings), literal ~\r~ stays in the buffer. ~org-element~ fails to read ~:PROPERTIES:\r~, ~:END:\r~, and ~#+end_src\r~ as drawers or blocks, while ~font-lock~ still highlights ~:A:~ as a property. Orgarium strips ~\r~ in ~drawer_name~ and ~ends.rs~, so Orgarium reads the drawer while Emacs does not.
+- *Intent:* 100% certain mixed ~\r\n~ / ~\n~ is accidental.
+- *Fix (LINT, OFFERED):* Normalize line endings to LF (or uniform CRLF). Offered, because changing line endings touches every line in git diff.
+- *False alarm:* None for mixed endings. Do not flag pure CRLF files (Emacs decodes those cleanly on load).
+
+** 29. NBSP (U+00A0) in blank lines, ~#+filetags:~, or after ~*~/~-~
+
+- *Example:*
+  #+begin_src org
+  * not-heading
+  - not-list
+  #+end_src
+  Or a line containing only U+00A0 between list items or paragraphs.
+- *Readings:* Org does not treat U+00A0 as ASCII whitespace, so ~*\u00a0H~ is a paragraph, ~-\u00a0a~ is a paragraph, a line of ~\u00a0~ is a non-blank paragraph, and ~#+filetags: a\u00a0b~ is one tag containing a space. Orgarium matches.
+- *Intent:* High confidence that U+00A0 in syntax positions is accidental (often pasted from web/PDF or typed via Option+Space).
+- *Fix (OFFERED):* Replace U+00A0 with ASCII space in syntax positions (leading indent, after ~*~/~-~, on whitespace-only lines, on closer lines). Verified in Org 9.8.13.
+- *False alarm:* Intentional NBSP inside prose (e.g. French typography before ~:~ or ~10\u00a0km~). Restrict strictly to structural/syntax positions, never inside body prose.
+
+** 30. Stray ~:END:~ opening a drawer
+
+- *Example:*
+  #+begin_src org
+  para
+  :END:
+  hello
+  :END:
+  #+end_src
+- *Readings:* Both Org's parser and Orgarium read a ~drawer~ named ~"END"~ containing ~hello~, because ~END~ matches ~org-drawer-regexp~.
+- *Intent:* Near-100% certain nobody meant a drawer named ~END~; an opener was deleted or an extra ~:END:~ was left behind.
+- *Fix (WARNING ONLY):* Cannot tell whether to delete the first ~:END:~ or insert a missing drawer opener.
+- *False alarm:* Virtually none.
+
+** 31. Tab after TODO keyword (~* TODO\ttitle~)
+
+- *Example:*
+  #+begin_src org
+  ,* TODO	title
+  #+end_src
+- *Readings:* Org's parser (and Orgarium) only match a TODO keyword followed by an ASCII space or end-of-line, so ~TODO~ becomes part of the title (~:todo-keyword nil~).
+- *Intent:* High confidence when the first word before ~\t~ is a declared TODO keyword.
+- *Fix (OFFERED):* Replace ~\t~ with a space (~* TODO title~). Verified in Org 9.8.13.
+- *False alarm:* A heading deliberately starting with a word matching a TODO keyword followed by a tab column. Rare.
+
+** 32. Uppercase ~[FN:1]~ footnote definition or reference
+
+- *Example:*
+  #+begin_src org
+  See[FN:1].
+
+  [FN:1] Note.
+  #+end_src
+- *Readings:* Org contradicts itself: ~org-element~ and ~org-footnote-get-definition~ accept ~[FN:1]~ as a *definition*, ~org-element~ rejects ~[FN:1]~ as a *reference*, and ~font-lock~ highlights neither. Orgarium intentionally requires lowercase ~[fn:~ for both (~org-rules.org~).
+- *Decision & Fix (PARSER keep + LINT, OFFERED):* Keep lowercase-only ~[fn:~ in ~crates/org~. Lint ~[FN:~ (mixed/upper case) and offer lowercasing to ~[fn:~. Verified in Org 9.8.13.
+- *False alarm:* Literal ~[FN:1]~ in prose about key bindings or syntax. Rare.
+
+** 33. Paragraph split on unclosed opener
+
+- *Example:*
+  #+begin_src org
+  para1
+  ,#+begin_src
+  para2
+  #+end_src
+- *Readings:* Org merges all three lines into one paragraph; Orgarium splits a new block at ~#+begin_src~ (~org-rules.org~).
+- *Decision & Fix (PARSER keep + LINT, WARNING ONLY):* Keep in ~crates/org~ (a clean boundary for incremental reparsing); the unclosed-block lint (#7) already flags ~#+begin_src~.
+- *False alarm:* Same as #7.
+
+** 34. Unclosed ~#+begin:~ or ~#+begin_NAME:~ as keyword
+
+- *Example:*
+  #+begin_src org
+  ,#+begin_src:python
+  print(1)
+  #+end_src
+- *Readings:* Org reads a plain paragraph; Orgarium reads line 1 as a ~Keyword~ because ~keyword()~ takes any ~#+NAME:~ with no space in the name (~org-rules.org~). ~#+begin_src python :results output~ has a space before its colon, so both read a paragraph.
+- *Decision & Fix (PARSER follow + LINT, WARNING ONLY):* Reject ~#+begin:~ and ~#+begin_*~ in ~lines::keyword~ (matching Org and removing ~unclosed_begin_keyword~ from ~exceptions.rs~); the unclosed-block lint (#7) flags the missing closer.
+- *False alarm:* None.
+
+** 35. Inline ~src_lang{}~ / ~call_fn()~ ignored inside table cells
+
+- *Example:*
+  #+begin_src org
+  | src_python{1+1} |
+  #+end_src
+- *Readings:* Org's parser leaves ~inline-src-block~ and ~inline-babel-call~ out of ~table-cell~ restrictions (parsing ~_python~ as a subscript instead). Orgarium matches (~Scope::Cell~).
+- *Intent:* Medium-high when a cell contains valid ~src_<lang>{...}~ or ~call_<name>(...)~ syntax.
+- *Fix (WARNING ONLY):* No syntax change makes inline Babel run in a cell; warn that Org ignores it there.
+- *False alarm:* Literal documentation of inline Babel syntax in a table. Low noise.
+
+** 36. Indented ~%%(diary-...)~ read as paragraph
+
+- *Example:*
+  #+begin_src org
+    %%(diary-anniversary 12 22 2026)
+  #+end_src
+- *Readings:* Org requires ~%%(~ at column 0; indented lines become plain paragraphs (~org-lint~ flags ~indented-diary-sexp~). Orgarium matches.
+- *Intent:* High confidence when a line's trimmed text starts with ~%%(~ and ends with ~)~.
+- *Fix (OFFERED):* Remove leading indentation. Verified in Org 9.8.13 to parse as ~diary-sexp~.
+- *False alarm:* Indented code or text outside a block starting with ~%%(~. Rare.
+
+** 37. Emphasis across 3+ lines (2+ newlines)
+
+- *Example:*
+  #+begin_src org
+  *one
+  two
+  three*
+  #+end_src
+- *Readings:* Org contradicts itself: ~org-element~ parses ~bold~ across any number of lines in a paragraph, while Emacs ~font-lock~ (~org-emphasis-regexp-components~ newline limit = 1) only highlights up to 2 lines (1 newline). Orgarium matches ~org-element~.
+- *Intent:* The writer hard-wrapped a bold sentence across 3 lines and expects it bold in Emacs too.
+- *Fix (WARNING ONLY):* Unwrapping lines changes line breaks; warn that Emacs does not highlight emphasis spanning more than 2 lines.
+- *False alarm:* Deliberate hard-wrapped paragraphs for export (where ~org-element~ handles it). Make this an optional or low-severity lint.
+
+** 38. Overlapping emphasis (~*a /b* c/~)
+
+- *Example:*
+  #+begin_src org
+  *a /b* c/
+  #+end_src
+- *Readings:* Org contradicts itself: ~org-element~ parses ~*a /b*~ as bold and leaves ~c/~ plain; ~font-lock~ highlights ~*a ~ bold, ~/b*~ bold+italic, and ~ c/~ italic. Orgarium matches ~org-element~.
+- *Intent:* Almost certainly meant nested ~*a /b/* /c/~ or mistyped marker order.
+- *Fix (WARNING ONLY):* Cannot know which nesting was intended.
+- *False alarm:* A path slash inside bold text followed by another slash later in the same paragraph (~*bin/foo* and bar/~). Restrict to cases where the second opener satisfies ~PRE~ and closer satisfies ~POST~ without intervening slashes.
+
+** 39. Table cell emphasis without spaces (~|*bold*|~)
+
+- *Example:*
+  #+begin_src org
+  |*bold*|
+  #+end_src
+- *Readings:* Org contradicts itself: ~org-element~ parses ~bold~ inside the cell, while ~font-lock~ sees ~|~ immediately before ~*~ (not in ~PRE~) and draws plain text. Orgarium matches ~org-element~.
+- *Intent:* 100% certain the writer meant bold inside the cell.
+- *Fix (FORMAT, SAFE):* Aligning the table adds spaces (~| *bold* |~). Verified in Org 9.8.13: ~org-element-parse-buffer~ is identical before and after, and Emacs ~font-lock~ now highlights bold too.
+- *False alarm:* None.
+
+** 40. Description list with two ~::~ (~- a :: b :: c~)
+
+- *Example:*
+  #+begin_src org
+  - a :: b :: c
+  #+end_src
+- *Readings:* Org contradicts itself: ~org-element~ splits at the *last* ~ :: ~ (tag ~"a :: b"~, body ~"c"~), while ~font-lock~ highlights up to the *first* ~ :: ~ (~"a ::"~). Orgarium's ~element.rs~ test helper uses ~rmatch_indices~ to match ~org-element~.
+- *Intent:* Usually the first ~::~ is the term separator and the second is prose (e.g. a C++/Rust path with spaces, or a second example).
+- *Fix (OFFERED):* Remove space around the second ~::~ or warn; verified in Org 9.8.13 that ~- a :: b:: c~ gives tag ~"a"~.
+- *False alarm:* A term that genuinely contains ~ :: ~ (e.g. documenting Org description syntax). Keep ~OFFERED~ / warning.
+
+** 41. ~#+nocolon~ fontified as meta-line, parsed as paragraph
+
+- *Example:*
+  #+begin_src org
+  ,#+nocolon
+  #+end_src
+- *Readings:* Org contradicts itself: ~org-element~ parses a plain ~paragraph~, while ~font-lock~ highlights it with ~org-meta-line~. Orgarium matches ~org-element~.
+- *Intent:* High confidence the writer forgot the ~:~ on a keyword (e.g. ~#+title My Note~).
+- *Fix (WARNING ONLY):* Could be a typo for ~#+title:~ or ~#+begin_...~; warn that a colon is missing.
+- *False alarm:* Literal ~#+~ syntax in prose. Rare at start of line.
+
+** 42. Table alignment quirks (#39)
+
+- *Example:*
+  #+begin_src org
+  | a | b
+  | 1 | 2 |
+  #+end_src
+  Also ~| [fn::*bold*] |~ (Org measures width 12 under ~font-lock~ where emphasis inside ~[fn::]~ is not hidden, while Orgarium measures 10) and rule-only tables ~|-+\n|-|~ (Org aligns to 2 columns, Orgarium to 1).
+- *Readings:* Missing trailing ~|~ parses identically to ~| a | b |~ in ~org-element~.
+- *Fix (FORMAT, SAFE):* ~org-lint::format~ adds missing trailing ~|~ and aligns columns (verified AST-identical in Org 9.8.13). Fix the rule-only column count in ~crates/org/src/table.rs~ (#39).
+- *False alarm:* None (guarded by #12 so ~|-<data>~ rows are never aligned).
+
+** 43. Mixed list bullets at same level (~-~, ~+~, ~1.~)
+
+- *Example:*
+  #+begin_src org
+  - a
+  + b
+  1. c
+  #+end_src
+- *Readings:* Org's parser and ~org-list-struct~ read all three as one ~unordered~ list; ~org-list-repair~ rewrites ~+~ and ~1.~ to ~-~. Orgarium matches.
+- *Intent:* Usually accidental when moving or pasting items.
+- *Fix (LINT, OFFERED):* Normalize bullets to the first item's bullet (offered, not safe, because turning ~1.~ into ~-~ changes visible text).
+- *False alarm:* Deliberately mixing ~-~ and ~+~ visually in a draft. Offered fix leaves it alone unless accepted.
+
+** 44. Empty heading tag ~:a::b:~
+
+- *Example:*
+  #+begin_src org
+  ,* h :a::b:
+  #+end_src
+- *Readings:* Org parses tags ~("a" "" "b")~ (an empty tag in the middle), and ~org-lint~ flags ~spurious-colons~. Orgarium intentionally reads ~:a::b:~ as title text (~org-rules.org~).
+- *Decision & Fix (PARSER keep + LINT, OFFERED):* Keep Orgarium's rejection of empty tags, and lint ~:a::b:~ at the end of a heading with an offered fix to ~:a:b:~. Verified in Org 9.8.13.
+- *False alarm:* A heading ending with a Rust/C++ path inside colons (rare).
+
+** 56. TODO word in the wrong case (~* todo~)
+
+- *Example:*
+  #+begin_src org
+  ,* todo buy milk
+  #+end_src
+- *Readings:* Org's parser and commands both read a title, ~todo buy milk~, with no state. Cycling the state gives ~* TODO todo buy milk~. Orgarium reads the same.
+- *Intent:* Very high confidence for ~todo~ and ~Todo~. Low for other words: ~done~, ~next~ and ~waiting~ start ordinary titles.
+- *Fix (OFFERED):* Write the word as the note declares it: ~* TODO buy milk~. Org 9.8.13 reads the state ~TODO~ and the title ~buy milk~.
+- *When it fires:* the first word of a heading that has no state is a declared TODO word but for its case. For ~todo~ that is enough. Any other word also needs a sign of a task: a priority right after it, or a planning line below.
+- *False alarm:* A title about a todo list, such as ~* todo apps compared~. Offered, so it stays as it is unless accepted.
+
+The same goes for other syntax in the wrong case: ~- [x]~ (#4), ~scheduled:~ (#20), ~[#a]~ (#21) and ~[FN:1]~ (#32).
+
+* 5. The design comparison in full
+
+We compare four designs:
+- *A.* Parser reads as Org and records near misses on ~Block~ / ~Document~; lints read those.
+- *B.* Parser uses small, consistent nesting rules (may differ from Org on odd text); a separate checker knows Org's quirks and flags every difference.
+- *C.* Parser stays literally as it is; lints are a separate pass over ~Note~.
+- *D (Recommended).* Parser stays Org-faithful on real notes, unifies list nesting on ~org-element~ (#308), closes accidental gaps, exports pure line predicates (~opener~, ~drawer_name~, ~drawer_end~, ~text_column~), and ~org-lint~ runs lints and safe formatting as a separate pass over ~Note~.
+
+** What gets smaller? (Code evidence)
+
+~crates/org/src/~ has ~2,950 production lines (excluding ~entities.rs~'s 425-line table and unit tests).
+
+- *Design A:* Nothing gets smaller. ~crates/org/src/{ends,parse,heading,resume}.rs~ and ~crates/doc~ grow by ~150–250 lines to record and splice near misses, and ~crates/lint~ still needs a full separate pass for the many quirks that are not parser near misses (list indentation #308, ~|-<data>~ tables, inactive ~SCHEDULED:~, wrong weekdays, clock durations, orphaned affiliated keywords, 3-line emphasis, ~a_http://~, NBSP/CRLF).
+- *Design B:* What could leave ~crates/org/src/~:
+  - Container/block nesting quirks: ~Ends::in_footnote~ (~ends.rs:82-92~, 11 lines), ~Ends::reach~ + ~hides~ + ~hides_past_its_end~ (~ends.rs:95-148~, 51 lines), ~text_column~ (~containers.rs:12-15~, 4 lines), ~:END:~ drawer opening (~resume.rs:11-13,19,31~, ~parse.rs:397~, ~reparse.rs:89~, 8 lines), ~star_bullet~ (~lines.rs:220-223~, 4 lines) = *~78 lines*.
+  - If inline/keyword quirks were also removed: ~keywords.rs~ (36 lines), ~link.rs~ ~escapes~ + ~first_close~ (~40 net lines) and ~joins_latin_word~ tables (28 lines), ~lines.rs~ dual-keyword ~rfind("]:")~ (12 lines) = *~116 more lines* (~194 lines total, ~6.5% of ~crates/org~).
+  - *Moved, not removed:* To "flag every place where the two readings differ" accurately, Design B's checker in ~crates/lint~ must re-implement all ~78–194 lines of Org's quirk rules *plus* comparison glue. Total code across the workspace gets *larger*, not smaller.
+- *Design C:* Nothing gets smaller; the 151 lines of duplicate ~org-list-struct~ logic in ~crates/text/src/lists.rs~ (~rows~ 57, ~each_list~ 17, ~held~ 37, ~list_at~ 40) stay duplicated beside ~crates/org/src/{containers,ends}.rs~.
+- *Design D:* Removes the real duplication inside Orgarium: unifying ~crates/text/src/lists.rs~ onto ~org-element~'s nesting removes/simplifies ~100–150 lines of divergent list logic (#308), and #12 later removes ~100 lines of duplicate affiliated-keyword logic across ~crates/text/src/settings.rs~ and ~crates/text/src/cookies/mod.rs~. ~crates/org~ keeps its ~78 lines of Org container quirks in one place, and ~crates/lint~ reuses ~org-syntax~'s pure predicates instead of duplicating regexps.
+
+** Unlinted note read in both the app and Emacs (worst case)
+
+- *A, C, D:* Identical to Org on real notes. Where Org contradicts itself (e.g. tabs in an indentation, #308 uneven lists, mid-title ~[#A]~), Orgarium matches ~org-element~ (or plain text where ~org-element~ drops words), so Orgarium and Emacs agree on headings, properties, links, and code blocks.
+- *B (worst case):* A user opens a note containing a code block with two blank lines inside ~[fn:1]~, or an unescaped ~* Heading~ inside ~#+begin_src org~. Design B's parser treats the block as intact: Orgarium renders code, omits links inside it from ~notebook~'s index, and skips rewriting relative ~file:~ links inside it on move. Emacs breaks the block open: links below are live, headings change outline depth, and ~#+TODO:~ lines inside become active. The user thinks the note is clean until Emacs or org-export mangles it.
+
+** What commands do when our reading differs from Org's
+
+Commands write directly to the note file:
+- *B:* If Design B parses ~* Heading~ inside ~#+begin_src~ as verbatim while Org sees a heading, ~demote-subtree~, ~set_todo~, and ~update_todo_cookies~ mutate a different heading tree than Emacs. If Design B treats a ~:PROPERTIES:~ drawer after a blank line as real, Orgarium edits ~:ID:~ or ~:LAST_REPEAT:~ inside a drawer Emacs ignores.
+- *A, C, D:* Commands act on the exact same structure ~org-element~ sees (and in D, list commands also agree with ~org-element~ after #308). On ~|-<data>~ table rows, D's formatter explicitly refuses to align the table rather than destroying the row.
+
+** How we test it
+
+- *A, C, D:* Keep ~make test-org~ and ~make test-corpus~ comparing ~org-syntax::parse~ directly against pinned Org 9.8.13, with ~exceptions.rs~ small and shrinking (dropping ~clock_lines~, ~unclosed_begin_keyword~, and ~odd_dynamic_block~ as accidental gaps close). Add two new test suites in ~crates/lint~:
+  1. For every lint rule: positive cases, false-alarm cases, and Emacs verification that each ~OFFERED~ fix produces the intended ~org-element-parse-buffer~ AST.
+  2. For ~format~: a property check that ~org-element-parse-buffer~ in Org 9.8.13 is identical before and after formatting.
+- *B:* Every simplified rule breaks differential testing against Emacs. Either ~exceptions.rs~ (already 290 lines) grows by hundreds of fragile text rewrites — masking real parser bugs — or we maintain a second Org-faithful parser just to test the checker.
+
+** Cost per keypress and on incremental reparse
+
+- *A:* Runs near-miss recording synchronously on the UI thread inside ~Note::reread~ on every keystroke. Storing near misses on ~Block~ risks breaking ~reparse.rs::same_ids~ equality (causing extra layout invalidations) and adds splice bookkeeping alongside ~blocks~, ~lines~, ~open_ended~, ~ids~, and ~indents~.
+- *B:* ~Note::reread~ is roughly unchanged (~5% less work on rare footnote/item blocks), but the quirk checker must re-scan containers on its own.
+- *C, D:* *Zero cost per keypress and zero cost in ~Note::reread~.* ~Note~'s synchronous UI-thread path does not change at all. ~org-lint::lint~ runs in a single linear pass over ~&Note~. Its cost has not been measured. In the app, it runs on idle debounce or save in a background job over a cloned ~Note~ snapshot, returning diagnostics tagged with ~Note::revision()~ (following ~principles.org~ "Ownership instead of locks").
+
+** Owners in ~docs/architecture/map.org~
+
+The parser takes over list nesting from ~org-text~, and ~org-lint~ is a new owner. The map changes with the pull requests that build them.
+
+| Concept | Crate | Role in Design D |
+|---------+-------+------------------|
+| Parser | ~org-syntax~ (~crates/org~) | Sole owner of Org block/inline syntax *and* list nesting (#308); exports pure line predicates (~opener~, ~drawer_name~, ~drawer_end~, ~text_column~). |
+| Model | ~org-model~ (~crates/doc~) | Pure parsed document (~Block~, ~Rich~, ~Timestamp~); holds no lint state. |
+| Note / Editor | ~org-text~ (~crates/text~) | Holds ~Note~ and incremental reparse; consumes ~org-syntax~'s list nesting instead of ~lists.rs~'s ~org-list-struct~. |
+| Linter and formatter | ~org-lint~ (~crates/lint~) | Sole owner of ~lint~ (quirk detection + ~Fix~ edits) and ~format~ (safe edits + table alignment). |
+| App / LSP / CLI | ~app~, ~org-lsp~, CLI | Consumers of ~org-lint~; app runs ~lint~ off the UI per-key path and presents ~OFFERED~ fixes as user actions. |
+
+** What would change my mind
+
+- If Orgarium ever stops promising Emacs compatibility (dropping ~org-parity.org~ Level 1–2) and defines its own Markdown-like Org dialect, Design B becomes attractive.
+- If a real benchmark showed ~org-lint::lint~ spending significant time duplicating ~Ends::close_in~ forward scans on giant notes (100k+ lines full of unclosed openers), we could add a small optional opt-in ~parse_with_diagnostics~ entry point in ~org-syntax~ (a targeted form of A) *without* putting diagnostic fields on ~Block~ or running it on the per-keystroke path.
+
+* 6. Areas covered, source disagreements, and what was not checked
+
+** Areas covered
+
+- *Headings (stars, TODO, priorities, tags, COMMENT, cookies):* Found mid-title ~[#A]~ text loss (#21), ~COMMENT~ before ~[#A]~ silently uncommenting (#21), lowercase ~[#a]~ and no-space ~[#A]~ contradictions (#21), ~:a::b:~ empty tag (#44), combining marks in tags (#26), tab/NBSP after ~*~ (#9), tab after TODO (#31), empty/malformed ~#+TODO:~ (#55). Cookies in headings/items/tables/links/footnotes checked (no new contradiction beyond #4, #14, #15).
+- *Planning lines, timestamps, ranges, repeaters, clocks, diary dates:* Found misplaced planning lines (#3), inactive ~SCHEDULED:~ / ~DEADLINE:~ (#5), lowercase/extra-text/duplicate ~SCHEDULED:~ (#20), invalid calendar dates rolling over and wrong weekdays (#19), mixed active/inactive ranges and 2nd-half repeaters (#50), clock duration mismatch and invalid/active ~CLOCK:~ (#23), indented ~%%(diary-...)~ (#36).
+- *Property drawers and logbooks:* Found misplaced or corrupted ~:PROPERTIES:~ demoting to plain drawer (#2), stray ~:END:~ opening a drawer (#30), combining marks and emoji in drawer names (#26). ~:LOGBOOK:~ is parsed as a plain drawer; clocks outside it still sum.
+- *Keywords, affiliated keywords, ~#+TODO:~, file settings:* Found orphaned affiliated keywords (#6), ~#+TODO:~ / ~#+FILETAGS:~ / ~#+STARTUP:~ active inside quotes/drawers/dynamic blocks (#24), comment between top keywords (#25), unclosed ~#+begin:~ / ~#+begin_NAME:~ (#34), ~#+nocolon~ font-lock contradiction (#41), ~#+::x~ (#47), greedy dual-keyword ~]:~ (#49).
+- *Tables, rule rows, formulas, bars inside cells:* Found ~|-<data>~ rule rows destroying data (#12), ~|~ splitting cells inside code/verbatim/links (#8), ~|*bold*|~ font-lock contradiction (#39), orphaned ~#+TBLFM:~ (#6), table alignment quirks (#42).
+- *Emphasis (borders, nesting, multiline, punctuation, non-Latin):* Found 3+ line emphasis ~org-element~ vs ~font-lock~ contradiction (#37), overlapping emphasis contradiction (#38), CJK and smart-quote/em-dash/bracket borders (#11).
+- *Links, brackets, bare URLs, targets:* Found unescaped ~[~ / ~]~ in targets (#17), ~]]~ in labels and ~org-link-make-string~ ~]]]~ bug (#18), ~a_http://~ subscript-vs-link contradiction (#10), 3-level nested parens in bare URLs (#51), radio targets (#52). Angle links checked (consistent across parser and font-lock).
+- *LaTeX, entities, sub/superscripts, macros, export snippets, inline code:* Found ~foo_bar~ subscripts (#10), Windows ~\Users~ paths and currency ~$...$~ LaTeX fragments (#22), inline ~src_~ / ~call_~ ignored in table cells (#35), nested objects depth cap (#53). Entities, macros, and export snippets checked (consistent; note ~\alpha~ inside ~C:\Users\alpha~).
+- *Comments, fixed-width lines, horizontal rules, line breaks:* Found missing space after ~#~ and ~:~ (#9), trailing ~\\~ on last line of paragraph (#54). Horizontal rules (~----~ vs ~-----~) checked (consistent; nothing surprising found).
+- *Blank lines, indentation, tabs, NBSP, ZWSP, CRLF, missing last newline:* Found mixed tabs/spaces in lists (#15), uneven list indentation (#14), trailing NBSP/text on closers (#16), NBSP in blank lines / ~#+filetags:~ / after ~*~/~-~ (#29), mixed CRLF/LF breaking drawers/blocks (#28). Missing final newline checked on headings, tags, blocks, drawers, tables, footnotes, and line breaks: *nothing found* (Org 9.8.13 handles EOF cleanly).
+- *Lists, footnotes, blocks, drawers:* Found unescaped ~* ~ / ~#+end_~ in blocks (#1), lowercase ~[x]~ (#4), unclosed openers (#7), blocks/drawers cut off in footnotes (#13), same-type nested blocks (#27), uppercase ~[FN:1]~ (#32), paragraph split on unclosed opener (#33), description list with two ~::~ (#40), mixed list bullets (#43), nameless dynamic block (#48).
+
+** Source disagreements found
+
+1. ~docs/guide/org-rules.org~ says ~[-124-11-25]~ is a difference from Org, whereas Org 9.8.13 itself rejects ~[-124-11-25]~ (confirmed in Emacs and in ~oracle.rs~). The actual difference is invalid four-digit calendar dates such as ~<2026-02-31 Mon>~.
+2. Issue #308 settles uneven list nesting: ~org-element~, for the page and the commands.
+3. ~crates/org/src/lines.rs:183~ accepts lowercase ~- [x]~ as a checkbox (matching ~org-list-struct~), unlike ~org-element~; this is not yet in ~org-rules.org~ and untested by ~element.el~ (which omits ~:checkbox~).
+4. ~crates/org/src/time.rs~ rejects mixed active/inactive ranges (~<d1>--[d2]~) and ignores repeaters on the second timestamp of a range (~<d1>--<d2 +1w>~); Org 9.8.13 reads both, undocumented in ~org-rules.org~.
+5. ~crates/org/src/heading.rs~ does not parse the ~COMMENT~ heading keyword at all.
+
+** What was not checked
+
+- Live ~org-agenda~ buffer rendering (dates were checked via ~org-element~, ~org-entry-get~, ~org-time-string-to-time~, and ~org-clock-sum~).
+- Export backends (~ox-html~, ~ox-latex~, ~ox-ascii~) and ~org-babel~ code-block header argument execution.
+- Org citations (~[cite:@key]~), ~org-inlinetask~, ~org-crypt~, and ~:ARCHIVE:~ tag semantics.
+- Non-default Emacs customizations (~org-use-sub-superscripts '{}'~, ~org-alphabetical-lists t~, ~org-odd-levels-only t~, custom ~org-emphasis-regexp-components~).
+- Interactive ~org-open-at-point~ navigation (links were checked via ~org-element~, ~font-lock~, and ~org-link-any-re~).
