@@ -7,8 +7,8 @@ use notebook::{PathChange, Scope};
 use runtime::spine::Key;
 use runtime::test_support::IoPause;
 use runtime::{
-    CanonicalPath, Notebook, NotebooksChanged, RecentChanged, RecentEntry, RecentSnapshot,
-    StoreEvent, WatchEvent,
+    CanonicalPath, FileNews, Notebook, NotebooksChanged, RecentChanged, RecentEntry,
+    RecentSnapshot, StoreEvent, WatchEvent,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -284,13 +284,12 @@ fn a_note_its_notebook_does_not_hold_is_read_from_disk_before_it_is_placed() {
     );
     fs::remove_file(&a).unwrap();
     changed_on_disk(&notebook, &a, &cx.cx);
-    let gone = cx.update(|_, cx| entry(&a, cx));
-    assert_eq!(
-        (gone.title, gone.modified),
-        (None, None),
-        "and a deleted one"
-    );
-    assert!(gone.read);
+    assert_eq!(drawn(&frame, cx), ["New", "b"], "a deleted one leaves");
+    let kept = cx.update(|_, cx| super::recent_notes::recent(cx).0.len());
+    assert_eq!(kept, 3, "and the list keeps it");
+    write(&a, "A again");
+    changed_on_disk(&notebook, &a, &cx.cx);
+    assert_eq!(drawn(&frame, cx).len(), 3, "until it is back");
 }
 
 #[test]
@@ -374,4 +373,60 @@ fn home_follows_its_notes_in_place_and_keeps_its_order_and_selection_while_away(
     assert_eq!(drawn(&frame, cx), ["d", "z", "y", "c"], "nor does a move");
     let to = runtime::encode_path(&to).into();
     assert_eq!(selected(cx), Some(to), "and the selection goes with it");
+}
+
+#[test]
+fn a_recent_note_no_notebook_covers_follows_what_other_programs_do_to_its_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let loose = root.join("loose");
+    let [a, b] = ["a", "b"].map(|n| write(&loose.join(format!("{n}.org")), n));
+    let missing = loose.join("missing.org");
+    let mut app = app();
+    list(&root, &[&a, &missing, &b], &app);
+    let (frame, cx) = home(&mut app);
+    assert_eq!(drawn(&frame, cx), ["a", "b"], "a missing note is not shown");
+    let tell = |news: FileNews, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| recent_notes(cx).update(cx, |r, cx| r.on_files(vec![news], cx)));
+        cx.run_until_parked();
+    };
+    let there = |path: &PathBuf| FileNews::There {
+        path: path.clone(),
+        modified: runtime::modified(path),
+    };
+    let pause = IoPause::before();
+    tell(there(&a), cx);
+    assert_eq!(pause.count(), 0, "a file that did not change is not read");
+    drop(pause);
+    write(&a, "changed");
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    let file = fs::File::options().write(true).open(&a).unwrap();
+    file.set_modified(later).unwrap();
+    tell(there(&a), cx);
+    assert_eq!(drawn(&frame, cx), ["changed", "b"]);
+    let to = loose.join("c.org");
+    fs::rename(&a, &to).unwrap();
+    let from = a.clone();
+    tell(
+        FileNews::Moved {
+            from,
+            to: to.clone(),
+        },
+        cx,
+    );
+    assert_eq!(
+        drawn(&frame, cx),
+        ["changed", "b"],
+        "a rename keeps the row"
+    );
+    let listed = cx.update(|_, cx| super::recent_notes::recent(cx).0[0].path.clone());
+    assert_eq!(listed, to);
+    fs::remove_file(&to).unwrap();
+    tell(FileNews::Gone(to.clone()), cx);
+    assert_eq!(drawn(&frame, cx), ["b"]);
+    write(&to, "back");
+    write(&missing, "found");
+    tell(there(&to), cx);
+    tell(there(&missing), cx);
+    assert_eq!(drawn(&frame, cx), ["back", "found", "b"]);
 }

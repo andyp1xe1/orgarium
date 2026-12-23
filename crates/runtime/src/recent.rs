@@ -1,5 +1,5 @@
 use crate::changed::{Changed, RecentChanged};
-use crate::io::{modified, unblock, write_state};
+use crate::io::{is_gone, modified, unblock, write_state};
 use crate::path::{decode_path, encode_path};
 use gpui::{BackgroundExecutor, Task};
 use notebook::{Note, Scope};
@@ -132,15 +132,15 @@ impl From<&Note> for RecentMeta {
     }
 }
 
-pub fn read_recent_meta(path: &Path) -> RecentMeta {
+pub fn read_recent_meta(path: &Path) -> Option<RecentMeta> {
     let Ok((text, modified)) = notebook::read_text(path) else {
-        return RecentMeta {
+        return (!is_gone(path)).then(|| RecentMeta {
             modified: modified(path),
             ..Default::default()
-        };
+        });
     };
     let notes = notebook::notes_read(&org_syntax::parse(&text), path, modified);
-    notes.first().map(RecentMeta::from).unwrap_or_default()
+    notes.first().map(RecentMeta::from)
 }
 
 #[derive(Default)]

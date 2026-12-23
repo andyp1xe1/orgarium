@@ -4,10 +4,10 @@ use super::shown;
 use gpui::{App, AppContext, Context, Entity, EntityId, EventEmitter, Global, Subscription, Task};
 use notebook::{Entry, Progress, Scope};
 use runtime::{
-    CanonicalPath, IndexChanged, Notebook, NotebooksChanged, RecentChanged, RecentEntry,
-    RecentMeta, RecentNotes, RecentSnapshot, RecentWriter, StoreEvent,
+    CanonicalPath, FileNews, FileWatch, IndexChanged, Notebook, NotebooksChanged, RecentChanged,
+    RecentEntry, RecentMeta, RecentNotes, RecentSnapshot, RecentWriter, StoreEvent,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -27,6 +27,9 @@ pub(super) struct Recent {
     fallback: HashMap<PathBuf, RecentMeta>,
     stale: HashSet<PathBuf>,
     unplaced: HashSet<PathBuf>,
+    gone: HashSet<PathBuf>,
+    files: Option<(FileWatch, Task<()>)>,
+    wanted: BTreeSet<PathBuf>,
     moved: Vec<(PathBuf, PathBuf)>,
     reading: Option<(Vec<Lookup>, Task<()>)>,
     _events: [Subscription; 3],
@@ -48,7 +51,7 @@ enum Live {
 }
 
 impl Recent {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(watch_files: bool, cx: &mut Context<Self>) -> Self {
         let registry = registry(cx).expect("the registry comes before the recent notes");
         let _events = [
             cx.subscribe(&settings(cx), |r, _, e: &ConfigChanged, cx| {
@@ -66,10 +69,50 @@ impl Recent {
             fallback: HashMap::new(),
             stale: HashSet::new(),
             unplaced: HashSet::new(),
+            gone: HashSet::new(),
+            files: watch_files.then(|| Self::watch_files(cx)),
+            wanted: BTreeSet::new(),
             moved: Vec::new(),
             reading: None,
             _events,
         }
+    }
+
+    fn watch_files(cx: &mut Context<Self>) -> (FileWatch, Task<()>) {
+        let (watch, news) = FileWatch::start(cx.background_executor());
+        let hear = cx.spawn(async move |this, cx| {
+            while let Ok(news) = news.recv().await {
+                if this.update(cx, |r, cx| r.on_files(news, cx)).is_err() {
+                    return;
+                }
+            }
+        });
+        (watch, hear)
+    }
+
+    pub(super) fn on_files(&mut self, news: Vec<FileNews>, cx: &mut Context<Self>) {
+        for news in news {
+            match news {
+                FileNews::There { path, modified } => {
+                    self.gone.remove(&path);
+                    let known = self.snapshot.entry(&path).and_then(|e| e.modified);
+                    if known != modified {
+                        self.mark_stale(&path);
+                    }
+                }
+                FileNews::Gone(path) => _ = self.gone.insert(path),
+                FileNews::Moved { from, to } => {
+                    let (from, to) = (from.as_path(), to.as_path());
+                    self.change(notebook::PathChange::Moved { from, to }, cx);
+                }
+            }
+        }
+        self.settle(cx);
+    }
+
+    fn change(&mut self, change: notebook::PathChange, cx: &mut Context<Self>) {
+        self.follow(change);
+        self.edit(|list| list.changed(change), cx);
     }
 
     pub(super) fn snapshot(&self) -> Arc<RecentSnapshot> {
@@ -114,6 +157,7 @@ impl Recent {
 
     fn on_store(&mut self, event: &StoreEvent, cx: &mut Context<Self>) {
         if let StoreEvent::Saved { path, .. } = event {
+            self.gone.remove(path.as_path());
             self.mark_stale(path.as_path());
             self.settle(cx);
         }
@@ -136,9 +180,7 @@ impl Recent {
     }
 
     fn settle(&mut self, cx: &mut Context<Self>) {
-        let shown: Vec<PathBuf> = (self.list.0.iter().take(SHOWN))
-            .map(|n| n.path.clone())
-            .collect();
+        let shown = self.choose(cx);
         self.scopes.retain(|p, _| shown.contains(p));
         self.fallback.retain(|p, _| shown.contains(p));
         self.stale.retain(|p| shown.contains(p));
@@ -198,6 +240,33 @@ impl Recent {
         self.look_up(lookups, roots, cx);
     }
 
+    fn choose(&mut self, cx: &App) -> Vec<PathBuf> {
+        let (mut shown, mut wanted) = (Vec::new(), BTreeSet::new());
+        for note in &self.list.0 {
+            if shown.len() == SHOWN {
+                break;
+            }
+            let path = &note.path;
+            wanted.insert(path.clone());
+            if self.gone.contains(path) {
+                let notebooks = notebooks_holding([path.as_path()], cx);
+                if !matches!(live(path, None, &notebooks, cx), Live::Read(_)) {
+                    continue;
+                }
+                self.gone.remove(path);
+            }
+            shown.push(path.clone());
+        }
+        self.gone.retain(|p| wanted.contains(p));
+        if self.wanted != wanted {
+            if let Some((watch, _)) = &self.files {
+                watch.want(wanted.clone());
+            }
+            self.wanted = wanted;
+        }
+        shown
+    }
+
     fn told(&self, path: &Path) -> Option<RecentMeta> {
         let from = self.moved.iter().find(|(_, to)| to == path);
         let entry = self.snapshot.entry(from.map_or(path, |(from, _)| from))?;
@@ -251,7 +320,10 @@ impl Recent {
                 for (path, scope, meta) in read {
                     if let Some(meta) = meta {
                         r.stale.remove(&path);
-                        r.fallback.insert(path.clone(), meta);
+                        match meta {
+                            Some(meta) => _ = r.fallback.insert(path.clone(), meta),
+                            None => _ = r.gone.insert(path.clone()),
+                        }
                     }
                     if let Some(scope) = scope {
                         r.unplaced.remove(&path);
@@ -288,9 +360,9 @@ fn live(path: &Path, own: Option<&Scope>, notebooks: &[Entity<Notebook>], cx: &A
     best
 }
 
-pub(super) fn init(cx: &mut App) {
+pub(super) fn init(watch_files: bool, cx: &mut App) {
     if cx.try_global::<Held>().is_none() {
-        let recent = cx.new(Recent::new);
+        let recent = cx.new(|cx| Recent::new(watch_files, cx));
         cx.set_global(Held(recent));
     }
 }
@@ -337,7 +409,10 @@ pub fn caret_of(path: &CanonicalPath, cx: &App) -> Option<usize> {
 }
 
 pub(super) fn opened(path: &CanonicalPath, caret: usize, cx: &mut App) {
-    edit(cx, |list| list.opened(path.as_path(), caret));
+    recent_notes(cx).update(cx, |r, cx| {
+        r.gone.remove(path.as_path());
+        r.edit(|list| list.opened(path.as_path(), caret), cx);
+    });
 }
 
 pub(super) fn left(path: &CanonicalPath, caret: usize, cx: &mut App) {
@@ -345,10 +420,7 @@ pub(super) fn left(path: &CanonicalPath, caret: usize, cx: &mut App) {
 }
 
 pub(super) fn changed(change: notebook::PathChange, cx: &mut App) {
-    recent_notes(cx).update(cx, |r, cx| {
-        r.follow(change);
-        r.edit(|list| list.changed(change), cx);
-    });
+    recent_notes(cx).update(cx, |r, cx| r.change(change, cx));
 }
 
 pub(super) fn forget(path: &Path, cx: &mut App) {

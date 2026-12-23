@@ -2,7 +2,7 @@
 
 ~crates/runtime~ does the work that touches the disk, and ~crates/app~ drives it from the UI thread.
 
-- *Threads.* The UI thread handles keys, parses after an edit, lays out, and paints. It never calls the disk. File calls run on the ~blocking~ crate's pool, because GPUI's pool cannot grow on Linux. The index parses on GPUI's background pool at low priority. The watcher and the socket listener have a thread each. Signals arrive through ~async-signal~ with no thread of ours. Dropping a task cancels it.
+- *Threads.* The UI thread handles keys, parses after an edit, lays out, and paints. It never calls the disk. File calls run on the ~blocking~ crate's pool, because GPUI's pool cannot grow on Linux. The index parses on GPUI's background pool at low priority. Each notebook's watcher, the recent notes' and the socket listener have a thread each. Signals arrive through ~async-signal~ with no thread of ours. Dropping a task cancels it.
 - *Events.* An owner tells its readers by a typed event. Each reader subscribes once, where it is made. GPUI runs them in the order they subscribed, once the update that emitted the event has ended. An event a reader emits while handling one reaches its own readers after every reader of the first has run. Waits such as the frame's for ~Rescoped~ depend on this order.
 - *One decider per note.* ~NoteState~ is a pure state machine. It takes an input, such as an edit, a timer, a finished read or write, or a lease, and returns effects. ~DocumentStore~ runs the effects and decides nothing itself.
 - *Leases.* An open menu, date picker, or link field holds a lease on its note. The store does not reload a leased note, and checks the disk again when the lease ends.

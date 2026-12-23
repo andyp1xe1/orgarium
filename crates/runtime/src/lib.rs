@@ -2,6 +2,7 @@ mod changed;
 mod config;
 mod copy;
 mod entries;
+mod file_watch;
 mod files;
 mod instance;
 mod io;
@@ -26,6 +27,7 @@ pub use config::{
     Config, ConfigFile, Look, Nested, Problem, Query, Removal, Sources, Tab, nested, resolve_folder,
 };
 pub use copy::{Copied, Links, copy_as, copy_free, new_ids};
+pub use file_watch::{FileNews, FileWatch};
 pub use files::{
     check_free, clash_on_disk, create_empty_note, create_folder, create_named_note,
     create_untitled_note, move_free, remove_empty_folder, rename_no_overwrite,

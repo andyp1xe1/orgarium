@@ -114,7 +114,7 @@ pub(super) fn init_runtime(cx: &mut App, use_os_watcher: bool, config: Option<ru
         super::ui_state::subscribe(&settings, cx);
         super::paste::subscribe(&settings, cx);
     }
-    super::recent_notes::init(cx);
+    super::recent_notes::init(use_os_watcher, cx);
 }
 
 pub(super) fn bin(cx: &App) -> Option<PathBuf> {
