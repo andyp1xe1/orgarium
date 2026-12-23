@@ -1,4 +1,4 @@
-use super::recent_notes::recent_notes;
+use super::home_list::{HomeChanged, HomeRow, HomeRows, home_list};
 use super::shown;
 use crate::banner::Banner;
 use gpui::{
@@ -6,7 +6,6 @@ use gpui::{
     PathPromptOptions, Render, SharedString, Styled, Subscription, Task, Window, div, px,
 };
 use note_page::style;
-use runtime::{RecentChanged, RecentEntry, RecentSnapshot};
 use std::cmp::Ordering;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -52,7 +51,7 @@ pub struct Dashboard {
     pub(super) recent: Entity<ListState>,
     side: bool,
     keys: Vec<usize>,
-    snapshot: Arc<RecentSnapshot>,
+    snapshot: Arc<HomeRows>,
     order: LiveOrder<PathBuf>,
     pub(super) sort: Option<(usize, bool)>,
     pending_sort: Option<(usize, bool)>,
@@ -78,18 +77,18 @@ impl Dashboard {
     fn with_keys(keys: Vec<usize>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let columns = keys.iter().map(|k| column(*k)).collect();
         let list = cx.new(|cx| ListState::new(columns, cx));
-        let recent = recent_notes(cx);
+        let home = home_list(cx);
         let _events = [
             cx.subscribe_in(&list, window, |d, _, e: &ListEvent, w, cx| {
                 d.on_recent(e, w, cx)
             }),
-            cx.subscribe(&recent, |d, _, e: &RecentChanged, cx| d.on_change(e, cx)),
+            cx.subscribe(&home, |d, _, e: &HomeChanged, cx| d.on_change(e, cx)),
         ];
         let mut dashboard = Dashboard {
             recent: list,
             side: false,
             keys,
-            snapshot: recent.read(cx).snapshot(),
+            snapshot: home.read(cx).rows(),
             order: LiveOrder::default(),
             sort: None,
             pending_sort: None,
@@ -98,13 +97,13 @@ impl Dashboard {
             _events,
             _work: None,
         };
-        let paths = dashboard.snapshot.entries().iter().map(|e| e.path.clone());
+        let paths = dashboard.snapshot.rows().iter().map(|e| e.path.clone());
         dashboard.order.set(paths);
         dashboard.draw(cx);
         dashboard
     }
 
-    fn on_change(&mut self, event: &RecentChanged, cx: &mut Context<Self>) {
+    fn on_change(&mut self, event: &HomeChanged, cx: &mut Context<Self>) {
         self.snapshot = Arc::clone(&event.snapshot);
         let to = |path: &PathBuf| {
             let mut moved = event.moved.iter();
@@ -120,8 +119,8 @@ impl Dashboard {
             self.recent.update(cx, |l, cx| l.remap(map, cx));
         }
         let (snapshot, sort) = (&self.snapshot, self.sort);
-        let fits = |e: &&RecentEntry| sort.is_none_or(|(column, _)| ready(e, column));
-        let there = snapshot.entries().iter().filter(fits);
+        let fits = |e: &&HomeRow| sort.is_none_or(|(column, _)| ready(e, column));
+        let there = snapshot.rows().iter().filter(fits);
         self.order.apply(
             event.removed.iter().cloned(),
             there.map(|e| e.path.clone()),
@@ -134,7 +133,7 @@ impl Dashboard {
     }
 
     fn settle_sort(&mut self, cx: &mut Context<Self>) -> bool {
-        let entries = self.snapshot.entries();
+        let entries = self.snapshot.rows();
         let settled = |(column, _): &(usize, bool)| entries.iter().all(|e| ready(e, *column));
         let Some(sort) = self.pending_sort.take_if(|sort| settled(sort)) else {
             return false;
@@ -148,9 +147,9 @@ impl Dashboard {
         true
     }
 
-    pub(super) fn shown(&self) -> impl Iterator<Item = &RecentEntry> {
+    pub(super) fn shown(&self) -> impl Iterator<Item = &HomeRow> {
         let keys = self.order.keys().iter();
-        keys.filter_map(|path| self.snapshot.entry(path))
+        keys.filter_map(|path| self.snapshot.row(path))
     }
 
     pub fn focus(dashboard: &Entity<Self>, window: &mut Window, cx: &mut gpui::App) {
@@ -183,6 +182,7 @@ impl Dashboard {
 
     pub(super) fn visited(&mut self, cx: &mut Context<Self>) {
         self.close_menu(cx);
+        super::note_details::look(cx);
         self.draw(cx);
     }
 
@@ -204,17 +204,17 @@ impl Dashboard {
 
     fn rows(&self) -> Vec<Row> {
         let now = chrono::Local::now();
-        let cell = |e: &RecentEntry, key: usize| match key {
+        let cell = |e: &HomeRow, key: usize| match key {
             TITLE => e.name().into(),
             NOTEBOOK => e.notebook.clone().into(),
-            TAGS => Cell::Tags(e.tags.iter().map(|t| t.clone().into()).collect()),
-            _ => e
+            TAGS => Cell::Tags(e.note.tags.iter().map(|t| t.clone().into()).collect()),
+            _ => e.note
                 .modified
                 .map(|t| shown::modified(t, now))
                 .unwrap_or_default()
                 .into(),
         };
-        let row = |e: &RecentEntry| Row {
+        let row = |e: &HomeRow| Row {
             id: SharedString::from(runtime::encode_path(&e.path)),
             cells: self.keys.iter().map(|k| cell(e, *k)).collect(),
             ..Row::default()
@@ -298,21 +298,21 @@ fn bar(title: &'static str, button: ui_kit::Button) -> impl IntoElement {
         .child(button)
 }
 
-fn ready(entry: &RecentEntry, column: usize) -> bool {
+fn ready(entry: &HomeRow, column: usize) -> bool {
     match column {
         NOTEBOOK => entry.scope.is_some(),
-        MODIFIED => entry.read || entry.modified.is_some(),
+        MODIFIED => entry.read || entry.note.modified.is_some(),
         _ => entry.read,
     }
 }
 
 fn compare(
-    snapshot: &RecentSnapshot,
+    snapshot: &HomeRows,
     sort: Option<(usize, bool)>,
     a: &PathBuf,
     b: &PathBuf,
 ) -> Ordering {
-    let (Some(a), Some(b)) = (snapshot.entry(a), snapshot.entry(b)) else {
+    let (Some(a), Some(b)) = (snapshot.row(a), snapshot.row(b)) else {
         return a.cmp(b);
     };
     let Some((column, last_first)) = sort else {
@@ -320,9 +320,9 @@ fn compare(
     };
     let order = match column {
         TITLE => a.name().to_lowercase().cmp(&b.name().to_lowercase()),
-        MODIFIED => a.modified.cmp(&b.modified),
+        MODIFIED => a.note.note.modified.cmp(&b.note.note.modified),
         NOTEBOOK => a.notebook.to_lowercase().cmp(&b.notebook.to_lowercase()),
-        _ => a.tags.cmp(&b.tags),
+        _ => a.note.note.tags.cmp(&b.note.note.tags),
     };
     let order = if last_first { order.reverse() } else { order };
     order.then_with(|| a.path.cmp(&b.path))

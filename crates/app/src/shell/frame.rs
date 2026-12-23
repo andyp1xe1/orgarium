@@ -38,6 +38,7 @@ pub struct Frame {
     pending: Option<Task<()>>,
     _shown_events: Vec<Subscription>,
     _settings: Subscription,
+    _active: Subscription,
     pub(super) drawer: Drawer,
     pub(super) tab_menu: Option<super::spine_menu::TabMenu>,
     pub(super) work: Option<Task<()>>,
@@ -82,6 +83,11 @@ impl Frame {
         let mut frame = Frame {
             _shown_events: Self::listen(&shown, window, cx),
             _settings: cx.subscribe_in(&super::settings::settings(cx), window, Self::on_config),
+            _active: cx.observe_window_activation(window, |_, window, cx| {
+                if window.is_window_active() {
+                    super::note_details::look(cx);
+                }
+            }),
             shown,
             home,
             history: Trail::new(here),

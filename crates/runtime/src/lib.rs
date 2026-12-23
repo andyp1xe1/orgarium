@@ -1,6 +1,7 @@
 mod changed;
 mod config;
 mod copy;
+mod details;
 mod entries;
 mod file_watch;
 mod files;
@@ -22,11 +23,12 @@ mod store;
 pub mod test_support;
 mod watch;
 
-pub use changed::{Changed, IndexChanged, NotebooksChanged, RecentChanged};
+pub use changed::{Changed, DetailsChanged, IndexChanged, NotebooksChanged, RecentChanged};
 pub use config::{
     Config, ConfigFile, Look, Nested, Problem, Query, Removal, Sources, Tab, nested, resolve_folder,
 };
 pub use copy::{Copied, Links, copy_as, copy_free, new_ids};
+pub use details::{Detail, Details, NoteMeta, read_note_meta};
 pub use file_watch::{FileNews, FileWatch};
 pub use files::{
     check_free, clash_on_disk, create_empty_note, create_folder, create_named_note,
@@ -45,8 +47,7 @@ pub use note_state::{
 pub use notebook::{Arrivals, LiveIndex, Notebook};
 pub use path::{CanonicalPath, canonicalize, decode_path, encode_path};
 pub use recent::{
-    RECENT_LIMIT, RecentEntry, RecentMeta, RecentNote, RecentNotes, RecentSnapshot, RecentWriter,
-    load_recent, read_recent_meta, save_recent,
+    RECENT_LIMIT, RecentList, RecentNote, RecentNotes, RecentWriter, load_recent, save_recent,
 };
 pub use signals::{QuitSignal, QuitSignals};
 pub use state::{default_log_path, default_recent_path, default_ui_path};

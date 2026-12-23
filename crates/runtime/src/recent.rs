@@ -1,13 +1,11 @@
 use crate::changed::{Changed, RecentChanged};
-use crate::io::{is_gone, modified, unblock, write_state};
+use crate::io::{unblock, write_state};
 use crate::path::{decode_path, encode_path};
 use gpui::{BackgroundExecutor, Task};
-use notebook::{Note, Scope};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
 use std::{fs, io};
 
 pub const RECENT_LIMIT: usize = 100;
@@ -52,95 +50,28 @@ impl RecentNotes {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RecentEntry {
-    pub path: PathBuf,
-    pub rank: usize,
-    pub scope: Option<Scope>,
-    pub notebook: String,
-    pub title: Option<String>,
-    pub tags: Vec<String>,
-    pub modified: Option<SystemTime>,
-    pub read: bool,
-}
-
-impl RecentEntry {
-    pub fn name(&self) -> String {
-        let stem = || notebook::stem(&self.path);
-        self.title.clone().unwrap_or_else(stem)
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RecentSnapshot {
-    entries: Vec<RecentEntry>,
-}
+pub struct RecentList(Vec<PathBuf>);
 
-impl RecentSnapshot {
-    pub fn new(entries: Vec<RecentEntry>) -> Self {
-        Self { entries }
+impl RecentList {
+    pub fn paths(&self) -> &[PathBuf] {
+        &self.0
     }
 
-    pub fn entries(&self) -> &[RecentEntry] {
-        &self.entries
-    }
-
-    pub fn entry(&self, path: &Path) -> Option<&RecentEntry> {
-        self.entries.iter().find(|e| e.path == path)
-    }
-
-    pub fn changed_to(&self, next: Arc<Self>, mut moved: Vec<(PathBuf, PathBuf)>) -> RecentChanged {
-        let (mut added, mut updated) = (Vec::new(), Vec::new());
-        for entry in &next.entries {
-            match self.entry(&entry.path) {
-                None => added.push(entry.path.clone()),
-                Some(before) if before != entry => updated.push(entry.path.clone()),
-                Some(_) => {}
-            }
+    pub fn changed_to(&self, next: Arc<Self>, moved: Vec<(PathBuf, PathBuf)>) -> RecentChanged {
+        fn places(list: &RecentList) -> BTreeMap<&PathBuf, usize> {
+            list.0.iter().zip(0..).collect()
         }
-        let gone = |e: &&RecentEntry| next.entry(&e.path).is_none();
-        let removed = self.entries.iter().filter(gone);
-        let mut removed: Vec<PathBuf> = removed.map(|e| e.path.clone()).collect();
-        for paths in [&mut added, &mut removed, &mut updated] {
-            paths.sort();
-        }
-        moved.retain(|(from, to)| removed.contains(from) && added.contains(to));
-        Changed {
-            added,
-            removed,
-            updated,
-            moved,
-            snapshot: next,
-        }
+        let now = Arc::clone(&next);
+        let (before, now) = (places(self), places(&now));
+        Changed::between(&before, &now, moved, next)
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RecentMeta {
-    pub title: Option<String>,
-    pub tags: Vec<String>,
-    pub modified: Option<SystemTime>,
-}
-
-impl From<&Note> for RecentMeta {
-    fn from(note: &Note) -> Self {
-        Self {
-            title: Some(note.title.clone()),
-            tags: note.tags.clone(),
-            modified: note.modified,
-        }
+impl From<&RecentNotes> for RecentList {
+    fn from(notes: &RecentNotes) -> Self {
+        Self(notes.0.iter().map(|n| n.path.clone()).collect())
     }
-}
-
-pub fn read_recent_meta(path: &Path) -> Option<RecentMeta> {
-    let Ok((text, modified)) = notebook::read_text(path) else {
-        return (!is_gone(path)).then(|| RecentMeta {
-            modified: modified(path),
-            ..Default::default()
-        });
-    };
-    let notes = notebook::notes_read(&org_syntax::parse(&text), path, modified);
-    notes.first().map(RecentMeta::from)
 }
 
 #[derive(Default)]

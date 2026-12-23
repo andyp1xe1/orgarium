@@ -1,5 +1,7 @@
 use super::frame::{Frame, Shown};
-use super::recent_notes::{changed, forget, left, opened, recent_notes, set_recent_file_for_test};
+use super::home_list::{HomeChanged, HomeRow, HomeRows, home_list};
+use super::note_details::note_details;
+use super::recent_notes::{changed, forget, left, opened, set_recent_file_for_test};
 use super::registry::{acquire_notebook, registry, store};
 use super::tests::{app, folder, real, set_config};
 use gpui::{App, Entity, TestAppContext, VisualTestContext, px, size};
@@ -7,8 +9,8 @@ use notebook::{PathChange, Scope};
 use runtime::spine::Key;
 use runtime::test_support::IoPause;
 use runtime::{
-    CanonicalPath, FileNews, Notebook, NotebooksChanged, RecentChanged, RecentEntry,
-    RecentSnapshot, StoreEvent, WatchEvent,
+    CanonicalPath, FileNews, Notebook, NotebooksChanged, HomeChanged, HomeRow,
+    HomeRows, StoreEvent, WatchEvent,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,7 +44,7 @@ fn home(app: &mut TestAppContext) -> (Entity<Frame>, &mut VisualTestContext) {
 
 fn drawn(frame: &Entity<Frame>, cx: &VisualTestContext) -> Vec<String> {
     frame.read_with(cx, |f, cx| match &f.shown {
-        Shown::Dashboard(d) => d.read(cx).shown().map(RecentEntry::name).collect(),
+        Shown::Dashboard(d) => d.read(cx).shown().map(HomeRow::name).collect(),
         _ => panic!("the window shows Home"),
     })
 }
@@ -52,13 +54,13 @@ fn show(frame: &Entity<Frame>, key: Key, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn entry(path: &Path, cx: &App) -> RecentEntry {
-    let snapshot = recent_notes(cx).read(cx).snapshot();
-    snapshot.entry(path).expect("a shown note").clone()
+fn entry(path: &Path, cx: &App) -> HomeRow {
+    let snapshot = home_list(cx).read(cx).rows();
+    snapshot.row(path).expect("a shown note").clone()
 }
 
 fn tell(news: Vec<FileNews>, cx: &mut VisualTestContext) {
-    cx.update(|_, cx| recent_notes(cx).update(cx, |r, cx| r.on_files(news, cx)));
+    cx.update(|_, cx| note_details(cx).update(cx, |d, cx| d.on_files(news, cx)));
     cx.run_until_parked();
 }
 
@@ -81,12 +83,17 @@ fn saved(path: &Path, app: &TestAppContext) {
     app.update(|cx| store(cx).update(cx, |_, cx| cx.emit(event)));
 }
 
-fn by_path(snapshot: &RecentSnapshot) -> BTreeMap<PathBuf, RecentEntry> {
-    let entries = snapshot.entries().iter();
+fn by_path(snapshot: &HomeRows) -> BTreeMap<PathBuf, HomeRow> {
+    let entries = snapshot.rows().iter();
     entries.map(|e| (e.path.clone(), e.clone())).collect()
 }
 
-fn follow(at: &mut Arc<RecentSnapshot>, change: &RecentChanged) {
+fn follow(change: PathChange, cx: &mut App) {
+    changed(change, cx);
+    super::note_details::follow(change, cx);
+}
+
+fn apply(at: &mut Arc<HomeRows>, change: &HomeChanged) {
     let mut entries = by_path(at);
     let keys = (change.added.iter()).chain(&change.removed);
     let keys: Vec<_> = keys.chain(&change.updated).collect();
@@ -103,7 +110,7 @@ fn follow(at: &mut Arc<RecentSnapshot>, change: &RecentChanged) {
         assert!(!entries.contains_key(path), "only a new note arrives");
     }
     for path in change.added.iter().chain(&change.updated) {
-        let next = change.snapshot.entry(path).unwrap().clone();
+        let next = change.snapshot.row(path).unwrap().clone();
         assert_ne!(entries.insert(path.clone(), next.clone()), Some(next));
     }
     assert_eq!(
@@ -132,13 +139,13 @@ fn each_change_of_the_recent_notes_and_the_live_notebooks_tells_all_that_changed
     list(&root, &notes.iter().collect::<Vec<_>>(), &app);
     app.run_until_parked();
     let at = Rc::new(RefCell::new(
-        app.update(|cx| recent_notes(cx).read(cx).snapshot()),
+        app.update(|cx| home_list(cx).read(cx).rows()),
     ));
     let scopes: Rc<RefCell<Vec<NotebooksChanged>>> = Rc::default();
     let (seen, told) = (Rc::clone(&at), Rc::clone(&scopes));
     app.update(|cx| {
-        cx.subscribe(&recent_notes(cx), move |_, e: &RecentChanged, _| {
-            follow(&mut seen.borrow_mut(), e)
+        cx.subscribe(&home_list(cx), move |_, e: &HomeChanged, _| {
+            apply(&mut seen.borrow_mut(), e)
         })
         .detach();
         cx.subscribe(&registry(cx).unwrap(), move |_, e: &NotebooksChanged, _| {
@@ -150,9 +157,9 @@ fn each_change_of_the_recent_notes_and_the_live_notebooks_tells_all_that_changed
         app.update(|cx| run(cx));
         app.run_until_parked();
         app.update(|cx| {
-            let now = recent_notes(cx).read(cx).snapshot();
+            let now = home_list(cx).read(cx).rows();
             assert_eq!(*at.borrow(), now, "every change was told");
-            assert!(now.entries().iter().all(|e| e.read && e.scope.is_some()));
+            assert!(now.rows().iter().all(|e| e.read && e.scope.is_some()));
         });
     };
     step(&mut |cx| opened(&canon(&notes[13]), 0, cx));
@@ -176,9 +183,9 @@ fn each_change_of_the_recent_notes_and_the_live_notebooks_tells_all_that_changed
     fs::rename(&notes[1], &moved).unwrap();
     step(&mut |cx| {
         let (from, to) = (notes[1].as_path(), moved.as_path());
-        changed(PathChange::Moved { from, to }, cx)
+        follow(PathChange::Moved { from, to }, cx)
     });
-    step(&mut |cx| changed(PathChange::Removed(&moved), cx));
+    step(&mut |cx| follow(PathChange::Removed(&moved), cx));
     step(&mut |cx| forget(&notes[2], cx));
     step(&mut |_| held = None);
     step(&mut |cx| set_config(Default::default(), cx));
@@ -208,9 +215,9 @@ fn a_notebook_that_opens_and_closes_over_a_recent_note_never_blanks_it_and_reads
     list(&root, &[&a], &app);
     app.run_until_parked();
     app.update(|cx| {
-        cx.subscribe(&recent_notes(cx), |_, e: &RecentChanged, _| {
-            let e = &e.snapshot.entries()[0];
-            assert!(e.read && e.title.is_some(), "never blank: {e:?}");
+        cx.subscribe(&home_list(cx), |_, e: &HomeChanged, _| {
+            let e = &e.snapshot.rows()[0];
+            assert!(e.read && e.note.title.is_some(), "never blank: {e:?}");
         })
         .detach()
     });
@@ -271,7 +278,7 @@ fn a_note_its_notebook_does_not_hold_is_read_from_disk_before_it_is_placed() {
     let scope = Scope::Folder(work.clone());
     let notebook = app.update(|cx| acquire_notebook(scope, cx));
     let (frame, cx) = home(&mut app);
-    let date = cx.update(|_, cx| entry(&b, cx).modified);
+    let date = cx.update(|_, cx| entry(&b, cx).note.modified);
     assert!(date.is_some(), "a note that is not UTF-8 keeps its date");
     let list = frame.read_with(cx, |f, cx| match &f.shown {
         Shown::Dashboard(d) => d.read(cx).recent.clone(),
@@ -378,7 +385,7 @@ fn home_follows_its_notes_in_place_and_keeps_its_order_and_selection_while_away(
     cx.update(|_, cx| {
         let from = paths[1].as_path();
         notebook.update(cx, |nb, cx| _ = nb.record_moved(from, &to, cx));
-        changed(PathChange::Moved { from, to: &to }, cx)
+        follow(PathChange::Moved { from, to: &to }, cx)
     });
     cx.run_until_parked();
     assert_eq!(drawn(&frame, cx), ["d", "z", "y", "c"], "nor does a move");

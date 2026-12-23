@@ -41,6 +41,7 @@ pub mod header;
 mod history;
 #[cfg(test)]
 mod history_tests;
+mod home_list;
 #[cfg(test)]
 mod inbox_tests;
 #[cfg(test)]
@@ -54,6 +55,7 @@ mod naming_tests;
 #[cfg(test)]
 mod nav_tests;
 mod new_note;
+mod note_details;
 mod notebook_commands;
 #[cfg(test)]
 mod notebook_commands_tests;

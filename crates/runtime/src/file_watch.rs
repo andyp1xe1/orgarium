@@ -1,11 +1,10 @@
 use crate::io::{is_gone, unblock};
-use futures_lite::future::{or, pending};
 use gpui::{BackgroundExecutor, Task};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-const LOOK_EVERY: Duration = Duration::from_secs(2);
 const GONE_GRACE: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,98 +21,104 @@ pub enum FileNews {
     },
 }
 
+enum Ask {
+    Want(BTreeSet<PathBuf>),
+    Look,
+}
+
 pub struct FileWatch {
-    want: async_channel::Sender<BTreeSet<PathBuf>>,
+    ask: async_channel::Sender<Ask>,
     _task: Task<()>,
 }
 
 impl FileWatch {
     pub fn start(bg: &BackgroundExecutor) -> (Self, async_channel::Receiver<Vec<FileNews>>) {
-        let (want, wanted) = async_channel::unbounded();
+        let (ask, asked) = async_channel::unbounded();
         let (send, news) = async_channel::unbounded();
-        let _task = bg.spawn(run(wanted, send, bg.clone()));
-        (Self { want, _task }, news)
+        let _task = bg.spawn(run(asked, send, bg.clone()));
+        (Self { ask, _task }, news)
     }
 
     pub fn want(&self, files: BTreeSet<PathBuf>) {
-        _ = self.want.try_send(files);
+        _ = self.ask.try_send(Ask::Want(files));
+    }
+
+    pub fn look(&self) {
+        _ = self.ask.try_send(Ask::Look);
     }
 }
 
 async fn run(
-    wanted: async_channel::Receiver<BTreeSet<PathBuf>>,
+    asked: async_channel::Receiver<Ask>,
     send: async_channel::Sender<Vec<FileNews>>,
     bg: BackgroundExecutor,
 ) {
     let mut files = Files::default();
-    loop {
-        let idle = files.wanted.is_empty();
-        let look = async {
-            if idle {
-                pending::<()>().await;
+    while let Ok(first) = asked.recv().await {
+        files.hear(first);
+        for last in [false, true] {
+            while let Ok(more) = asked.try_recv() {
+                files.hear(more);
             }
-            bg.timer(LOOK_EVERY).await;
-            Ok(None)
-        };
-        let want = async { wanted.recv().await.map(Some) };
-        match or(want, look).await {
-            Ok(Some(want)) => files.wanted = want,
-            Ok(None) => {}
-            Err(_) => return,
-        }
-        let missing;
-        (files, missing) = unblock(&bg, move || {
-            let missing = files.newly_missing();
-            (files, missing)
-        })
-        .await;
-        if missing {
+            let news;
+            (files, news) = unblock(&bg, move || {
+                let news = files.news(last);
+                (files, news)
+            })
+            .await;
+            if !news.is_empty() && send.send(news).await.is_err() {
+                return;
+            }
+            if !files.missing {
+                break;
+            }
             bg.timer(GONE_GRACE).await;
-        }
-        while let Ok(want) = wanted.try_recv() {
-            files.wanted = want;
-        }
-        let news;
-        (files, news) = unblock(&bg, move || {
-            let news = files.news();
-            (files, news)
-        })
-        .await;
-        if !news.is_empty() && send.send(news).await.is_err() {
-            return;
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Stamp {
-    id: u64,
+    id: Option<(u64, u64)>,
     created: Option<SystemTime>,
     modified: Option<SystemTime>,
     len: u64,
 }
 
 impl Stamp {
-    fn of(path: &Path) -> Option<Self> {
-        let meta = std::fs::metadata(path).ok()?;
+    fn of(meta: &Metadata) -> Self {
         #[cfg(unix)]
-        let id = std::os::unix::fs::MetadataExt::ino(&meta);
+        let id = {
+            use std::os::unix::fs::MetadataExt;
+            Some((meta.dev(), meta.ino()))
+        };
         #[cfg(not(unix))]
-        let id = 0;
-        Some(Self {
+        let id = None;
+        Self {
             id,
             created: meta.created().ok(),
             modified: meta.modified().ok(),
             len: meta.len(),
-        })
+        }
+    }
+
+    fn file(path: &Path) -> Option<Self> {
+        let meta = std::fs::metadata(path).ok()?;
+        meta.is_file().then(|| Self::of(&meta))
+    }
+
+    fn folder(path: &Path) -> Option<Self> {
+        let meta = std::fs::metadata(path).ok()?;
+        meta.is_dir().then(|| Self::of(&meta))
     }
 
     fn same_folder(&self, other: &Self) -> bool {
-        (self.id, self.created) == (other.id, other.created)
+        let known = self.id.is_some() || self.created.is_some();
+        known && (self.id, self.created) == (other.id, other.created)
     }
 
     fn same_file(&self, other: &Self) -> bool {
-        let sure = cfg!(unix) && self.created.is_some();
+        let sure = self.id.is_some() && self.created.is_some();
         let alike = (self.modified, self.len) == (other.modified, other.len);
         self.same_folder(other) && (sure || alike)
     }
@@ -124,34 +129,43 @@ struct Files {
     wanted: BTreeSet<PathBuf>,
     seen: BTreeMap<PathBuf, Option<Stamp>>,
     folders: BTreeMap<PathBuf, Stamp>,
+    missing: bool,
 }
 
 impl Files {
-    fn newly_missing(&self) -> bool {
-        let there = |p: &&PathBuf| matches!(self.seen.get(*p), Some(Some(_)));
-        self.wanted.iter().filter(there).any(|p| is_gone(p))
+    fn hear(&mut self, ask: Ask) {
+        if let Ask::Want(files) = ask {
+            self.wanted = files;
+        }
     }
 
-    fn news(&mut self) -> Vec<FileNews> {
+    fn news(&mut self, last: bool) -> Vec<FileNews> {
+        self.missing = false;
         self.seen.retain(|p, _| self.wanted.contains(p));
         let wanted = &self.wanted;
         (self.folders).retain(|dir, _| wanted.iter().any(|p| p.starts_with(dir)));
         let wanted: Vec<PathBuf> = self.wanted.iter().cloned().collect();
-        wanted.into_iter().filter_map(|p| self.look(p)).collect()
+        let news = wanted.into_iter().filter_map(|p| self.look(p, last));
+        news.collect()
     }
 
-    fn look(&mut self, path: PathBuf) -> Option<FileNews> {
-        let now = Stamp::of(&path);
-        if now.is_none() && !is_gone(&path) {
+    fn look(&mut self, path: PathBuf, last: bool) -> Option<FileNews> {
+        let now = Stamp::file(&path);
+        if now.is_none() && !is_gone(&path) && !path.is_dir() {
             return None;
         }
-        let before = self.seen.insert(path.clone(), now);
+        let before = self.seen.get(&path).copied();
         if before == Some(now) {
             return None;
         }
+        if now.is_none() && !last && before.flatten().is_some() {
+            self.missing = true;
+            return None;
+        }
+        self.seen.insert(path.clone(), now);
         if now.is_some() {
             for dir in path.ancestors().skip(1) {
-                let stamp = Stamp::of(dir);
+                let stamp = Stamp::folder(dir);
                 stamp.map(|stamp| self.folders.insert(dir.to_path_buf(), stamp));
             }
         }
@@ -172,11 +186,12 @@ impl Files {
     fn renamed(&self, path: &Path, before: &Stamp) -> Option<PathBuf> {
         let note = |at: &PathBuf| {
             let name = at.file_name().unwrap_or_default().to_string_lossy();
-            notebook::is_note(&name) || at.extension() == path.extension()
+            let kept = name.starts_with('.') || name.ends_with('~');
+            !kept && (notebook::is_note(&name) || at.extension() == path.extension())
         };
         let places = self.places(path.parent()?);
         let mut files = places.iter().flat_map(|dir| inside(dir)).filter(note);
-        files.find(|at| at.is_file() && Stamp::of(at).is_some_and(|s| s.same_file(before)))
+        files.find(|at| Stamp::file(at).is_some_and(|s| s.same_file(before)))
     }
 
     fn places(&self, dir: &Path) -> Vec<PathBuf> {
@@ -187,14 +202,15 @@ impl Files {
             return Vec::new();
         };
         let beside = self.places(above).into_iter().flat_map(|at| inside(&at));
-        let same = |at: &PathBuf| Stamp::of(at).is_some_and(|s| s.same_folder(before));
-        beside.filter(|at| at.is_dir() && same(at)).collect()
+        let same = |at: &PathBuf| Stamp::folder(at).is_some_and(|s| s.same_folder(before));
+        beside.filter(same).collect()
     }
 }
 
 fn inside(dir: &Path) -> Vec<PathBuf> {
     let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    entries.map(|entry| entry.path()).collect()
+    let real = entries.filter(|e| e.file_type().is_ok_and(|t| !t.is_symlink()));
+    real.map(|entry| entry.path()).collect()
 }
 
 #[cfg(test)]

@@ -23,8 +23,8 @@ fn setup() -> Setup {
     };
     let modified = crate::modified(&a);
     let path = a.clone();
-    assert_eq!(files.news(), [FileNews::There { path, modified }]);
-    assert_eq!(files.news(), [], "nothing changed");
+    assert_eq!(files.news(true), [FileNews::There { path, modified }]);
+    assert_eq!(files.news(true), [], "nothing changed");
     Setup {
         root,
         folder,
@@ -39,7 +39,7 @@ type Case = (&'static str, Act, fn(&Setup) -> Vec<FileNews>);
 
 #[test]
 fn a_look_tells_what_became_of_a_file() {
-    let cases: [Case; 11] = [
+    let cases: [Case; 14] = [
         (
             "written",
             |s| fs::write(&s.a, "longer").unwrap(),
@@ -75,6 +75,29 @@ fn a_look_tells_what_became_of_a_file() {
                 fs::write(&s.a, "saved").unwrap();
             },
             |s| vec![FileNews::Changed(s.a.clone())],
+        ),
+        (
+            "hidden",
+            |s| fs::rename(&s.a, s.folder.join(".a.org")).unwrap(),
+            |s| vec![FileNews::Gone(s.a.clone())],
+        ),
+        (
+            "moved away, with a link left to it",
+            |s| {
+                let to = s.root.join("a.org");
+                fs::rename(&s.a, &to).unwrap();
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&to, s.folder.join("link.org")).unwrap();
+            },
+            |s| vec![FileNews::Gone(s.a.clone())],
+        ),
+        (
+            "a folder in its place",
+            |s| {
+                fs::remove_file(&s.a).unwrap();
+                fs::create_dir(&s.a).unwrap();
+            },
+            |s| vec![FileNews::Gone(s.a.clone())],
         ),
         (
             "removed, and another made",
@@ -116,13 +139,19 @@ fn a_look_tells_what_became_of_a_file() {
     for (what, act, news) in cases {
         let mut s = setup();
         act(&s);
-        assert_eq!(s.files.news(), news(&s), "{what}");
-        if fs::exists(&s.a).unwrap() {
+        let first = s.files.news(false);
+        assert_eq!(first.is_empty(), s.files.missing, "{what}: one lost waits");
+        if !first.is_empty() {
+            assert_eq!(first, news(&s), "{what}");
             continue;
+        }
+        assert_eq!(s.files.news(true), news(&s), "{what}");
+        if s.a.is_dir() {
+            fs::remove_dir(&s.a).unwrap();
         }
         fs::create_dir_all(&s.folder).unwrap();
         fs::write(&s.a, "back").unwrap();
-        let back = s.files.news();
+        let back = s.files.news(true);
         let there = matches!(&back[..], [FileNews::There { path, .. }] if *path == s.a);
         assert!(there, "{what}, then written again: {back:?}");
     }
