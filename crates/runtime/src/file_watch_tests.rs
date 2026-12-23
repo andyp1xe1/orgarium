@@ -134,13 +134,11 @@ fn the_real_watcher_tells_of_a_wanted_file_changed_renamed_removed_and_back() {
     std::thread::sleep(WATCH_DEBOUNCE);
     files.hear_all(&told);
     files.news();
-    {
-        fs::rename(&a, &b).unwrap();
-        let (from, to) = (a.clone(), b.clone());
-        assert_eq!(round(&mut files), [FileNews::Moved { from, to }]);
-        fs::rename(&b, &a).unwrap();
-        there(round(&mut files), &a);
-    }
+    fs::rename(&a, &b).unwrap();
+    let (from, to) = (a.clone(), b.clone());
+    assert_eq!(round(&mut files), [FileNews::Moved { from, to }]);
+    fs::rename(&b, &a).unwrap();
+    there(round(&mut files), &a);
     let (inner, outer) = (root.join("in").join("other"), root.join("out"));
     fs::rename(root.join("in"), &outer).expect("a folder above a watched one can be renamed");
     fs::rename(&outer, root.join("in")).unwrap();

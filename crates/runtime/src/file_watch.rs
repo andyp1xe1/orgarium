@@ -9,8 +9,6 @@ use std::time::{Duration, SystemTime};
 
 const GONE_GRACE: Duration = Duration::from_millis(500);
 const LOOK_EVERY: Duration = Duration::from_secs(2);
-
-/// An open watch keeps Windows from renaming any folder above it.
 const LOOKS: bool = cfg!(windows);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
