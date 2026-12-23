@@ -3,11 +3,15 @@ use crate::watch::WATCH_DEBOUNCE;
 use gpui::{BackgroundExecutor, Task};
 use notify::event::{ModifyKind, RenameMode};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 const GONE_GRACE: Duration = Duration::from_millis(500);
+const LOOK_EVERY: Duration = Duration::from_secs(2);
+
+/// An open watch keeps Windows from renaming any folder above it.
+const LOOKS: bool = cfg!(windows);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileNews {
@@ -25,6 +29,7 @@ pub enum FileNews {
 enum Told {
     Want(BTreeSet<PathBuf>),
     Heard(notify::Result<Event>),
+    Look,
 }
 
 pub struct FileWatch {
@@ -52,7 +57,17 @@ async fn run(
     send: async_channel::Sender<Vec<FileNews>>,
     bg: BackgroundExecutor,
 ) {
-    while let Ok(first) = told.recv().await {
+    loop {
+        let look = async {
+            match LOOKS {
+                true => bg.timer(LOOK_EVERY).await,
+                false => std::future::pending().await,
+            }
+            Ok(Told::Look)
+        };
+        let Ok(first) = futures_lite::future::or(told.recv(), look).await else {
+            return;
+        };
         files.hear(first);
         if !files.due() {
             continue;
@@ -62,7 +77,7 @@ async fn run(
         let missing;
         (files, missing) = unblock(&bg, move || {
             files.follow_folders();
-            let missing = files.touched.iter().any(|p| is_gone(p));
+            let missing = files.newly_missing();
             (files, missing)
         })
         .await;
@@ -93,6 +108,26 @@ struct Files {
     lost: BTreeSet<PathBuf>,
     left: Option<(Option<usize>, PathBuf)>,
     renames: Vec<(PathBuf, PathBuf)>,
+    stamps: BTreeMap<PathBuf, Stamp>,
+    told: BTreeMap<PathBuf, FileNews>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    created: SystemTime,
+    modified: SystemTime,
+    len: u64,
+}
+
+impl Stamp {
+    fn of(path: &Path) -> Option<Self> {
+        let meta = std::fs::metadata(path).ok()?;
+        Some(Self {
+            created: meta.created().ok()?,
+            modified: meta.modified().ok()?,
+            len: meta.len(),
+        })
+    }
 }
 
 impl Files {
@@ -107,6 +142,8 @@ impl Files {
             lost: BTreeSet::new(),
             left: None,
             renames: Vec::new(),
+            stamps: BTreeMap::new(),
+            told: BTreeMap::new(),
         }
     }
 
@@ -126,6 +163,10 @@ impl Files {
                 self.touched.extend(files.difference(&self.wanted).cloned());
                 self.wanted = files;
                 self.changed = true;
+                return;
+            }
+            Told::Look => {
+                self.touched.extend(self.wanted.iter().cloned());
                 return;
             }
             Told::Heard(Ok(event)) if !event.need_rescan() => event,
@@ -161,7 +202,16 @@ impl Files {
         }
     }
 
+    fn newly_missing(&self) -> bool {
+        let gone = |p: &PathBuf| matches!(self.told.get(p), Some(FileNews::Gone(_)));
+        let mut touched = self.touched.iter().filter(|p| self.wanted.contains(*p));
+        touched.any(|p| !gone(p) && is_gone(p))
+    }
+
     fn follow_folders(&mut self) {
+        if LOOKS {
+            return;
+        }
         let Some(mut watcher) = self.watcher.take().or_else(|| self.watcher()) else {
             return;
         };
@@ -208,21 +258,44 @@ impl Files {
     fn news(&mut self) -> Vec<FileNews> {
         self.changed = false;
         let renames = std::mem::take(&mut self.renames);
-        let touched = std::mem::take(&mut self.touched);
-        let touched = touched.into_iter().filter(|p| self.wanted.contains(p));
-        touched
-            .map(|path| {
-                if !is_gone(&path) {
-                    let modified = modified(&path);
-                    return FileNews::There { path, modified };
+        self.stamps.retain(|p, _| self.wanted.contains(p));
+        self.told.retain(|p, _| self.wanted.contains(p));
+        let mut news = Vec::new();
+        for path in std::mem::take(&mut self.touched) {
+            if !self.wanted.contains(&path) {
+                continue;
+            }
+            let now = if is_gone(&path) {
+                let stamp = self.stamps.get(&path);
+                let to = renamed(&path, &renames).or_else(|| same_file(&path, stamp?));
+                match to {
+                    Some(to) => FileNews::Moved {
+                        from: path.clone(),
+                        to,
+                    },
+                    None => FileNews::Gone(path.clone()),
                 }
-                match renamed(&path, &renames) {
-                    Some(to) => FileNews::Moved { from: path, to },
-                    None => FileNews::Gone(path),
+            } else {
+                let stamp = Stamp::of(&path);
+                stamp.map(|stamp| self.stamps.insert(path.clone(), stamp));
+                FileNews::There {
+                    path: path.clone(),
+                    modified: modified(&path),
                 }
-            })
-            .collect()
+            };
+            if self.told.get(&path) != Some(&now) {
+                self.told.insert(path, now.clone());
+                news.push(now);
+            }
+        }
+        news
     }
+}
+
+fn same_file(path: &Path, stamp: &Stamp) -> Option<PathBuf> {
+    let beside = std::fs::read_dir(path.parent()?).ok()?;
+    let mut beside = beside.flatten().map(|entry| entry.path());
+    beside.find(|at| at.extension() == path.extension() && Stamp::of(at) == Some(*stamp))
 }
 
 fn renamed(path: &Path, renames: &[(PathBuf, PathBuf)]) -> Option<PathBuf> {

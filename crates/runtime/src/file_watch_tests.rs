@@ -107,6 +107,9 @@ fn the_real_watcher_tells_of_a_wanted_file_changed_renamed_removed_and_back() {
         loop {
             std::thread::sleep(WATCH_DEBOUNCE);
             files.hear_all(&told);
+            if LOOKS {
+                files.hear(Told::Look);
+            }
             if files.due() {
                 files.follow_folders();
                 let news = files.news();
@@ -131,31 +134,37 @@ fn the_real_watcher_tells_of_a_wanted_file_changed_renamed_removed_and_back() {
     std::thread::sleep(WATCH_DEBOUNCE);
     files.hear_all(&told);
     files.news();
-    if cfg!(any(target_os = "linux", windows)) {
+    {
         fs::rename(&a, &b).unwrap();
         let (from, to) = (a.clone(), b.clone());
         assert_eq!(round(&mut files), [FileNews::Moved { from, to }]);
         fs::rename(&b, &a).unwrap();
         there(round(&mut files), &a);
     }
-    if cfg!(any(target_os = "linux", windows)) {
-        let (inner, outer) = (root.join("in").join("other"), root.join("out"));
-        assert!(files.folders.contains(&folder));
-        fs::rename(root.join("in"), &outer).expect("a folder above a watched one can be renamed");
-        fs::rename(&outer, root.join("in")).unwrap();
-        there(round(&mut files), &a);
-        fs::rename(&folder, &inner).expect("a watched folder can be renamed");
-        let (from, to) = (a.clone(), inner.join("a.org"));
-        assert_eq!(round(&mut files), [FileNews::Moved { from, to }]);
-        fs::rename(&inner, &folder).unwrap();
-        there(round(&mut files), &a);
-    }
+    let (inner, outer) = (root.join("in").join("other"), root.join("out"));
+    fs::rename(root.join("in"), &outer).expect("a folder above a watched one can be renamed");
+    fs::rename(&outer, root.join("in")).unwrap();
+    std::thread::sleep(WATCH_DEBOUNCE);
+    files.hear_all(&told);
+    files.follow_folders();
+    files.news();
+    fs::rename(&folder, &inner).expect("a watched folder can be renamed");
+    let (from, to) = (a.clone(), inner.join("a.org"));
+    let moved = match cfg!(target_os = "linux") {
+        true => FileNews::Moved { from, to },
+        false => FileNews::Gone(from),
+    };
+    assert_eq!(round(&mut files), [moved]);
+    fs::rename(&inner, &folder).unwrap();
+    there(round(&mut files), &a);
     fs::remove_file(&a).unwrap();
     assert_eq!(round(&mut files), [FileNews::Gone(a.clone())]);
     fs::remove_dir_all(root.join("in")).unwrap();
-    round(&mut files);
+    std::thread::sleep(WATCH_DEBOUNCE);
+    files.hear_all(&told);
+    files.follow_folders();
+    assert_eq!(files.news(), [], "a note is told gone once");
     fs::create_dir_all(&folder).unwrap();
     fs::write(&a, "back").unwrap();
-    let back = (0..5).any(|_| matches!(&round(&mut files)[..], [FileNews::There { .. }]));
-    assert!(back, "a note is seen again once its folder is back");
+    there(round(&mut files), &a);
 }
