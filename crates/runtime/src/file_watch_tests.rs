@@ -140,11 +140,13 @@ fn the_real_watcher_tells_of_a_wanted_file_changed_renamed_removed_and_back() {
     }
     if cfg!(any(target_os = "linux", windows)) {
         let (inner, outer) = (root.join("in").join("other"), root.join("out"));
+        assert!(files.folders.contains(&folder));
+        fs::rename(root.join("in"), &outer).expect("a folder above a watched one can be renamed");
+        fs::rename(&outer, root.join("in")).unwrap();
+        there(round(&mut files), &a);
         fs::rename(&folder, &inner).expect("a watched folder can be renamed");
         let (from, to) = (a.clone(), inner.join("a.org"));
         assert_eq!(round(&mut files), [FileNews::Moved { from, to }]);
-        fs::rename(root.join("in"), &outer).expect("a folder above a watched one can be renamed");
-        fs::rename(&outer, root.join("in")).unwrap();
         fs::rename(&inner, &folder).unwrap();
         there(round(&mut files), &a);
     }
