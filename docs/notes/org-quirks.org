@@ -6,7 +6,7 @@ Org 9.8.13 sometimes reads text in a way its writer did not mean, and sometimes 
 
 The parser reads what Org reads. A linter says what was probably meant. A fix changes the text, so that the app and Emacs then read the same thing.
 
-- *The parser (~org-syntax~)* stays as Org reads real notes, and records nothing for the linter. It becomes the one owner of list nesting, which ~crates/text/src/lists.rs~ works out a second time today (#308). It exports the line tests a linter needs (~opener~, ~drawer_name~, ~drawer_end~, ~text_column~), so that no rule is written twice.
+- *The parser (~org-syntax~)* stays as Org reads real notes, and records nothing for the linter. It owns list nesting (~crates/org/src/lists.rs~), which the page, the commands and the linter read. It exports the line tests a linter needs (~opener~, ~drawer_name~, ~drawer_end~, ~text_column~), so that no rule is written twice.
 - *~org-lint~ (~crates/lint~, new)* owns linting and formatting. ~lint(&Note)~ returns findings, each with a range, a rule, a message and perhaps a fix. ~format(&Note)~ returns edits. Both only read the note. The crate stands on ~org-text~, so typing can never come to depend on it.
 - *The app, the language server and a command* all use ~org-lint~, and each applies the edits in its own way. The app passes them to ~TextEditor::apply_edits~, which makes them one undo step. The server sends them to its editor. The command writes the file.
 - *The rest of the spike's ~org-tools~* (outline, folds, the link at a place, code actions) goes into ~org-lsp~, its only user. There is no crate named for tools in general.
@@ -35,20 +35,19 @@ The duplication worth removing is list nesting. One owner for it takes out some 
 
 Syntax in the wrong case, such as ~* todo buy milk~, is a finding and not a reading of our own (#56). Org reads a title there, and ~* done deal~ or ~* next steps~ really are titles. The linter offers the right case.
 
-We follow Org where we differ by accident: a comment among the settings (#40), emoji in drawer names (#304), combining marks in tags and footnote labels (#303), an unclosed ~#+begin:~ or ~#+begin_NAME:~, a ~CLOCK:~ line with no clock in it, a dynamic block with no name, ranges that mix active and inactive dates, and ~COMMENT~ on a heading.
+We follow Org where we differ by accident: an unclosed ~#+begin:~ or ~#+begin_NAME:~, a ~CLOCK:~ line with no clock in it, a dynamic block with no name, ranges that mix active and inactive dates, and ~COMMENT~ on a heading.
 
 * 2. What to build first
 
-1. *One list nesting (#308).* The page and the commands take it from the parser.
-2. *~org-lint~ with its first rules*, all for text that is lost or misread:
+1. *~org-lint~ with its first rules*, all for text that is lost or misread:
    - a ~* ~ line inside a block that closes further down (#1)
    - a table row such as ~|-5|10|~, which Org takes for a rule and erases when it aligns (#12)
    - a ~:PROPERTIES:~ drawer or a planning line that is out of place, so Org ignores it (#2, #3)
    - a block or drawer cut off by the end of its footnote (#13)
    - ~- [x]~, with ~- [X]~ offered (#4)
    - a TODO word in the wrong case, with ~* TODO~ offered for ~* todo~ (#56)
-3. *The formatter:* align tables, close a row's last cell, and trim spaces after an end line. It leaves alone any table with a row like ~|-5|10|~. A test checks that Org reads every formatted note as it did before.
-4. *"Format note" and the marks in the app*, then the language server and the command.
+2. *The formatter:* align tables, close a row's last cell, and trim spaces after an end line. It leaves alone any table with a row like ~|-5|10|~. A test checks that Org reads every formatted note as it did before.
+3. *"Format note" and the marks in the app*, then the language server and the command.
 
 More rules wait until these have been used. Each rule needs a test for its false alarm as well as for its catch.
 
@@ -72,7 +71,7 @@ All readings below were run in Org 9.8.13 (~emacs -Q --batch~, ~org-element-use-
 | 11 | Non-Latin / modern punctuation emphasis borders | Emphasis | ORG IS CONSISTENT BUT SURPRISING | wrong look only | common | LINT | WARNING ONLY |
 | 12 | Table row starting with bar-dash (\vert-) eats data | Tables | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | LINT + FORMAT guard | OFFERED |
 | 13 | Block or drawer in a footnote cut off by two blank lines or ~[fn:]~ | Footnotes / Blocks | ORG CONTRADICTS ITSELF | text lost or misread | occasional | LINT | OFFERED |
-| 14 | Unevenly indented lists (#308) | Lists | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PARSER + LINT | OFFERED |
+| 14 | Unevenly indented lists (#308) | Lists | ORG CONTRADICTS ITSELF | text lost or misread | occasional | LINT | OFFERED |
 | 15 | Mixed tabs and spaces in list indentation | Lists | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PARSER + LINT | OFFERED |
 | 16 | Trailing text or NBSP on ~#+end_~ / ~:END:~ / ~#+end:~ | Blocks / Whitespace | ORG CONTRADICTS ITSELF | text lost or misread | occasional | LINT / FORMAT | OFFERED / SAFE |
 | 17 | Unescaped ~[~ or ~]~ in a link target | Links | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | LINT | OFFERED |
@@ -83,8 +82,8 @@ All readings below were run in Org 9.8.13 (~emacs -Q --batch~, ~org-element-use-
 | 22 | Backslash Windows paths and ~$...$~ currency read as LaTeX | LaTeX | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | LINT | OFFERED / WARNING ONLY |
 | 23 | Clock duration mismatch, active clock, or invalid ~CLOCK:~ | Clocks | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PARSER (follow) + LINT | OFFERED / WARNING ONLY |
 | 24 | ~#+TODO:~ / ~#+FILETAGS:~ / ~#+STARTUP:~ inside quotes or drawers | Keywords | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | LINT | WARNING ONLY |
-| 25 | Comment between file-top keywords (#40) | Keywords | WE DIFFER ON PURPOSE | text lost or misread | occasional | PARSER (follow) | — |
-| 26 | Combining marks and emoji in drawers, tags, footnotes (#303, #304) | Headings / Drawers | WE DIFFER ON PURPOSE | text lost or misread | occasional | PARSER (follow) | — |
+| 25 | Comment between file-top keywords (#40) | Keywords | ORG IS CONSISTENT | text lost or misread | occasional | nobody | — |
+| 26 | Combining marks and emoji in drawers, tags, footnotes (#303, #304) | Headings / Drawers | ORG IS CONSISTENT | text lost or misread | occasional | nobody | — |
 | 27 | Same-type nested blocks (~#+begin_quote~ in ~#+begin_quote~) | Blocks | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | LINT | WARNING ONLY |
 | 28 | Mixed CRLF/LF line endings breaking drawers and blocks | Whitespace | ORG CONTRADICTS ITSELF | text lost or misread | occasional | LINT | OFFERED |
 | 29 | NBSP (U+00A0) in blank lines, ~#+filetags:~, or after ~*~/~-~ | Whitespace | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | LINT | OFFERED |
@@ -360,9 +359,9 @@ All readings below were run in Org 9.8.13 (~emacs -Q --batch~, ~org-element-use-
 
       para
   #+end_src
-- *Readings:* Org contradicts itself. In the first case, ~text~ ends ~b~, so ~org-element~ makes ~c~ a child of ~a~ (sibling of ~b~); ~org-list-parents-alist~ ignores ~text~ and makes ~c~ a child of ~b~. Running ~org-toggle-checkbox~ on ~c~ ticks ~b~ to ~[X]~, writes ~[0/0]~ in ~b~'s cookie, and silently re-indents ~text~ to column 4. In the second case, ~org-element~ puts ~para~ inside ~b~; ~org-list-struct~ puts ~para~ outside the list. Today Orgarium carries both contradictions (~crates/org~ follows ~org-element~, ~crates/text/src/lists.rs~ follows ~org-list-struct~).
+- *Readings:* Org contradicts itself. In the first case, ~text~ ends ~b~, so ~org-element~ makes ~c~ a child of ~a~ (sibling of ~b~); ~org-list-parents-alist~ ignores ~text~ and makes ~c~ a child of ~b~. Running ~org-toggle-checkbox~ on ~c~ ticks ~b~ to ~[X]~, writes ~[0/0]~ in ~b~'s cookie, and silently re-indents ~text~ to column 4. In the second case, ~org-element~ puts ~para~ inside ~b~; ~org-list-struct~ puts ~para~ outside the list. Orgarium follows ~org-element~ on the page and in commands.
 - *Intent:* High confidence the indentation is accidental; medium on whether ~c~ was meant as a sibling of ~b~ or a child of ~b~.
-- *Decision & Fix (PARSER + LINT, OFFERED):* Unify ~crates/text/src/lists.rs~ onto ~org-element~'s nesting (#308), and lint lists where ~org-element~ and ~org-list-struct~ disagree. Aligning ~c~ to ~b~'s indent (4 spaces) makes both Org's parser and Org's commands agree that ~c~ is a child of ~a~ (~elem = cmd = ((1) (9 . 1) (32 . 1))~).
+- *Decision & Fix (LINT, OFFERED):* Lint lists where ~org-element~ and ~org-list-struct~ disagree. Aligning ~c~ to ~b~'s indent (4 spaces) makes both Org's parser and Org's commands agree that ~c~ is a child of ~a~ (~elem = cmd = ((1) (9 . 1) (32 . 1))~).
 - *False alarm:* Deliberately staggered sibling indents inside a list. Rare, and flagging it saves real Emacs checkbox corruption.
 
 ** 15. Mixed tabs and spaces in list indentation
@@ -508,8 +507,8 @@ All readings below were run in Org 9.8.13 (~emacs -Q --batch~, ~org-element-use-
   # note
   ,#+author: Ada
   #+end_src
-- *Readings:* Org reads ~#+author: Ada~ as a file keyword. Orgarium's ~settings.rs~ stops the settings block at ~# note~.
-- *Decision (PARSER follow):* Follow Org (#40). A comment between top-of-file keywords is normal in real notes and is not an Org quirk to lint.
+- *Readings:* Org reads ~#+author: Ada~ as a file keyword. Orgarium reads the same.
+- *Decision:* Nothing to lint. A comment between top-of-file keywords is normal in real notes.
 
 ** 26. Combining marks and emoji in drawers, tags, footnotes (#303, #304)
 
@@ -520,8 +519,8 @@ All readings below were run in Org 9.8.13 (~emacs -Q --batch~, ~org-element-use-
   x
   :END:
   #+end_src
-- *Readings:* Org reads ~नोट्स~ as a tag and ~📝~ as a drawer name. Orgarium's ~is_tags~ and ~footnote_label~ reject many combining marks, and ~drawer_name~ rejects emoji.
-- *Decision (PARSER follow):* Follow Org (#303, #304). These are Unicode bugs in our parser, not Org quirks.
+- *Readings:* Org reads ~नोट्स~ as a tag and ~📝~ as a drawer name. Orgarium reads the same.
+- *Decision:* Nothing to lint.
 
 ** 27. Same-type nested blocks (~#+begin_quote~ in ~#+begin_quote~)
 

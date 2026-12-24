@@ -2,7 +2,7 @@
 
 Signed off 2026-12-23.
 
-The first step of [[file:./org-quirks.org][Org quirks, a linter and a formatter]].
+The first step of [[file:../org-quirks.org][Org quirks, a linter and a formatter]].
 
 * Problem
 
