@@ -124,10 +124,12 @@ impl Stamp {
     }
 }
 
+type Seen = BTreeMap<PathBuf, Option<Stamp>>;
+
 #[derive(Default)]
 struct Files {
     wanted: BTreeSet<PathBuf>,
-    seen: BTreeMap<PathBuf, Option<Stamp>>,
+    seen: Seen,
     folders: BTreeMap<PathBuf, Stamp>,
     missing: BTreeSet<PathBuf>,
 }
@@ -135,21 +137,22 @@ struct Files {
 impl Files {
     fn hear(&mut self, ask: Ask) {
         if let Ask::Want(files) = ask {
+            self.seen.retain(|p, _| files.contains(p));
             self.wanted = files;
         }
     }
 
     fn news(&mut self) -> Vec<FileNews> {
         self.missing.retain(|p| self.wanted.contains(p));
-        self.seen.retain(|p, _| self.wanted.contains(p));
         let wanted = &self.wanted;
         (self.folders).retain(|dir, _| wanted.iter().any(|p| p.starts_with(dir)));
         let wanted: Vec<PathBuf> = self.wanted.iter().cloned().collect();
-        let news = wanted.into_iter().filter_map(|p| self.look(p));
-        news.collect()
+        let before = self.seen.clone();
+        let news = wanted.into_iter();
+        news.filter_map(|p| self.look(p, &before)).collect()
     }
 
-    fn look(&mut self, path: PathBuf) -> Option<FileNews> {
+    fn look(&mut self, path: PathBuf, all: &Seen) -> Option<FileNews> {
         let now = Stamp::file(&path);
         if now.is_none() && !is_gone(&path) && !path.is_dir() {
             return None;
@@ -175,7 +178,14 @@ impl Files {
                 path,
                 modified: now.modified,
             },
-            (Some(_), Some(_)) => FileNews::Changed(path),
+            (Some(before), Some(now)) => {
+                let mut others = all.iter().filter(|(p, _)| **p != path);
+                let taken = others.any(|(_, s)| s.is_some_and(|s| s.same_file(&now)));
+                match taken.then(|| self.renamed(&path, &before)).flatten() {
+                    Some(to) => FileNews::Moved { from: path, to },
+                    None => FileNews::Changed(path),
+                }
+            }
             (None, None) => FileNews::Gone(path),
             (Some(before), None) => match self.renamed(&path, &before) {
                 Some(to) => FileNews::Moved { from: path, to },

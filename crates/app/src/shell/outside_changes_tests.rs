@@ -144,6 +144,40 @@ fn a_look_at_the_files_while_they_are_read_reads_none_twice() {
 }
 
 #[test]
+fn a_note_written_or_deleted_while_it_is_read_ends_as_on_disk() {
+    for deleted in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = real(&dir);
+        let a = write(&root.join("a.org"), "old");
+        let app = app();
+        let pause = IoPause::after_commit();
+        list(&root, &[&a], &app);
+        app.run_until_parked();
+        let on_files = |news| {
+            app.update(|cx| note_details(cx).update(cx, |d, cx| d.on_files(vec![news], cx)));
+            app.run_until_parked();
+        };
+        if deleted {
+            on_files(FileNews::Gone(a.clone()));
+        }
+        write(&a, "new");
+        let there = FileNews::There {
+            path: a.clone(),
+            modified: Some(std::time::SystemTime::UNIX_EPOCH),
+        };
+        if !deleted {
+            on_files(there.clone());
+        }
+        drop(pause);
+        app.run_until_parked();
+        if deleted {
+            on_files(there);
+        }
+        assert_eq!(app.update(|cx| entry(&a, cx).name()), "new", "{deleted}");
+    }
+}
+
+#[test]
 fn a_note_renamed_over_another_takes_its_place_in_the_list() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);

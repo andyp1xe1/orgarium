@@ -180,3 +180,39 @@ fn each_lost_file_waits_for_itself() {
     assert_eq!(s.files.news(), [FileNews::Changed(b)]);
     assert!(s.files.missing.is_empty());
 }
+
+#[test]
+fn a_file_dropped_and_wanted_again_is_told_again() {
+    let mut s = setup();
+    fs::remove_file(&s.a).unwrap();
+    s.files.news();
+    assert_eq!(s.files.news(), [FileNews::Gone(s.a.clone())]);
+    s.files.hear(Ask::Want(BTreeSet::new()));
+    s.files.hear(Ask::Want([s.a.clone()].into()));
+    assert_eq!(s.files.news(), [FileNews::Gone(s.a.clone())]);
+}
+
+#[cfg(unix)]
+#[test]
+fn files_that_take_each_other_s_names_all_follow() {
+    let mut s = setup();
+    let [b, c] = ["other.org", "c.org"].map(|n| s.folder.join(n));
+    s.files.wanted.insert(b.clone());
+    s.files.news();
+    let moved = |from: &PathBuf, to: &PathBuf| FileNews::Moved {
+        from: from.clone(),
+        to: to.clone(),
+    };
+    fs::rename(&s.a, &c).unwrap();
+    fs::rename(&b, &s.a).unwrap();
+    assert_eq!(s.files.news(), [moved(&s.a, &c)]);
+    assert_eq!(s.files.news(), [moved(&b, &s.a)]);
+    let mut s = setup();
+    let [b, c] = ["other.org", "c.org"].map(|n| s.folder.join(n));
+    s.files.wanted.insert(b.clone());
+    s.files.news();
+    fs::rename(&s.a, &c).unwrap();
+    fs::rename(&b, &s.a).unwrap();
+    fs::rename(&c, &b).unwrap();
+    assert_eq!(s.files.news(), [moved(&s.a, &b), moved(&b, &s.a)]);
+}

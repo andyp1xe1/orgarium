@@ -5,8 +5,8 @@ use gpui::{
 };
 use notebook::{Entry, Note, PathChange, Progress, Scope};
 use runtime::{
-    Detail, Details, DetailsChanged, FileNews, FileWatch, IndexChanged, NoteRead, Notebook,
-    NotebooksChanged, StoreEvent,
+    CanonicalPath, Detail, Details, DetailsChanged, FileNews, FileWatch, IndexChanged, NoteRead,
+    Notebook, NotebooksChanged, StoreEvent,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -25,6 +25,7 @@ pub(super) struct NoteDetails {
     kept: HashMap<PathBuf, Known>,
     stale: HashSet<PathBuf>,
     stale_since_asked: HashSet<PathBuf>,
+    seen_since_asked: HashMap<PathBuf, Option<SystemTime>>,
     gone: HashSet<PathBuf>,
     moved: Vec<(PathBuf, PathBuf)>,
     reading: Option<Task<()>>,
@@ -56,7 +57,9 @@ impl NoteDetails {
             cx.subscribe(&settings(cx), |d, _, e: &ConfigChanged, cx| {
                 d.on_config(e, cx)
             }),
-            cx.subscribe(&registry, |d, _, _: &NotebooksChanged, cx| d.settle(cx)),
+            cx.subscribe(&registry, |d, _, e: &NotebooksChanged, cx| {
+                d.on_notebooks(e, cx)
+            }),
             cx.subscribe(&store(cx), |d, _, e: &StoreEvent, cx| d.on_store(e, cx)),
         ];
         Self {
@@ -68,6 +71,7 @@ impl NoteDetails {
             kept: HashMap::new(),
             stale: HashSet::new(),
             stale_since_asked: HashSet::new(),
+            seen_since_asked: HashMap::new(),
             gone: HashSet::new(),
             moved: Vec::new(),
             reading: None,
@@ -117,10 +121,12 @@ impl NoteDetails {
         for news in news {
             match news {
                 FileNews::There { path, modified } => {
-                    self.gone.remove(&path);
+                    let back = self.gone.remove(&path);
                     let known = self.details.get(&path).filter(|d| d.read && !d.gone);
-                    if known.is_some_and(|d| d.modified != modified) {
+                    if back || known.is_some_and(|d| d.modified != modified) {
                         self.mark_stale(&path);
+                    } else if known.is_none() {
+                        self.seen_since_asked.insert(path, modified);
                     }
                 }
                 FileNews::Changed(path) => self.mark_stale(&path),
@@ -149,6 +155,13 @@ impl NoteDetails {
             self.reading = None;
             self.settle(cx);
         }
+    }
+
+    fn on_notebooks(&mut self, event: &NotebooksChanged, cx: &mut Context<Self>) {
+        let opened = |path: &Path| event.added.iter().any(|s| s.holds(path));
+        let held = self.wanted.iter().filter(|p| opened(p));
+        self.unplaced.extend(held.cloned());
+        self.settle(cx);
     }
 
     fn on_index(&mut self, event: &IndexChanged, cx: &mut Context<Self>) {
@@ -222,6 +235,10 @@ impl NoteDetails {
                 .map(|root| Scope::Folder(root.to_path_buf()))
                 .or_else(|| self.scopes.get(&path).cloned());
             let live = live(&path, scope.as_ref(), &notebooks, cx);
+            let open = CanonicalPath::from_resolved(path.clone());
+            if store(cx).read(cx).state(&open).is_some() {
+                self.stale.insert(path.clone());
+            }
             let uncovered = matches!(live, Live::Uncovered);
             let gone = self.gone.contains(&path);
             let ((note, modified), read) = match gone {
@@ -292,6 +309,7 @@ impl NoteDetails {
             return;
         }
         self.stale_since_asked.clear();
+        self.seen_since_asked.clear();
         let read = runtime::spawn_io(cx, move || {
             let read = |l: Lookup| {
                 let scope = l.scope.then(|| Scope::for_note(&l.path, &roots));
@@ -319,6 +337,9 @@ impl NoteDetails {
             if !self.stale_since_asked.contains(&path) {
                 self.stale.remove(&path);
             }
+            if self.gone.contains(&path) {
+                continue;
+            }
             let known = match meta {
                 NoteRead::Note(note) => (Some(Arc::clone(&note)), note.modified),
                 NoteRead::Unreadable(modified) => (None, modified),
@@ -328,6 +349,10 @@ impl NoteDetails {
                     continue;
                 }
             };
+            let seen = self.seen_since_asked.remove(&path);
+            if seen.is_some_and(|modified| modified != known.1) {
+                self.stale.insert(path.clone());
+            }
             self.kept.insert(path, known);
         }
         self.settle(cx);
