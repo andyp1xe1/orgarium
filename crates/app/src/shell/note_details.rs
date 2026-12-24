@@ -1,6 +1,8 @@
 use super::registry::{notebooks_holding, registry, store};
 use super::settings::{ConfigChanged, roots, settings};
-use gpui::{App, AppContext, Context, Entity, EntityId, EventEmitter, Global, Subscription, Task};
+use gpui::{
+    App, AppContext, Context, Entity, EntityId, EventEmitter, Global, Subscription, Task, Window,
+};
 use notebook::{Entry, PathChange, Progress, Scope};
 use runtime::{
     Detail, Details, DetailsChanged, FileNews, FileWatch, IndexChanged, NoteMeta, Notebook,
@@ -376,6 +378,17 @@ pub(super) fn note_details(cx: &App) -> Entity<NoteDetails> {
 
 pub(super) fn look(cx: &App) {
     note_details(cx).read(cx).look();
+}
+
+pub(super) fn look_when_active<T: 'static>(
+    window: &mut Window,
+    cx: &mut Context<T>,
+) -> Subscription {
+    cx.observe_window_activation(window, |_, window, cx| {
+        if window.is_window_active() {
+            look(cx);
+        }
+    })
 }
 
 pub(super) fn follow(change: PathChange, cx: &mut App) {

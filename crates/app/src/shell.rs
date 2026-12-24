@@ -79,6 +79,8 @@ mod notebook_tree_tests;
 mod notebooks;
 #[cfg(test)]
 mod open_notes_tests;
+#[cfg(test)]
+mod outside_changes_tests;
 mod paste;
 #[cfg(test)]
 mod paste_tests;

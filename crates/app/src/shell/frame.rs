@@ -83,11 +83,7 @@ impl Frame {
         let mut frame = Frame {
             _shown_events: Self::listen(&shown, window, cx),
             _settings: cx.subscribe_in(&super::settings::settings(cx), window, Self::on_config),
-            _active: cx.observe_window_activation(window, |_, window, cx| {
-                if window.is_window_active() {
-                    super::note_details::look(cx);
-                }
-            }),
+            _active: super::note_details::look_when_active(window, cx),
             shown,
             home,
             history: Trail::new(here),
