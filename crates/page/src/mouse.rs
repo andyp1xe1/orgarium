@@ -46,7 +46,7 @@ impl TextPage {
         cx: &mut Context<Self>,
     ) {
         let page = self.to_page(p);
-        let spot = self.layout.hit_spot(page);
+        let spot = self.spot_at(page);
         let old = self.editor.sel;
         let (unit, origin) = if extend {
             self.extending()
@@ -109,7 +109,7 @@ impl TextPage {
 
     fn pointed(&self, p: Point<Pixels>) -> Option<(Selection, bool)> {
         let page = self.to_page(p);
-        let spot = self.layout.hit_spot(page);
+        let spot = self.spot_at(page);
         let mouse = self.mouse_selection.as_ref()?;
         let sel = match mouse.unit {
             Granularity::Grapheme => Selection {

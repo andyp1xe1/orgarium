@@ -249,6 +249,11 @@ impl TextLayout {
             let x = b.left + l.x(row, span.end);
             out.push((x, x + px(6.)));
         }
+        if (line, row) == (0, 0) {
+            let labels = (b.chips.iter()).filter(|c| !c.boxed() && c.selected(r, b.source.start));
+            let pad = px(crate::chips::text_pad());
+            out.extend(labels.map(|c| (c.bounds.left() + pad, c.bounds.right() - pad)));
+        }
         out
     }
 }

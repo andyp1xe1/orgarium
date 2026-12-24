@@ -1,6 +1,6 @@
 mod common;
 use common::{app, block_heights, open, put_caret, reload};
-use gpui::{Entity, Modifiers, Pixels, Point, VisualTestContext, point, px};
+use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, Point, VisualTestContext, point, px};
 use note_page::TextPage;
 use org_text::Selection;
 use std::ops::RangeInclusive;
@@ -209,7 +209,57 @@ fn a_click_anywhere_in_the_settings_lands_on_its_text_and_opens_them() {
                 "{org:?}"
             );
         }
+        put_caret(&view, cx, org.len());
+        let p = view.read_with(cx, |v, _| place(v, org));
+        drag_to_the_end(&view, cx, p);
+        let sel = view.read_with(cx, |v, _| v.editor.sel);
+        assert!(want.contains(&sel.anchor), "{org:?}: {sel:?} from {want:?}");
+        assert!(sel.head > want.end() + 1, "{org:?}: a drag selects");
     }
+}
+
+fn drag_to_the_end(view: &Entity<TextPage>, cx: &mut VisualTestContext, from: Point<Pixels>) {
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+    for _ in 0..2 {
+        let end = view.read_with(cx, |v, _| v.point_of(v.text().len() - 1).unwrap());
+        cx.simulate_mouse_move(end, Some(MouseButton::Left), Modifiers::none());
+        cx.run_until_parked();
+    }
+    let end = view.read_with(cx, |v, _| v.point_of(v.text().len() - 1).unwrap());
+    cx.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+    cx.run_until_parked();
+}
+
+#[test]
+fn a_selection_over_closed_settings_covers_their_keys() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, KEYS);
+    put_caret(&view, cx, KEYS.len());
+    let covered = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |v, _| {
+            let boxes = v.selection_boxes();
+            let on = |k: &Bounds<Pixels>| {
+                let c = k.center();
+                (boxes.iter()).any(|[l, t, r, b]| *l < c.x && c.x < *r && *t < c.y && c.y < *b)
+            };
+            v.chip_boxes().iter().map(on).collect::<Vec<_>>()
+        })
+    };
+    assert_eq!(covered(cx), [false; 4], "nothing is selected");
+    let date = KEYS.find("#+date").unwrap();
+    let select = |cx: &mut VisualTestContext, anchor: usize| {
+        view.update(cx, |v, cx| {
+            let head = KEYS.len();
+            v.editor.set_selection(Selection { anchor, head });
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    select(cx, date);
+    assert_eq!(covered(cx), [false, true, true, true], "from the date on");
+    select(cx, 0);
+    assert_eq!(covered(cx), [true; 4], "all");
 }
 
 const KEYS: &str = "#+title: T\n#+AUTHOR: me\n#+date: today\n   #+indented: yes\n#+a_very_long_custom_keyword_name: me\n\nBody\n";

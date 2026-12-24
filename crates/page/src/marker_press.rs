@@ -1,12 +1,14 @@
+use super::layout::Block;
 use super::pills::pill_rects_sized;
+use super::rows::Spot;
 use super::runs::PillAction;
 use super::view::TextPage;
-use crate::chips::ChipKind;
+use crate::chips::{Chip, ChipKind};
 use crate::menu::MenuKind;
 use crate::picker::PickTarget;
 use gpui::{Context, Pixels, Point, Window, point, px};
 use org_model::Timestamp;
-use org_text::{DecoKind, Selection, Widget};
+use org_text::{DecoKind, Widget};
 
 enum Target {
     Menu {
@@ -19,7 +21,6 @@ enum Target {
         anchor: Point<Pixels>,
     },
     Checkbox(usize),
-    Caret(usize),
 }
 
 impl TextPage {
@@ -43,44 +44,18 @@ impl TextPage {
                 self.open_picker(target, stamp, window, cx);
             }
             Target::Checkbox(i) => self.edit(cx, |e| _ = e.toggle_checkbox(i)),
-            Target::Caret(at) => {
-                self.editor.set_selection(Selection::caret(at));
-                self.changed(false, cx);
-            }
         }
         true
     }
 
     fn hit_target(&self, p: Point<Pixels>) -> Option<Target> {
-        let blocks = &self.layout.blocks;
-        let i = blocks.partition_point(|b| b.top + b.height <= p.y);
-        let b = blocks.get(i)?;
-        if p.y < b.top {
-            return None;
-        }
-        let local = p - point(px(0.), b.top);
+        let (i, b, local) = self.block_under(p)?;
         for c in &b.chips {
             if !c.bounds.contains(&local) {
                 continue;
             }
             if let Some(kind) = MenuKind::from_chip(&c.kind) {
                 return Some(Target::Menu { block: i, kind });
-            }
-            match c.kind {
-                ChipKind::Tags(n) => return tag_start(&self.editor.note, i, n).map(Target::Caret),
-                ChipKind::Key => {
-                    let x = local.x - c.bounds.origin.x - px(crate::chips::text_pad());
-                    return c.source.as_ref().map(|r| {
-                        let name = key_name(r.clone(), self.text(), b.source.start);
-                        let rest = &self.text()[b.source.start + name..b.source.start + r.end];
-                        let len = rest
-                            .trim_end()
-                            .strip_suffix(':')
-                            .map_or(rest.len(), str::len);
-                        Target::Caret(b.source.start + name + shown_letter(&c.label, x).min(len))
-                    });
-                }
-                _ => {}
             }
         }
         for pill in &b.pills {
@@ -122,15 +97,41 @@ impl TextPage {
         {
             return Some(Target::Checkbox(i));
         }
-        if b.shown.text.is_empty()
-            && let Some(k) = b.chips.iter().find(|c| c.kind == ChipKind::Key)
-        {
-            return k
-                .source
-                .as_ref()
-                .map(|r| Target::Caret(b.source.start + r.end));
-        }
         None
+    }
+
+    fn block_under(&self, p: Point<Pixels>) -> Option<(usize, &Block, Point<Pixels>)> {
+        let blocks = &self.layout.blocks;
+        let i = blocks.partition_point(|b| b.top + b.height <= p.y);
+        let b = blocks.get(i).filter(|b| b.top <= p.y)?;
+        Some((i, b, p - point(px(0.), b.top)))
+    }
+
+    pub(crate) fn spot_at(&self, p: Point<Pixels>) -> Spot {
+        self.label_at(p)
+            .map_or_else(|| self.layout.hit_spot(p), Spot::at)
+    }
+
+    fn label_at(&self, p: Point<Pixels>) -> Option<usize> {
+        let (i, b, local) = self.block_under(p)?;
+        let base = b.source.start;
+        let over = |c: &&Chip| c.bounds.contains(&local);
+        for c in b.chips.iter().filter(over) {
+            match c.kind {
+                ChipKind::Tags(n) => return tag_start(&self.editor.note, i, n),
+                ChipKind::Key => {
+                    let key = c.source.clone()?;
+                    let x = local.x - c.bounds.origin.x - px(crate::chips::text_pad());
+                    let name = key_name(key.clone(), self.text(), base);
+                    let rest = self.text()[base + name..base + key.end].trim_end();
+                    let len = rest.strip_suffix(':').unwrap_or(rest).len();
+                    return Some(base + name + shown_letter(&c.label, x).min(len));
+                }
+                ChipKind::Todo | ChipKind::Priority => {}
+            }
+        }
+        let key = (b.chips.iter()).find(|c| b.shown.text.is_empty() && c.kind == ChipKind::Key)?;
+        Some(base + key.source.as_ref()?.end)
     }
 }
 

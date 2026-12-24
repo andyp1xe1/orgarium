@@ -87,11 +87,14 @@ impl Chip {
     }
 
     pub fn colors(&self, selected: bool) -> (Hsla, Hsla) {
-        match (selected, self.bg.a > 0.) {
-            (true, true) => (selected_fg(self.fg), selected_bg(self.bg)),
-            (true, false) => (selected_fg(self.fg), self.bg),
-            (false, _) => (self.fg, self.bg),
+        match selected && self.boxed() {
+            true => (selected_fg(self.fg), selected_bg(self.bg)),
+            false => (self.fg, self.bg),
         }
+    }
+
+    pub fn boxed(&self) -> bool {
+        self.bg.a > 0.
     }
 
     pub fn paint(
@@ -106,7 +109,8 @@ impl Chip {
         paint_pill(bounds, bg, window);
         let h = bounds.size.height;
         let text = bounds.origin + point(px(PAD), px(0.));
-        let label = if selected { &self.marked } else { &self.label };
+        let marked = selected && self.boxed();
+        let label = if marked { &self.marked } else { &self.label };
         let _ = label.paint(text, h, TextAlign::Left, None, window, cx);
         (fg, bg)
     }
