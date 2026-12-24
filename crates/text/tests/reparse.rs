@@ -97,6 +97,7 @@ fn assert_same(note: &Note, history: &[(Range<usize>, String)]) {
         blocks.map(|i| n.block_decorations(i)).collect::<Vec<_>>()
     };
     assert_eq!(placed(note), placed(&full), "nesting {}", ctx());
+    assert_eq!(note.settings_text(), full.settings_text(), "{}", ctx());
     assert_eq!(note.ids().len(), note.doc().blocks.len(), "{}", ctx());
 }
 
@@ -450,9 +451,34 @@ fn todo_line_edits() -> Vec<(&'static str, Vec<Step>)> {
     ]
 }
 
+fn settings_edits() -> Vec<(&'static str, Vec<Step>)> {
+    let comment = "#+a: 1\n# c\n#+title: T\n#+b: 2\n\nBody\n";
+    vec![
+        (
+            comment,
+            vec![
+                ("# c", "# c\n", ""),
+                ("#+title", "", "# d\n"),
+                ("# d", "# d", "# e"),
+                ("# e", "# e", "Text"),
+            ],
+        ),
+        (
+            comment,
+            vec![
+                ("#+b", "#+b: 2\n", ""),
+                ("#+title: T", "#+title: T", "Text"),
+                ("Text", "Text", "#+title: U"),
+            ],
+        ),
+    ]
+}
+
 #[test]
 fn directed_edits_read_as_the_whole_note_reads() {
-    let edits = line_edits().into_iter().chain(held_edits());
+    let edits = (line_edits().into_iter())
+        .chain(held_edits())
+        .chain(settings_edits());
     for (text, steps) in edits.chain(todo_line_edits()) {
         edits_read_as_the_whole_note_reads(text, &steps);
     }

@@ -121,7 +121,7 @@ fn at(org: &str, text: &str) -> RangeInclusive<usize> {
     at..=at
 }
 
-const CLICKS: [Click; 8] = [
+const CLICKS: [Click; 9] = [
     (
         NOTE,
         |v, org| v.point_of(org.find("me").unwrap() + 1).unwrap(),
@@ -176,10 +176,16 @@ const CLICKS: [Click; 8] = [
         |_| 0..="#+title:".len(),
         Some("#+title:"),
     ),
+    (
+        "#+title: A\n# note\n#+author: me\n\nBody\n",
+        |v, org| v.point_of(org.find("ote").unwrap()).unwrap(),
+        |org| at(org, "ote"),
+        Some("# note"),
+    ),
 ];
 
 #[test]
-fn a_click_on_a_key_a_value_a_file_tag_or_an_empty_title_lands_on_its_text_and_opens_it() {
+fn a_click_anywhere_in_the_settings_lands_on_its_text_and_opens_them() {
     let mut cx = app();
     let (view, cx) = open(&mut cx, "");
     for (org, place, lands, shows) in CLICKS {

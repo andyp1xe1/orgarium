@@ -1,3 +1,4 @@
+mod chars;
 mod element;
 mod emacs;
 mod exceptions;

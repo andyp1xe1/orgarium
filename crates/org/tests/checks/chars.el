@@ -1,0 +1,47 @@
+;; Print which characters Org takes in a heading's tag, a footnote label and a drawer name: runs of code points it knows, with 1 or 0.
+;; Usage: emacs -Q --batch -l chars.el IN OUT ORG-LISP-DIR ORG-VERSION, the names "tag", "label" and "drawer" separated by NUL bytes.
+(let* ((args command-line-args-left)
+       (in (pop args))
+       (out (pop args))
+       (lisp (pop args))
+       (pin (pop args))
+       (coding-system-for-read 'utf-8-unix)
+       (coding-system-for-write 'utf-8-unix))
+  (setq command-line-args-left nil)
+  (add-to-list 'load-path lisp)
+  (require 'org)
+  (unless (equal (org-version) pin)
+    (error "Org %s loaded from %s; the tests pin Org %s" (org-version) lisp pin))
+  (require 'org-footnote)
+  (defun chars-taken (name c)
+    "Whether Org takes C in what NAME names."
+    (pcase-exhaustive name
+      ("tag" (string-match-p org-tag-group-re (format "* T :a%cb:" c)))
+      ("drawer" (string-match-p org-drawer-regexp (format ":%c:" c)))
+      ("label" (let ((s (format "[fn:%c]" c)))
+                 (and (string-match org-footnote-re s)
+                      (equal (match-string 1 s) (string c)))))))
+  (defun chars-runs (name)
+    "Insert a line for each run of characters that Org treats alike in NAME."
+    (let (start last taken)
+      (dotimes (c (1+ (max-char t)))
+        (let ((now (and (/= c ?\n)
+                        (not (memq (get-char-code-property c 'general-category) '(Cn Co Cs)))
+                        (if (chars-taken name c) 1 0))))
+          (unless (eq now taken)
+            (when taken
+              (insert (format "%X %X %d\n" start last taken)))
+            (setq start c taken now))
+          (setq last c)))))
+  (byte-compile 'chars-taken)
+  (byte-compile 'chars-runs)
+  (let ((names (with-temp-buffer
+                 (insert-file-contents in)
+                 (split-string (buffer-string) "\0"))))
+    (with-temp-buffer
+      (org-mode)
+      (insert (org-version))
+      (dolist (name names)
+        (insert "\0")
+        (chars-runs name))
+      (write-region nil nil out nil 'silent))))

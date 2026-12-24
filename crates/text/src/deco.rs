@@ -96,6 +96,7 @@ impl Note {
             .flat_map(|last| first..=last)
             .flat_map(|i| self.decorations(i))
             .filter_map(|d| d.kind.reveal_range())
+            .chain(self.settings_text().map(|r| (r.start, r.end)))
             .filter(|&(start, end)| start <= range.end && range.start <= end)
             .collect()
     }

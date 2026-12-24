@@ -1,4 +1,5 @@
 //! As `org-element-link-parser`.
+use crate::chars::word;
 use crate::closers::{Source, work};
 use crate::inline::{Found, ZWSP, prev_char};
 use org_model::{AtomKind, MarkKind};
@@ -241,21 +242,6 @@ fn combining(c: char) -> bool {
     use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
     c.general_category() == GeneralCategory::NonspacingMark
         || ('\u{20D0}'..='\u{20FF}').contains(&c)
-}
-
-/// Word characters of Org's syntax table, among Latin characters and combining marks.
-fn word(c: char) -> bool {
-    match c {
-        '\0'..='\x7f' => c.is_ascii_alphanumeric() || matches!(c, '$' | '%' | '\''),
-        '\u{80}'..='\u{ff}' => {
-            (c.is_alphabetic() && !matches!(c, 'ª' | 'º'))
-                || matches!(c, '¥' | '²' | '³' | '·' | '¹')
-        }
-        _ => !matches!(
-            c,
-            'ˇ' | 'ˉ' | 'ː' | '˘' | '˙' | '˚' | '˛' | '˝' | '\u{F18}' | '\u{F39}' | '\u{FC6}'
-        ),
-    }
 }
 
 fn plain_path_char(c: char) -> bool {

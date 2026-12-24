@@ -4,7 +4,7 @@
 
 | Concept | Crate | What it does |
 |---+---+---|
-| Parser | ~org-syntax~ (~crates/org~) | Reads Org into blocks and inline objects, each with its byte range. |
+| Parser | ~org-syntax~ (~crates/org~) | Reads Org into blocks and inline objects, each with its byte range, and says which list item holds each block. |
 | Model | ~org-model~ (~crates/doc~) | Holds what the parser returns: blocks, rich text, and dates. |
 | Note | ~org-text~ (~crates/text~) | Holds the text and its blocks, and parses again after each edit. |
 | Editor | ~org-text~ | Keeps the selection as byte offsets and turns every command into a text replacement. |

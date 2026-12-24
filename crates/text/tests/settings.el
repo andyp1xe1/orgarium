@@ -1,5 +1,5 @@
 ;; Print, for each document, the lines of the keyword elements at the top of
-;; its first section, after any comments and its property drawer: the lines
+;; its first section, past any comments and its property drawer: the lines
 ;; from each keyword's first affiliated keyword to the keyword itself.
 ;; Usage: emacs -Q --batch -l settings.el IN OUT ORG-LISP-DIR ORG-VERSION.
 (let* ((args command-line-args-left)
@@ -33,10 +33,11 @@
                   lines)
              (while (memq (org-element-type (car kids)) '(comment property-drawer))
                (pop kids))
-             (while (eq (org-element-type (car kids)) 'keyword)
+             (while (memq (org-element-type (car kids)) '(comment keyword))
                (let* ((e (pop kids))
                       (from (line-number-at-pos (org-element-property :begin e)))
                       (to (line-number-at-pos (org-element-property :post-affiliated e))))
-                 (dotimes (k (1+ (- to from)))
-                   (push (number-to-string (+ from k)) lines))))
+                 (when (eq (org-element-type e) 'keyword)
+                   (dotimes (k (1+ (- to from)))
+                     (push (number-to-string (+ from k)) lines)))))
              (string-join (nreverse lines) " "))))))))

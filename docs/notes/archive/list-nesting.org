@@ -1,0 +1,41 @@
+#+title: List nesting in the parser
+
+Built in #315, archived 2026-12-24: its lasting rule is in [[file:../../architecture/map.org][the map]]; what follows is the note as signed off, kept for why the code has its shape.
+
+The first step of [[file:../org-quirks.org][Org quirks, a linter and a formatter]].
+
+* Problem
+
+Which item holds a block is worked out twice. The parser's ~Containers~ tracks the open items to know where an element ends. ~crates/text/src/lists.rs~ reads the same lines again for the page's indents, the checkboxes and the cookies. Both follow ~org-element~ now, but by two sets of rules: which lines count, what a quote hides, what ends a list. A linter would be a third reader and must not choose between them.
+
+After an edit, ~indent.rs~ also guesses how far the nesting may have changed (~shape~, ~list_span~, ~ends_every_list~) and draws the blocks it finds again.
+
+* Owner
+
+The parser (~org-syntax~) owns list nesting. Its state is ~Containers~, and all else is read from it:
+
+- ~item_depths(blocks, open)~ says how many items hold each block, given what is open above. The page's indents read it.
+- ~lists(blocks, range)~ gives the lists of a range: each item with its parent, and the item that holds each block. A quote's lists are its own. Cookies read it, and ~org-lint~ will. ~list_of~ gives the one list an item is in, for its checkbox.
+
+The note (~org-text~) keeps the indents of its blocks, as it does today.
+
+* Data flow
+
+An edit reads blocks again until the text is the same and the parser's state equals the state it had there before. That state holds the columns of the open items. So where reading stops, every block below is held by as many items as before, and only the blocks read again need new indents. No guess about reach is left.
+
+* States and threads
+
+Nothing is partial: the indents are set in the same step as the blocks. Everything stays on the UI thread, where a note is read today.
+
+* Alternatives
+
+- /Keep ~lists.rs~ and test that it agrees with the parser./ The rules stay written twice, and each new element has to be added in both.
+- /Store the holding item on each ~Block~./ A block's position changes with every edit above it, so each edit would rewrite the blocks below.
+
+* Deleted
+
+~crates/text/src/lists.rs~, and ~shape~, ~list_span~ and ~ends_every_list~. The spike (~spike/parser-lists~) removes some 210 lines more than it adds. On 60,000 random notes it draws the same decorations and ticks every checkbox the same as ~main~. The random edits and the checkbox benchmark pass.
+
+* What a user notices
+
+Nothing. The map's line for the parser gains list nesting in the same pull request.

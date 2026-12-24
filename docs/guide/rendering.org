@@ -10,7 +10,7 @@ This page says how ~note-page~ lays out and draws an Org document.
 
 * Settings block
 
-- The settings block is the leading run of keywords at the top of a note. Only blank lines, comments, and a file property drawer may precede it, and ~#+call:~ ends it.
+- The settings block is the run of keywords at the top of a note. Blank lines and comments may stand between them, and those between the first and the last are part of it. Anything else ends it, ~#+call:~ too. Only blank lines, comments, and a file property drawer may precede it.
 - While the caret is away, the first ~#+title:~ renders as the page title and other settings render as rows with muted keys.
 
 * Blocks and inline styling

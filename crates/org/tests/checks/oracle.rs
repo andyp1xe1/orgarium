@@ -13,6 +13,14 @@ const CASES: &[(&str, &str, &str)] = &[
          headline\tTODO\t-\ta\tt\nheadline\t-\t-\t\t\nheadline\t-\t-\tx\tt\n",
     ),
     (
+        "a tag takes letters, marks and digits, and a footnote label Org's word characters",
+        "* Plan :नोट्स:\n* Half :½:\nSee this.[fn:नोट्स] [fn:📝] [fn:①]\n\n\
+         [fn:नोट्स] The note.\n\n[fn:a①] Text.\n",
+        "headline\t-\t-\tPlan\tनोट्स\nheadline\t-\t-\tHalf :½:\t\n\
+         footnote-reference\t[fn:नोट्स]\nfootnote-reference\t[fn:📝]\n\
+         footnote-definition\n",
+    ),
+    (
         "todo keys and logging",
         "#+TODO: TODO(t) WAIT(w@/!) | DONE(d!)\n* WAIT a\n* TODO b\n* DONE c\n",
         "headline\tWAIT\t-\ta\t\nheadline\tTODO\t-\tb\t\nheadline\tDONE\t-\tc\t\n",
@@ -385,9 +393,9 @@ const CASES: &[(&str, &str, &str)] = &[
         "",
     ),
     (
-        "a drawer name may hold combining marks",
-        ":नोट्स:\nx\n:END:\n:ที่อยู่:\ny\n:END:\n:cafe\u{301}:\nz\n:END:\n",
-        "drawer\ndrawer\ndrawer\n",
+        "a drawer name takes Org's word characters, combining marks and emoji among them",
+        ":नोट्स:\nx\n:END:\n:ที่อยู่:\ny\n:END:\n:cafe\u{301}:\nz\n:END:\n:📝:\nw\n:END:\n",
+        "drawer\ndrawer\ndrawer\ndrawer\n",
     ),
     (
         "a block in a footnote closes before two blank lines end it",

@@ -8,7 +8,6 @@ mod heading;
 mod indent;
 mod keep;
 mod links;
-mod lists;
 mod look;
 mod marks;
 mod objects;
@@ -168,7 +167,7 @@ impl Note {
             std::mem::take(&mut self.indents),
         );
         self.ids = vec![0; self.doc.blocks.len()];
-        self.read_indents(0..self.doc.blocks.len());
+        self.indents = indent::indents(&self.doc.blocks, org_syntax::Containers::default());
         let found = settings::run(&self.doc.blocks);
         let was_title = std::mem::replace(&mut self.settings_title, found.title);
         self.settings_read_to = found.reach;

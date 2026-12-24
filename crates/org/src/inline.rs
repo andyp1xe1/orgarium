@@ -1,5 +1,6 @@
 //! Rules follow `org-element.el`.
 use crate::closers::{MAX_DEPTH, Source, Text, work};
+use crate::lines::footnote_label_char;
 use crate::link::{angle, link, url};
 use crate::opaque;
 use org_model::{ATOM, Atom, AtomKind, Mark, MarkKind, MathDelim, Rich};
@@ -170,10 +171,7 @@ fn target(rest: &str) -> Option<Found> {
 fn footnote(src: &mut Source, i: usize) -> Option<Found> {
     let rest = &src.s[i..];
     let after = rest.strip_prefix("[fn:")?;
-    let label = after.len()
-        - after
-            .trim_start_matches(|c: char| c.is_alphanumeric() || "-_".contains(c))
-            .len();
+    let label = after.len() - after.trim_start_matches(footnote_label_char).len();
     work::add(label + 1);
     let inline = after[label..].starts_with(':');
     if !inline && (label == 0 || !after[label..].starts_with(']')) {

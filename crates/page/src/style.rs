@@ -41,11 +41,7 @@ pub fn quote_bg() -> Hsla {
 }
 
 pub fn quote_fill(shade: usize) -> Hsla {
-    let first = ui_kit::solid(quote_bg(), paper());
-    match shade {
-        0 => first,
-        _ => ui_kit::solid(quote_bg(), first),
-    }
+    theme::quote_fill(quote_bg(), paper(), shade)
 }
 pub fn chip() -> Hsla {
     theme::current().chip

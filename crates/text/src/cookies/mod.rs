@@ -4,10 +4,9 @@ use crate::Note;
 use crate::checkbox::Edit;
 use crate::edit::TextEditor;
 use crate::entry::{body_bounds, heading_level, parent_heading};
-use crate::lists::List;
 use org_model::{AtomKind, BlockKind, Document, DrawerBody, LiteralKind};
-use org_syntax::TodoKeywords;
 use org_syntax::spans::{Span, SpanKind, spans};
+use org_syntax::{List, TodoKeywords};
 use props::{has_word, inherited_cookie_data, local_cookie_data};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -99,14 +98,14 @@ fn scan_container(
     recursive: bool,
     edits: &mut Vec<Edit>,
 ) -> (usize, usize) {
-    let direct = note.direct_lists(blocks.clone());
+    let direct = org_syntax::lists(&note.doc().blocks, blocks.clone());
     let has_box: Vec<bool> = direct
         .lists
         .iter()
         .map(|l| {
             l.items
                 .iter()
-                .any(|(b, _, _)| box_mark(note, *b, overrides).is_some())
+                .any(|i| box_mark(note, i.block, overrides).is_some())
         })
         .collect();
     let mut total = direct.lists.iter().fold((0, 0), |acc, l| {
@@ -116,7 +115,7 @@ fn scan_container(
     let mut own_cookies = Vec::new();
     let mut j = blocks.start;
     while j < blocks.end {
-        let holder = direct.holder[j - blocks.start];
+        let holder = direct.holder(j);
         let contributes = holder.is_none_or(|(l, _)| !has_box[l]);
         match &note.doc().blocks[j].kind {
             BlockKind::Begin(_) => {
@@ -291,15 +290,10 @@ fn count_list(
     overrides: &HashMap<usize, char>,
     recursive: bool,
 ) -> (usize, usize) {
-    let blocks: Vec<usize> = match (parent, recursive) {
-        (Some(p), true) => list.descendants(p),
-        (Some(p), false) => list.children(Some(p)).collect(),
-        (None, true) => list.items.iter().map(|(b, _, _)| *b).collect(),
-        (None, false) => list.children(None).collect(),
-    };
+    let items = (list.under(parent)).filter(|i| recursive || i.parent == parent);
     let (mut on, mut all) = (0, 0);
-    for b in blocks {
-        if let Some(m) = box_mark(note, b, overrides) {
+    for i in items {
+        if let Some(m) = box_mark(note, i.block, overrides) {
             all += 1;
             if m == 'X' {
                 on += 1;
