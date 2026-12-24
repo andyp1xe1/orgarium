@@ -221,8 +221,11 @@ impl NoteDetails {
                 .or_else(|| self.scopes.get(&path).cloned());
             let live = live(&path, scope.as_ref(), &notebooks, cx);
             let uncovered = matches!(live, Live::Uncovered);
-            let (note, read) = self.known(&path, live);
             let gone = self.gone.contains(&path);
+            let (note, read) = match gone {
+                true => (NoteMeta::default(), true),
+                false => self.known(&path, live),
+            };
             let lookup = Lookup {
                 scope: listed.is_none() && (scope.is_none() || self.unplaced.contains(&path)),
                 meta: uncovered && !gone && (!read || self.stale.contains(&path)),
@@ -234,7 +237,7 @@ impl NoteDetails {
             let detail = Detail {
                 scope,
                 note,
-                read: read || gone,
+                read,
                 gone,
             };
             details.insert(path, detail);

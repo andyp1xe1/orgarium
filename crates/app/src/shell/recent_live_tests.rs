@@ -302,6 +302,9 @@ fn a_note_its_notebook_does_not_hold_is_read_from_disk_before_it_is_placed() {
     assert_eq!(kept, 3, "and the list keeps it");
     write(&a, "A again");
     changed_on_disk(&notebook, &a, &cx.cx);
+    let modified = runtime::modified(&a);
+    let path = a.clone();
+    tell(vec![FileNews::There { path, modified }], cx);
     assert_eq!(drawn(&frame, cx).len(), 3, "until it is back");
 }
 
