@@ -1,4 +1,5 @@
 //! As `org-element-headline-parser`.
+use crate::chars::alnum;
 use org_model::Heading;
 use std::ops::Range;
 
@@ -57,7 +58,7 @@ fn is_tags(token: &str) -> bool {
         && token.ends_with(':')
         && token[1..token.len() - 1]
             .split(':')
-            .all(|t| !t.is_empty() && t.chars().all(|c| c.is_alphanumeric() || "_@#%".contains(c)))
+            .all(|t| !t.is_empty() && t.chars().all(|c| alnum(c) || "_@#%".contains(c)))
 }
 
 pub fn unread(level: usize) -> Heading {

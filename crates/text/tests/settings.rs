@@ -10,19 +10,18 @@ fn settings_lines(text: &str) -> String {
     };
     let first = text[..r.start].matches('\n').count() + 1;
     let lines = text[r].split('\n').count();
-    let blank = |n: usize| {
-        text.split('\n')
-            .nth(n - 1)
-            .is_none_or(|l| l.trim().is_empty())
+    let blank_or_comment = |n: usize| {
+        (text.split('\n').nth(n - 1).map(str::trim))
+            .is_none_or(|l| l.is_empty() || l == "#" || l.starts_with("# "))
     };
     (first..first + lines)
-        .filter(|&n| !blank(n))
+        .filter(|&n| !blank_or_comment(n))
         .map(|n| n.to_string())
         .collect::<Vec<_>>()
         .join(" ")
 }
 
-const CASES: [&str; 18] = [
+const CASES: [&str; 28] = [
     "#+title: T\n#+NAME[x]: n\n| a |\n",
     "#+title: T\n#+caption[short caption]: Long\n#+author: Me\n",
     "#+title: T\n#+caption[short caption]: Long\n| a |\n",
@@ -41,6 +40,16 @@ const CASES: [&str; 18] = [
     ":PROPERTIES:\n  :ID: x\n:END:\n#+title: A\n",
     "# c\n:PROPERTIES:\n:ID: x\n:END:\n# d\n#+title: A\n",
     "Text\n#+title: T\n",
+    "#+title: T\n# c\n#+author: a\n",
+    "#+author: a\n# c\n#+title: T\n",
+    "#+title: T\n# c\nText\n#+author: a\n",
+    "#+title: T\n# c\n#+name: t\n| a |\n",
+    "#+title: T\n#+name: n\n# c\n#+author: a\n",
+    "#+title: T\n# c\n#+name: n\n#+results[a b]: r\n\nText\n",
+    "#+title: T\n\n# c\n\n  #\n\n#+author: a\n\n# d\n",
+    "#+title: T\n# c\n# d\n#+author: a\n",
+    "# c\n\n# d\n",
+    "#+title: T\n#+begin_comment\nc\n#+end_comment\n#+author: a\n",
 ];
 
 fn random_top(rng: &mut Rng) -> String {

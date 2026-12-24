@@ -1,3 +1,4 @@
+mod chars;
 mod closers;
 mod containers;
 mod ends;

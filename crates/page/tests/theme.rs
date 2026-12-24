@@ -1,14 +1,32 @@
-use note_page::theme::{HUES, Theme};
+use note_page::style::{quote_fill, selection_over};
+use note_page::theme::{HUES, Theme, with};
 use ui_kit::look::contrast;
 
-fn reads(theme: &Theme, name: &str) {
+fn reads(theme: &Theme, name: &str, shown: [f32; 2]) {
+    let mut grounds = vec![("paper", theme.paper), ("chip", theme.chip)];
+    let quotes = [
+        ("a quote", "the selection on a quote"),
+        ("a quote in a quote", "the selection on a quote in a quote"),
+    ];
+    for (shade, (quote, selected)) in quotes.into_iter().enumerate() {
+        let (fill, tint) = with(*theme, || {
+            let fill = quote_fill(shade);
+            (fill, selection_over(fill))
+        });
+        let (a, least) = (tint.a, shown[shade]);
+        assert!(
+            a >= least - 1e-4,
+            "{name}: {selected} is {a:.2} opaque, not {least:.2}"
+        );
+        grounds.extend([(quote, fill), (selected, ui_kit::solid(tint, fill))]);
+    }
     for (what, text) in [
         ("ink", theme.ink),
         ("muted", theme.muted),
         ("accent", theme.accent),
     ] {
-        for (on, ground) in [("paper", theme.paper), ("chip", theme.chip)] {
-            let c = contrast(text, ground);
+        for (on, ground) in &grounds {
+            let c = contrast(text, *ground);
             assert!(c >= 4.5, "{name}: {what} on {on} is {c:.2}:1");
         }
     }
@@ -21,9 +39,9 @@ fn reads(theme: &Theme, name: &str) {
 
 #[test]
 fn every_notebook_s_theme_reads_as_the_warm_one_does() {
-    reads(&Theme::warm(), "warm");
+    reads(&Theme::warm(), "warm", [0.15, 0.06]);
     for (name, hue) in HUES {
-        reads(&Theme::of_hue(hue), name);
+        reads(&Theme::of_hue(hue), name, [0.22, 0.15]);
     }
 }
 

@@ -49,15 +49,10 @@ pub fn comment(rest: &str) -> bool {
 
 /// As `org-drawer-regexp`: Org's word characters take in `$`, `%`, `'`, `-` and `_`.
 pub fn drawer_name(rest: &str) -> Option<&str> {
-    use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
     let rest = rest.strip_suffix('\r').unwrap_or(rest);
     let rest = rest.trim_end_matches([' ', '\t']);
     let inner = rest.strip_prefix(':')?.strip_suffix(':')?;
-    let word = |c: char| {
-        c.is_alphanumeric()
-            || matches!(c, '_' | '-' | '$' | '%' | '\'')
-            || c.general_category_group() == GeneralCategoryGroup::Mark
-    };
+    let word = |c: char| crate::chars::word(c) || matches!(c, '_' | '-');
     (!inner.is_empty() && inner.chars().all(word)).then_some(inner)
 }
 
@@ -195,8 +190,12 @@ pub fn list_marker(indent: &str, rest: &str) -> Option<Marker> {
 pub fn footnote_label(line: &str) -> Option<&str> {
     let label = line.strip_prefix("[fn:")?;
     let label = &label[..label.find(']')?];
-    let valid = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
-    (!label.is_empty() && label.chars().all(valid)).then_some(label)
+    (!label.is_empty() && label.chars().all(footnote_label_char)).then_some(label)
+}
+
+/// As in `org-footnote-re`.
+pub(crate) fn footnote_label_char(c: char) -> bool {
+    crate::chars::word(c) || c == '-' || c == '_'
 }
 
 pub fn starts_element(line: &str) -> bool {
@@ -241,7 +240,7 @@ mod tests {
         ] {
             assert!(super::drawer_name(name).is_some(), "{name}");
         }
-        for name in [":a b:", ":a+b:", "::", ":a.b:"] {
+        for name in [":a b:", ":a+b:", "::", ":a.b:", ":½:"] {
             assert!(super::drawer_name(name).is_none(), "{name}");
         }
     }

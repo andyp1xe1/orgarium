@@ -19,7 +19,6 @@ Each difference is a named exception in ~crates/org/tests/checks/exceptions.rs~ 
 - Objects nest at most 100 deep, and deeper contents are text. Org reads no object in a paragraph nested past ~max-lisp-eval-depth~.
 - Only a lower-case ~[fn:~ starts a footnote.
 - A radio target does not turn other text into links.
-- A comment ends the settings block. Org also reads keywords after a comment as the note's.
 - A checkbox toggles from any line of its item. Org toggles it only from the first line.
 
 * Choices where Org is unclear
