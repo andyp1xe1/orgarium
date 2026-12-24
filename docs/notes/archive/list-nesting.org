@@ -1,6 +1,6 @@
 #+title: List nesting in the parser
 
-Signed off 2026-12-23.
+Built in #315, archived 2026-12-24: its lasting rule is in [[file:../../architecture/map.org][the map]]; what follows is the note as signed off, kept for why the code has its shape.
 
 The first step of [[file:../org-quirks.org][Org quirks, a linter and a formatter]].
 
