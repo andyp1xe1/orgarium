@@ -208,7 +208,8 @@ impl Dashboard {
             TITLE => e.name().into(),
             NOTEBOOK => e.notebook.clone().into(),
             TAGS => Cell::Tags(e.note.tags.iter().map(|t| t.clone().into()).collect()),
-            _ => e.note
+            _ => e
+                .note
                 .modified
                 .map(|t| shown::modified(t, now))
                 .unwrap_or_default()
@@ -306,12 +307,7 @@ fn ready(entry: &HomeRow, column: usize) -> bool {
     }
 }
 
-fn compare(
-    snapshot: &HomeRows,
-    sort: Option<(usize, bool)>,
-    a: &PathBuf,
-    b: &PathBuf,
-) -> Ordering {
+fn compare(snapshot: &HomeRows, sort: Option<(usize, bool)>, a: &PathBuf, b: &PathBuf) -> Ordering {
     let (Some(a), Some(b)) = (snapshot.row(a), snapshot.row(b)) else {
         return a.cmp(b);
     };
@@ -320,9 +316,9 @@ fn compare(
     };
     let order = match column {
         TITLE => a.name().to_lowercase().cmp(&b.name().to_lowercase()),
-        MODIFIED => a.note.note.modified.cmp(&b.note.note.modified),
+        MODIFIED => a.note.modified.cmp(&b.note.modified),
         NOTEBOOK => a.notebook.to_lowercase().cmp(&b.notebook.to_lowercase()),
-        _ => a.note.note.tags.cmp(&b.note.note.tags),
+        _ => a.note.tags.cmp(&b.note.tags),
     };
     let order = if last_first { order.reverse() } else { order };
     order.then_with(|| a.path.cmp(&b.path))

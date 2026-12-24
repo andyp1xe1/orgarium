@@ -1,8 +1,6 @@
 use super::registry::{notebooks_holding, registry, store};
 use super::settings::{ConfigChanged, roots, settings};
-use gpui::{
-    App, AppContext, Context, Entity, EntityId, EventEmitter, Global, Subscription, Task,
-};
+use gpui::{App, AppContext, Context, Entity, EntityId, EventEmitter, Global, Subscription, Task};
 use notebook::{Entry, PathChange, Progress, Scope};
 use runtime::{
     Detail, Details, DetailsChanged, FileNews, FileWatch, IndexChanged, NoteMeta, Notebook,

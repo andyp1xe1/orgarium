@@ -8,10 +8,7 @@ use gpui::{App, Entity, TestAppContext, VisualTestContext, px, size};
 use notebook::{PathChange, Scope};
 use runtime::spine::Key;
 use runtime::test_support::IoPause;
-use runtime::{
-    CanonicalPath, FileNews, Notebook, NotebooksChanged, HomeChanged, HomeRow,
-    HomeRows, StoreEvent, WatchEvent,
-};
+use runtime::{CanonicalPath, FileNews, Notebook, NotebooksChanged, StoreEvent, WatchEvent};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -138,9 +135,7 @@ fn each_change_of_the_recent_notes_and_the_live_notebooks_tells_all_that_changed
     let app = app();
     list(&root, &notes.iter().collect::<Vec<_>>(), &app);
     app.run_until_parked();
-    let at = Rc::new(RefCell::new(
-        app.update(|cx| home_list(cx).read(cx).rows()),
-    ));
+    let at = Rc::new(RefCell::new(app.update(|cx| home_list(cx).read(cx).rows())));
     let scopes: Rc<RefCell<Vec<NotebooksChanged>>> = Rc::default();
     let (seen, told) = (Rc::clone(&at), Rc::clone(&scopes));
     app.update(|cx| {
@@ -419,7 +414,7 @@ fn a_recent_note_no_notebook_covers_follows_what_other_programs_do_to_its_file()
     let to = loose.join("c.org");
     fs::rename(&a, &to).unwrap();
     let from = a.clone();
-    let moved = |from, to: &PathBuf| FileNews::Moved {
+    let moved = |from: PathBuf, to: &PathBuf| FileNews::Moved {
         from,
         to: to.clone(),
     };
@@ -470,4 +465,86 @@ fn a_recent_note_no_notebook_covers_follows_what_other_programs_do_to_its_file()
     drop(pause);
     cx.run_until_parked();
     assert_eq!(drawn(&frame, cx), ["last", "b"]);
+}
+
+fn moved(from: &Path, to: &Path) -> FileNews {
+    FileNews::Moved {
+        from: from.to_path_buf(),
+        to: to.to_path_buf(),
+    }
+}
+
+#[test]
+fn a_note_known_gone_before_its_notebook_hears_of_it_stays_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let work = root.join("work");
+    let [a, b] = ["a", "b"].map(|n| write(&work.join(format!("{n}.org")), n));
+    let mut app = app();
+    list(&root, &[&a, &b], &app);
+    let notebook = app.update(|cx| acquire_notebook(Scope::Folder(work), cx));
+    let (frame, cx) = home(&mut app);
+    fs::remove_file(&a).unwrap();
+    tell(vec![FileNews::Gone(a.clone())], cx);
+    assert_eq!(drawn(&frame, cx), ["b"], "the notebook still lists it");
+    changed_on_disk(&notebook, &a, &cx.cx);
+    assert_eq!(drawn(&frame, cx), ["b"]);
+}
+
+#[test]
+fn a_look_at_the_files_while_they_are_read_reads_none_twice() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let a = write(&root.join("a.org"), "a");
+    let app = app();
+    let pause = IoPause::before();
+    list(&root, &[&a], &app);
+    app.run_until_parked();
+    let there = |modified| FileNews::There {
+        path: a.clone(),
+        modified,
+    };
+    let look = |modified| {
+        app.update(|cx| {
+            let news = vec![there(modified)];
+            note_details(cx).update(cx, |d, cx| d.on_files(news, cx))
+        });
+        pause.release();
+        app.run_until_parked();
+    };
+    look(runtime::modified(&a));
+    assert_eq!(pause.count(), 1, "the read saw what the look saw");
+    assert_eq!(app.update(|cx| entry(&a, cx).name()), "a");
+    look(Some(std::time::SystemTime::UNIX_EPOCH));
+    assert_eq!(pause.count(), 2, "another date is read again");
+}
+
+#[test]
+fn a_folder_renamed_outside_moves_its_notes_in_one_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let (old, new) = (root.join("old"), root.join("new"));
+    let notes = ["a.org", "b.org", "c.org"];
+    let paths = notes.map(|n| write(&old.join(n), n));
+    let app = app();
+    list(&root, &paths.iter().collect::<Vec<_>>(), &app);
+    app.run_until_parked();
+    let told: Rc<RefCell<Vec<HomeChanged>>> = Rc::default();
+    let seen = Rc::clone(&told);
+    app.update(|cx| {
+        cx.subscribe(&home_list(cx), move |_, e: &HomeChanged, _| {
+            seen.borrow_mut().push(e.clone())
+        })
+        .detach()
+    });
+    fs::rename(&old, &new).unwrap();
+    let news = notes.map(|n| moved(&old.join(n), &new.join(n))).to_vec();
+    app.update(|cx| note_details(cx).update(cx, |d, cx| d.on_files(news, cx)));
+    app.run_until_parked();
+    let moves = told.borrow().iter().filter(|e| !e.moved.is_empty()).count();
+    assert_eq!((moves, told.borrow()[0].moved.len()), (1, 3));
+    for change in told.borrow().iter() {
+        let rows = change.snapshot.rows();
+        assert_eq!(rows.iter().map(HomeRow::name).collect::<Vec<_>>(), notes);
+    }
 }
