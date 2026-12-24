@@ -321,7 +321,7 @@ fn compare(snapshot: &HomeRows, sort: Option<(usize, bool)>, a: &PathBuf, b: &Pa
         TITLE => a.name().to_lowercase().cmp(&b.name().to_lowercase()),
         MODIFIED => a.modified.cmp(&b.modified),
         NOTEBOOK => a.notebook.to_lowercase().cmp(&b.notebook.to_lowercase()),
-        _ => a.tags().cmp(&b.tags()),
+        _ => a.tags().cmp(b.tags()),
     };
     let order = if last_first { order.reverse() } else { order };
     order.then_with(|| a.path.cmp(&b.path))
