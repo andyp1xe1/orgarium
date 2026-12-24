@@ -85,9 +85,9 @@ fn by_path(snapshot: &HomeRows) -> BTreeMap<PathBuf, HomeRow> {
     entries.map(|e| (e.path.clone(), e.clone())).collect()
 }
 
-fn follow(change: PathChange, cx: &mut App) {
-    changed(change, cx);
+pub(super) fn follow(change: PathChange, cx: &mut App) {
     super::note_details::follow(change, cx);
+    changed(change, cx);
 }
 
 fn apply(at: &mut Arc<HomeRows>, change: &HomeChanged) {
@@ -95,7 +95,7 @@ fn apply(at: &mut Arc<HomeRows>, change: &HomeChanged) {
     let keys = (change.added.iter()).chain(&change.removed);
     let keys: Vec<_> = keys.chain(&change.updated).collect();
     for (from, to) in &change.moved {
-        assert!(change.removed.contains(from) && change.snapshot.row(to).is_some());
+        assert!(at.row(from).is_some() && change.snapshot.row(to).is_some());
     }
     let distinct: BTreeSet<_> = keys.iter().collect();
     assert_eq!(distinct.len(), keys.len(), "no path is in two of the lists");
@@ -212,7 +212,7 @@ fn a_notebook_that_opens_and_closes_over_a_recent_note_never_blanks_it_and_reads
     app.update(|cx| {
         cx.subscribe(&home_list(cx), |_, e: &HomeChanged, _| {
             let e = &e.snapshot.rows()[0];
-            assert!(e.read && e.note.title.is_some(), "never blank: {e:?}");
+            assert!(e.read && e.note.is_some(), "never blank: {e:?}");
         })
         .detach()
     });
@@ -273,7 +273,7 @@ fn a_note_its_notebook_does_not_hold_is_read_from_disk_before_it_is_placed() {
     let scope = Scope::Folder(work.clone());
     let notebook = app.update(|cx| acquire_notebook(scope, cx));
     let (frame, cx) = home(&mut app);
-    let date = cx.update(|_, cx| entry(&b, cx).note.modified);
+    let date = cx.update(|_, cx| entry(&b, cx).modified);
     assert!(date.is_some(), "a note that is not UTF-8 keeps its date");
     let list = frame.read_with(cx, |f, cx| match &f.shown {
         Shown::Dashboard(d) => d.read(cx).recent.clone(),

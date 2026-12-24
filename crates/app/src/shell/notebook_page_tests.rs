@@ -169,7 +169,7 @@ fn the_filter_keeps_notes_by_words_of_their_title_and_by_tag() {
         let mut n = read_note(path);
         n.title = title.into();
         n.tags = tags.iter().map(|t| t.to_string()).collect();
-        n
+        std::sync::Arc::new(n)
     };
     let plan = note(
         "/n/Quarterly planning.org",
@@ -200,7 +200,7 @@ fn rows_alike_in_what_they_sort_by_keep_one_order_by_path_read_or_not() {
     let same = |name: &str| {
         let mut n = read_note(&format!("/n/{name}.org"));
         n.title = "Same".into();
-        n
+        std::sync::Arc::new(n)
     };
     let (z, m) = (same("z"), same("m"));
     let a = notebook::Listed {

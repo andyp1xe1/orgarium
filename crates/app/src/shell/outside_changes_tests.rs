@@ -188,3 +188,66 @@ fn a_folder_renamed_outside_moves_its_notes_in_one_change() {
         assert_eq!(rows.iter().map(HomeRow::name).collect::<Vec<_>>(), notes);
     }
 }
+
+#[test]
+fn notes_that_swap_names_outside_all_follow() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let [a, b] = ["a", "b"].map(|n| write(&root.join(format!("{n}.org")), n));
+    let c = root.join("c.org");
+    let mut app = app();
+    list(&root, &[&a, &b], &app);
+    let (frame, cx) = home(&mut app);
+    cx.update(|_, cx| left(&canon(&a), 1, cx));
+    fs::rename(&b, &c).unwrap();
+    fs::rename(&a, &b).unwrap();
+    tell(vec![moved(&a, &b), moved(&b, &c)], cx);
+    assert_eq!(drawn(&frame, cx), ["a", "b"], "each keeps its row");
+    let recent = |cx: &mut gpui::VisualTestContext| {
+        let notes = cx.update(|_, cx| super::recent_notes::recent(cx).0);
+        let notes = notes.into_iter().map(|n| (n.path, n.caret));
+        notes.collect::<Vec<_>>()
+    };
+    assert_eq!(recent(cx), [(b.clone(), 1), (c.clone(), 0)]);
+    let d = root.join("d.org");
+    fs::rename(&b, &d).unwrap();
+    tell(vec![moved(&b, &d)], cx);
+    cx.update(|_, cx| left(&canon(&a), 5, cx));
+    assert_eq!(
+        recent(cx),
+        [(d.clone(), 5), (c, 0)],
+        "after a second rename"
+    );
+    write(&a, "made again");
+    super::recent_live_tests::saved(&a, &cx.cx);
+    cx.update(|_, cx| left(&canon(&a), 7, cx));
+    assert_eq!(
+        recent(cx)[0],
+        (a, 7),
+        "a save at the old name makes it a note"
+    );
+    assert_eq!(recent(cx)[1], (d, 5));
+}
+
+#[test]
+fn a_gone_note_stays_gone_when_the_app_renames_its_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let (old, new) = (root.join("old"), root.join("new"));
+    let [a, b] = ["a", "b"].map(|n| write(&old.join(format!("{n}.org")), n));
+    let mut app = app();
+    list(&root, &[&a, &b], &app);
+    let (frame, cx) = home(&mut app);
+    fs::remove_file(&a).unwrap();
+    tell(vec![FileNews::Gone(a)], cx);
+    fs::rename(&old, &new).unwrap();
+    cx.update(|_, cx| {
+        let change = notebook::PathChange::Moved {
+            from: &old,
+            to: &new,
+        };
+        super::recent_live_tests::follow(change, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(drawn(&frame, cx), ["b"]);
+}

@@ -3,9 +3,9 @@ use super::settings::{ConfigChanged, roots, settings};
 use gpui::{
     App, AppContext, Context, Entity, EntityId, EventEmitter, Global, Subscription, Task, Window,
 };
-use notebook::{Entry, PathChange, Progress, Scope};
+use notebook::{Entry, Note, PathChange, Progress, Scope};
 use runtime::{
-    Detail, Details, DetailsChanged, FileNews, FileWatch, IndexChanged, NoteMeta, Notebook,
+    Detail, Details, DetailsChanged, FileNews, FileWatch, IndexChanged, NoteRead, Notebook,
     NotebooksChanged, StoreEvent,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -22,10 +22,9 @@ pub(super) struct NoteDetails {
     watched: HashMap<EntityId, Subscription>,
     scopes: HashMap<PathBuf, Scope>,
     unplaced: HashSet<PathBuf>,
-    kept: HashMap<PathBuf, NoteMeta>,
+    kept: HashMap<PathBuf, Known>,
     stale: HashSet<PathBuf>,
     stale_since_asked: HashSet<PathBuf>,
-    seen: HashMap<PathBuf, Option<SystemTime>>,
     gone: HashSet<PathBuf>,
     moved: Vec<(PathBuf, PathBuf)>,
     reading: Option<Task<()>>,
@@ -41,10 +40,11 @@ struct Lookup {
     meta: bool,
 }
 
-type Found = (PathBuf, Option<Scope>, Option<Option<NoteMeta>>);
+type Found = (PathBuf, Option<Scope>, Option<NoteRead>);
+type Known = (Option<Arc<Note>>, Option<SystemTime>);
 
 enum Live {
-    Read(NoteMeta),
+    Read(Arc<Note>),
     Waiting(Option<SystemTime>),
     Uncovered,
 }
@@ -68,7 +68,6 @@ impl NoteDetails {
             kept: HashMap::new(),
             stale: HashSet::new(),
             stale_since_asked: HashSet::new(),
-            seen: HashMap::new(),
             gone: HashSet::new(),
             moved: Vec::new(),
             reading: None,
@@ -95,16 +94,16 @@ impl NoteDetails {
 
     pub(super) fn want(&mut self, wanted: BTreeSet<PathBuf>, cx: &mut Context<Self>) {
         if self.wanted != wanted {
-            self.set_wanted(wanted);
+            self.wanted = wanted;
+            self.ask_files();
             self.settle(cx);
         }
     }
 
-    fn set_wanted(&mut self, wanted: BTreeSet<PathBuf>) {
+    fn ask_files(&self) {
         if let Some((files, _)) = &self.files {
-            files.want(wanted.clone());
+            files.want(self.wanted.clone());
         }
-        self.wanted = wanted;
     }
 
     fn look(&self) {
@@ -114,15 +113,14 @@ impl NoteDetails {
     }
 
     pub(super) fn on_files(&mut self, news: Vec<FileNews>, cx: &mut Context<Self>) {
+        let mut moved = HashMap::new();
         for news in news {
             match news {
                 FileNews::There { path, modified } => {
                     self.gone.remove(&path);
-                    let known = (self.details.get(&path)).filter(|d| d.read && !d.gone);
-                    match known {
-                        Some(d) if d.note.modified != modified => self.mark_stale(&path),
-                        Some(_) => {}
-                        None => _ = self.seen.insert(path, modified),
+                    let known = self.details.get(&path).filter(|d| d.read && !d.gone);
+                    if known.is_some_and(|d| d.modified != modified) {
+                        self.mark_stale(&path);
                     }
                 }
                 FileNews::Changed(path) => self.mark_stale(&path),
@@ -130,11 +128,11 @@ impl NoteDetails {
                     self.kept.remove(&path);
                     self.gone.insert(path);
                 }
-                FileNews::Moved { from, to } => self.follow(PathChange::Moved {
-                    from: &from,
-                    to: &to,
-                }),
+                FileNews::Moved { from, to } => _ = moved.insert(from, to),
             }
+        }
+        if !moved.is_empty() {
+            self.follow(|path| Some(moved.get(path).cloned().unwrap_or_else(|| path.into())));
         }
         self.settle(cx);
     }
@@ -182,24 +180,27 @@ impl NoteDetails {
         }
     }
 
-    fn follow(&mut self, change: PathChange) {
-        let goes = |path: &Path| change.apply(path).is_none_or(|to| to != path);
+    fn follow(&mut self, to: impl Fn(&Path) -> Option<PathBuf>) {
+        let goes = |path: &Path| to(path).is_none_or(|to| to != path);
         let mut moved = Vec::new();
         for (from, detail) in self.details.iter().filter(|(p, _)| goes(p)) {
-            if let Some(to) = change.apply(from) {
-                let told = (detail.note.title.is_some()).then(|| detail.note.clone());
-                moved.push((from.clone(), to, self.kept.get(from).cloned().or(told)));
+            if let Some(to) = to(from) {
+                let known = (detail.read && !detail.gone).then(|| known_of(detail));
+                moved.push((from.clone(), to, known, detail.gone));
             }
         }
-        let wanted = self.wanted.iter().filter_map(|p| change.apply(p)).collect();
-        self.set_wanted(wanted);
+        self.wanted = self.wanted.iter().filter_map(|p| to(p)).collect();
+        self.ask_files();
         self.scopes.retain(|p, _| !goes(p));
         self.kept.retain(|p, _| !goes(p));
         self.gone.retain(|p| !goes(p));
-        for (from, to, note) in moved {
-            self.gone.remove(&to);
+        for (from, to, known, gone) in moved {
+            match gone {
+                true => _ = self.gone.insert(to.clone()),
+                false => _ = self.gone.remove(&to),
+            }
             self.mark_stale(&to);
-            self.kept.extend(note.map(|note| (to.clone(), note)));
+            self.kept.extend(known.map(|known| (to.clone(), known)));
             self.moved.push((from, to));
         }
     }
@@ -208,7 +209,6 @@ impl NoteDetails {
         let wanted = &self.wanted;
         self.scopes.retain(|p, _| wanted.contains(p));
         self.kept.retain(|p, _| wanted.contains(p));
-        self.seen.retain(|p, _| wanted.contains(p));
         for paths in [&mut self.stale, &mut self.unplaced, &mut self.gone] {
             paths.retain(|p| wanted.contains(p));
         }
@@ -224,8 +224,8 @@ impl NoteDetails {
             let live = live(&path, scope.as_ref(), &notebooks, cx);
             let uncovered = matches!(live, Live::Uncovered);
             let gone = self.gone.contains(&path);
-            let (note, read) = match gone {
-                true => (NoteMeta::default(), true),
+            let ((note, modified), read) = match gone {
+                true => ((None, None), true),
                 false => self.known(&path, live),
             };
             let lookup = Lookup {
@@ -239,6 +239,7 @@ impl NoteDetails {
             let detail = Detail {
                 scope,
                 note,
+                modified,
                 read,
                 gone,
             };
@@ -248,29 +249,23 @@ impl NoteDetails {
         self.look_up(lookups, roots, cx);
     }
 
-    fn known(&mut self, path: &Path, live: Live) -> (NoteMeta, bool) {
+    fn known(&mut self, path: &Path, live: Live) -> (Known, bool) {
         let modified = match live {
             Live::Read(note) => {
                 self.kept.remove(path);
-                return (note, true);
+                let modified = note.modified;
+                return ((Some(note), modified), true);
             }
             Live::Waiting(modified) => modified,
             Live::Uncovered => None,
         };
-        let told = || self.details.get(path).filter(|d| d.note.title.is_some());
-        let kept = (self.kept.get(path).cloned()).or_else(|| told().map(|d| d.note.clone()));
-        match kept {
-            Some(note) => {
-                self.kept.insert(path.to_path_buf(), note.clone());
-                (note, true)
-            }
-            None => (
-                NoteMeta {
-                    modified,
-                    ..Default::default()
-                },
-                false,
-            ),
+        let told = self.details.get(path).filter(|d| d.read && !d.gone);
+        if let Some(told) = told.filter(|_| !self.kept.contains_key(path)) {
+            self.kept.insert(path.to_path_buf(), known_of(told));
+        }
+        match self.kept.get(path) {
+            Some(known) => (known.clone(), true),
+            None => ((None, modified), false),
         }
     }
 
@@ -300,7 +295,7 @@ impl NoteDetails {
         let read = runtime::spawn_io(cx, move || {
             let read = |l: Lookup| {
                 let scope = l.scope.then(|| Scope::for_note(&l.path, &roots));
-                let meta = l.meta.then(|| runtime::read_note_meta(&l.path));
+                let meta = l.meta.then(|| runtime::read_one_note(&l.path));
                 (l.path, scope, meta)
             };
             lookups.into_iter().map(read).collect::<Vec<_>>()
@@ -324,22 +319,23 @@ impl NoteDetails {
             if !self.stale_since_asked.contains(&path) {
                 self.stale.remove(&path);
             }
-            match meta {
-                Some(meta) => {
-                    let seen = self.seen.remove(&path);
-                    if seen.is_some_and(|modified| modified != meta.modified) {
-                        self.stale.insert(path.clone());
-                    }
-                    self.kept.insert(path, meta);
-                }
-                None => {
+            let known = match meta {
+                NoteRead::Note(note) => (Some(Arc::clone(&note)), note.modified),
+                NoteRead::Unreadable(modified) => (None, modified),
+                NoteRead::Missing => {
                     self.look();
                     self.kept.entry(path).or_default();
+                    continue;
                 }
-            }
+            };
+            self.kept.insert(path, known);
         }
         self.settle(cx);
     }
+}
+
+fn known_of(detail: &Detail) -> Known {
+    (detail.note.clone(), detail.modified)
 }
 
 fn live(path: &Path, own: Option<&Scope>, notebooks: &[Entity<Notebook>], cx: &App) -> Live {
@@ -353,7 +349,7 @@ fn live(path: &Path, own: Option<&Scope>, notebooks: &[Entity<Notebook>], cx: &A
             continue;
         }
         let found = match snapshot.entry(path) {
-            Some(Entry::Read(note)) => return Live::Read(note.into()),
+            Some(Entry::Read(note)) => return Live::Read(Arc::clone(note)),
             Some(Entry::Unread(listed)) => Live::Waiting(listed.modified),
             None if snapshot.progress() == Progress::Read => continue,
             None => Live::Waiting(None),
@@ -393,7 +389,7 @@ pub(super) fn look_when_active<T: 'static>(
 
 pub(super) fn follow(change: PathChange, cx: &mut App) {
     note_details(cx).update(cx, |d, cx| {
-        d.follow(change);
+        d.follow(|path| change.apply(path));
         d.settle(cx);
     });
 }

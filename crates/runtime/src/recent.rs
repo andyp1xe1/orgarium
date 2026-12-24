@@ -41,8 +41,14 @@ impl RecentNotes {
     }
 
     pub fn changed(&mut self, change: notebook::PathChange) {
+        self.follow(|path| change.apply(path));
+    }
+
+    pub fn follow(&mut self, to: impl Fn(&Path) -> Option<PathBuf>) {
         let mut seen = HashSet::new();
-        (self.0).retain_mut(|n| change.follow(&mut n.path) && seen.insert(n.path.clone()));
+        (self.0).retain_mut(|n| {
+            to(&n.path).map(|to| n.path = to).is_some() && seen.insert(n.path.clone())
+        });
     }
 
     pub fn caret_of(&self, path: &Path) -> Option<usize> {
@@ -58,13 +64,13 @@ impl RecentList {
         &self.0
     }
 
-    pub fn changed_to(&self, next: Arc<Self>, moved: Vec<(PathBuf, PathBuf)>) -> RecentChanged {
+    pub fn changed_to(&self, next: Arc<Self>) -> RecentChanged {
         fn places(list: &RecentList) -> BTreeMap<&PathBuf, usize> {
             list.0.iter().zip(0..).collect()
         }
         let now = Arc::clone(&next);
         let (before, now) = (places(self), places(&now));
-        Changed::between(&before, &now, moved, next)
+        Changed::between(&before, &now, Vec::new(), next)
     }
 }
 

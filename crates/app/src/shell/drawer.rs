@@ -204,8 +204,8 @@ impl Frame {
 
     fn slide_to(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
         self.view_of(tab, window, cx);
-        if *tab == Key::Home {
-            super::note_details::look(cx);
+        if let Some(home) = self.drawer.view_of(tab).1 {
+            home.update(cx, |d, cx| d.shows(cx));
         }
         if self.drawer.shows() != tab {
             let spine = spine_tabs::spine(cx);

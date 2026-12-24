@@ -68,11 +68,10 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<Dashboard> {
-        if let Some(home) = &self.home {
-            home.update(cx, |d, cx| d.visited(cx));
-        }
         let made = || cx.new(|cx| Dashboard::new(window, cx));
-        self.home.get_or_insert_with(made).clone()
+        let home = self.home.get_or_insert_with(made).clone();
+        home.update(cx, |d, cx| d.visited(cx));
+        home
     }
 
     fn showing(shown: Shown, here: Screen, window: &mut Window, cx: &mut Context<Self>) -> Self {

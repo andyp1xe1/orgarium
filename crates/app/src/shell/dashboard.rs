@@ -182,6 +182,10 @@ impl Dashboard {
 
     pub(super) fn visited(&mut self, cx: &mut Context<Self>) {
         self.close_menu(cx);
+        self.shows(cx);
+    }
+
+    pub(super) fn shows(&mut self, cx: &mut Context<Self>) {
         super::note_details::look(cx);
         self.draw(cx);
     }
@@ -207,9 +211,8 @@ impl Dashboard {
         let cell = |e: &HomeRow, key: usize| match key {
             TITLE => e.name().into(),
             NOTEBOOK => e.notebook.clone().into(),
-            TAGS => Cell::Tags(e.note.tags.iter().map(|t| t.clone().into()).collect()),
+            TAGS => Cell::Tags(e.tags().iter().map(|t| t.clone().into()).collect()),
             _ => e
-                .note
                 .modified
                 .map(|t| shown::modified(t, now))
                 .unwrap_or_default()
@@ -302,7 +305,7 @@ fn bar(title: &'static str, button: ui_kit::Button) -> impl IntoElement {
 fn ready(entry: &HomeRow, column: usize) -> bool {
     match column {
         NOTEBOOK => entry.scope.is_some(),
-        MODIFIED => entry.read || entry.note.modified.is_some(),
+        MODIFIED => entry.read || entry.modified.is_some(),
         _ => entry.read,
     }
 }
@@ -316,9 +319,9 @@ fn compare(snapshot: &HomeRows, sort: Option<(usize, bool)>, a: &PathBuf, b: &Pa
     };
     let order = match column {
         TITLE => a.name().to_lowercase().cmp(&b.name().to_lowercase()),
-        MODIFIED => a.note.modified.cmp(&b.note.modified),
+        MODIFIED => a.modified.cmp(&b.modified),
         NOTEBOOK => a.notebook.to_lowercase().cmp(&b.notebook.to_lowercase()),
-        _ => a.note.tags.cmp(&b.note.tags),
+        _ => a.tags().cmp(&b.tags()),
     };
     let order = if last_first { order.reverse() } else { order };
     order.then_with(|| a.path.cmp(&b.path))

@@ -56,20 +56,20 @@ async fn run(
     let mut files = Files::default();
     while let Ok(first) = asked.recv().await {
         files.hear(first);
-        for last in [false, true] {
+        loop {
             while let Ok(more) = asked.try_recv() {
                 files.hear(more);
             }
             let news;
             (files, news) = unblock(&bg, move || {
-                let news = files.news(last);
+                let news = files.news();
                 (files, news)
             })
             .await;
             if !news.is_empty() && send.send(news).await.is_err() {
                 return;
             }
-            if !files.missing {
+            if files.missing.is_empty() {
                 break;
             }
             bg.timer(GONE_GRACE).await;
@@ -129,7 +129,7 @@ struct Files {
     wanted: BTreeSet<PathBuf>,
     seen: BTreeMap<PathBuf, Option<Stamp>>,
     folders: BTreeMap<PathBuf, Stamp>,
-    missing: bool,
+    missing: BTreeSet<PathBuf>,
 }
 
 impl Files {
@@ -139,27 +139,28 @@ impl Files {
         }
     }
 
-    fn news(&mut self, last: bool) -> Vec<FileNews> {
-        self.missing = false;
+    fn news(&mut self) -> Vec<FileNews> {
+        self.missing.retain(|p| self.wanted.contains(p));
         self.seen.retain(|p, _| self.wanted.contains(p));
         let wanted = &self.wanted;
         (self.folders).retain(|dir, _| wanted.iter().any(|p| p.starts_with(dir)));
         let wanted: Vec<PathBuf> = self.wanted.iter().cloned().collect();
-        let news = wanted.into_iter().filter_map(|p| self.look(p, last));
+        let news = wanted.into_iter().filter_map(|p| self.look(p));
         news.collect()
     }
 
-    fn look(&mut self, path: PathBuf, last: bool) -> Option<FileNews> {
+    fn look(&mut self, path: PathBuf) -> Option<FileNews> {
         let now = Stamp::file(&path);
         if now.is_none() && !is_gone(&path) && !path.is_dir() {
             return None;
         }
         let before = self.seen.get(&path).copied();
+        let waited = self.missing.remove(&path);
         if before == Some(now) {
             return None;
         }
-        if now.is_none() && !last && before.flatten().is_some() {
-            self.missing = true;
+        if now.is_none() && before.flatten().is_some() && !waited {
+            self.missing.insert(path);
             return None;
         }
         self.seen.insert(path.clone(), now);

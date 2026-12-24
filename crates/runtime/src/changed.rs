@@ -1,6 +1,7 @@
 use crate::details::Details;
 use crate::recent::RecentList;
 use notebook::{Index, Scope};
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -25,22 +26,21 @@ impl<K, S> Changed<K, S> {
 }
 
 impl<K: Clone + Ord, S> Changed<K, S> {
-    pub fn between<V: PartialEq>(
-        before: &BTreeMap<&K, V>,
-        now: &BTreeMap<&K, V>,
+    pub fn between<Q: Borrow<K> + Ord, V: PartialEq>(
+        before: &BTreeMap<Q, V>,
+        now: &BTreeMap<Q, V>,
         mut moved: Vec<(K, K)>,
         snapshot: S,
     ) -> Self {
-        let not_in = |keys: &BTreeMap<&K, V>, other: &BTreeMap<&K, V>| {
-            let left = keys.keys().filter(|k| !other.contains_key(*k));
-            left.map(|k| K::clone(k)).collect::<Vec<K>>()
+        let not_in = |keys: &BTreeMap<Q, V>, other: &BTreeMap<Q, V>| {
+            let left = keys.keys().map(Q::borrow);
+            left.filter(|k| !other.contains_key(*k)).cloned().collect()
         };
         let (added, removed) = (not_in(now, before), not_in(before, now));
-        let other = now
-            .iter()
-            .filter(|(k, v)| before.get(*k).is_some_and(|b| b != *v));
-        let updated = other.map(|(k, _)| K::clone(k)).collect();
-        moved.retain(|(from, to)| removed.contains(from) && now.contains_key(to));
+        let other =
+            (now.iter()).filter(|(k, v)| before.get::<K>((*k).borrow()).is_some_and(|b| b != *v));
+        let updated = other.map(|(k, _)| k.borrow().clone()).collect();
+        moved.retain(|(from, to)| before.contains_key(from) && now.contains_key(to));
         Self {
             added,
             removed,

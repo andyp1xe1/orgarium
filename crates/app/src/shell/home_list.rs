@@ -3,11 +3,12 @@ use super::recent_notes::{Recent, recent_notes};
 use super::settings::{ConfigChanged, names, settings};
 use super::shown;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Global, Subscription};
-use notebook::Scope;
-use runtime::{Changed, DetailsChanged, NoteMeta, RecentChanged};
+use notebook::{Note, Scope};
+use runtime::{Changed, DetailsChanged, RecentChanged};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 const SHOWN: usize = 12;
 
@@ -19,14 +20,19 @@ pub(super) struct HomeRow {
     pub rank: usize,
     pub scope: Option<Scope>,
     pub notebook: String,
-    pub note: NoteMeta,
+    pub note: Option<Arc<Note>>,
+    pub modified: Option<SystemTime>,
     pub read: bool,
 }
 
 impl HomeRow {
     pub fn name(&self) -> String {
         let stem = || notebook::stem(&self.path);
-        self.note.title.clone().unwrap_or_else(stem)
+        self.note.as_ref().map_or_else(stem, |n| n.title.clone())
+    }
+
+    pub fn tags(&self) -> &[String] {
+        self.note.as_ref().map_or(&[], |n| &n.tags)
     }
 }
 
@@ -67,8 +73,8 @@ impl HomeList {
     fn new(cx: &mut Context<Self>) -> Self {
         let (recent, details) = (recent_notes(cx), note_details(cx));
         let _events = [
-            cx.subscribe(&recent, |h, _, e: &RecentChanged, cx| {
-                h.join(e.moved.clone(), cx)
+            cx.subscribe(&recent, |h, _, _: &RecentChanged, cx| {
+                h.join(Vec::new(), cx)
             }),
             cx.subscribe(&details, |h, _, e: &DetailsChanged, cx| {
                 h.join(e.moved.clone(), cx)
@@ -115,6 +121,7 @@ impl HomeList {
                 notebook: detail.scope.as_ref().map(place).unwrap_or_default(),
                 scope: detail.scope,
                 note: detail.note,
+                modified: detail.modified,
                 read: detail.read,
             }
         };

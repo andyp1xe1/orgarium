@@ -23,8 +23,8 @@ fn setup() -> Setup {
     };
     let modified = crate::modified(&a);
     let path = a.clone();
-    assert_eq!(files.news(true), [FileNews::There { path, modified }]);
-    assert_eq!(files.news(true), [], "nothing changed");
+    assert_eq!(files.news(), [FileNews::There { path, modified }]);
+    assert_eq!(files.news(), [], "nothing changed");
     Setup {
         root,
         folder,
@@ -139,19 +139,23 @@ fn a_look_tells_what_became_of_a_file() {
     for (what, act, news) in cases {
         let mut s = setup();
         act(&s);
-        let first = s.files.news(false);
-        assert_eq!(first.is_empty(), s.files.missing, "{what}: one lost waits");
+        let first = s.files.news();
+        assert_eq!(
+            first.is_empty(),
+            !s.files.missing.is_empty(),
+            "{what}: one lost waits"
+        );
         if !first.is_empty() {
             assert_eq!(first, news(&s), "{what}");
             continue;
         }
-        assert_eq!(s.files.news(true), news(&s), "{what}");
+        assert_eq!(s.files.news(), news(&s), "{what}");
         if s.a.is_dir() {
             fs::remove_dir(&s.a).unwrap();
         }
         fs::create_dir_all(&s.folder).unwrap();
         fs::write(&s.a, "back").unwrap();
-        let back = s.files.news(true);
+        let back = s.files.news();
         let there = matches!(&back[..], [FileNews::There { path, .. }] if *path == s.a);
         assert!(there, "{what}, then written again: {back:?}");
     }
@@ -160,4 +164,19 @@ fn a_look_tells_what_became_of_a_file() {
 fn to(s: &Setup, to: PathBuf) -> Vec<FileNews> {
     let from = s.a.clone();
     vec![FileNews::Moved { from, to }]
+}
+
+#[test]
+fn each_lost_file_waits_for_itself() {
+    let mut s = setup();
+    let b = s.folder.join("other.org");
+    s.files.wanted.insert(b.clone());
+    s.files.news();
+    fs::remove_file(&s.a).unwrap();
+    assert_eq!(s.files.news(), []);
+    fs::remove_file(&b).unwrap();
+    assert_eq!(s.files.news(), [FileNews::Gone(s.a.clone())]);
+    fs::write(&b, "saved").unwrap();
+    assert_eq!(s.files.news(), [FileNews::Changed(b)]);
+    assert!(s.files.missing.is_empty());
 }

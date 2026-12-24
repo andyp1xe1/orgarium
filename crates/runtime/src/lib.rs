@@ -28,7 +28,7 @@ pub use config::{
     Config, ConfigFile, Look, Nested, Problem, Query, Removal, Sources, Tab, nested, resolve_folder,
 };
 pub use copy::{Copied, Links, copy_as, copy_free, new_ids};
-pub use details::{Detail, Details, NoteMeta, read_note_meta};
+pub use details::{Detail, Details, NoteRead, read_one_note};
 pub use file_watch::{FileNews, FileWatch};
 pub use files::{
     check_free, clash_on_disk, create_empty_note, create_folder, create_named_note,

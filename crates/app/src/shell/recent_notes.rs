@@ -1,8 +1,9 @@
-use super::note_details::{NoteDetails, note_details};
+use super::note_details::{self, NoteDetails, note_details};
+use super::registry::store;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Global, Subscription, Task};
 use notebook::PathChange;
 use runtime::{
-    CanonicalPath, DetailsChanged, RecentChanged, RecentList, RecentNotes, RecentWriter,
+    CanonicalPath, DetailsChanged, RecentChanged, RecentList, RecentNotes, RecentWriter, StoreEvent,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -17,7 +18,7 @@ pub(super) struct Recent {
     writer: Option<RecentWriter>,
     list: Arc<RecentList>,
     renamed: HashMap<PathBuf, PathBuf>,
-    _details: Subscription,
+    _events: [Subscription; 2],
 }
 
 impl EventEmitter<RecentChanged> for Recent {}
@@ -29,9 +30,16 @@ impl Recent {
             writer: None,
             list: Arc::default(),
             renamed: HashMap::new(),
-            _details: cx.subscribe(details, |r, _, e: &DetailsChanged, cx| {
-                r.on_renamed(&e.moved, cx)
-            }),
+            _events: [
+                cx.subscribe(details, |r, _, e: &DetailsChanged, cx| {
+                    r.on_renamed(&e.moved, cx)
+                }),
+                cx.subscribe(&store(cx), |r, _, e: &StoreEvent, _| {
+                    if let StoreEvent::Saved { path, .. } = e {
+                        r.renamed.remove(path.as_path());
+                    }
+                }),
+            ],
         }
     }
 
@@ -40,25 +48,15 @@ impl Recent {
     }
 
     fn edit(&mut self, edit: impl FnOnce(&mut RecentNotes), cx: &mut Context<Self>) {
-        self.edit_moving(edit, Vec::new(), cx);
-    }
-
-    fn edit_moving(
-        &mut self,
-        edit: impl FnOnce(&mut RecentNotes),
-        moved: Vec<(PathBuf, PathBuf)>,
-        cx: &mut Context<Self>,
-    ) {
         edit(&mut self.notes);
         if let Some(writer) = self.writer.as_mut() {
             writer.enqueue(self.notes.0.clone(), cx.background_executor());
         }
-        self.publish(moved, cx);
+        self.publish(cx);
     }
 
-    fn publish(&mut self, moved: Vec<(PathBuf, PathBuf)>, cx: &mut Context<Self>) {
-        let next = Arc::new(RecentList::from(&self.notes));
-        let changed = self.list.changed_to(next, moved);
+    fn publish(&mut self, cx: &mut Context<Self>) {
+        let changed = (self.list).changed_to(Arc::new(RecentList::from(&self.notes)));
         if !changed.is_empty() {
             self.list = Arc::clone(&changed.snapshot);
             cx.emit(changed);
@@ -67,25 +65,19 @@ impl Recent {
 
     fn change(&mut self, change: PathChange, cx: &mut Context<Self>) {
         self.renamed.retain(|_, to| change.follow(to));
-        let paths = self.list.paths().iter();
-        let moved = paths.filter_map(|p| Some((p.clone(), change.apply(p)?)));
-        let moved = moved.filter(|(from, to)| from != to).collect();
-        self.edit_moving(|notes| notes.changed(change), moved, cx);
+        self.edit(|notes| notes.changed(change), cx);
     }
 
     fn on_renamed(&mut self, moved: &[(PathBuf, PathBuf)], cx: &mut Context<Self>) {
         let listed = |from: &PathBuf| self.list.paths().contains(from);
-        let moved: Vec<_> = (moved.iter()).filter(|(f, _)| listed(f)).cloned().collect();
+        let moved: HashMap<_, _> = (moved.iter()).filter(|(f, _)| listed(f)).cloned().collect();
         if moved.is_empty() {
             return;
         }
-        self.renamed.extend(moved.iter().cloned());
-        let follow = |notes: &mut RecentNotes| {
-            for (from, to) in &moved {
-                notes.changed(PathChange::Moved { from, to });
-            }
-        };
-        self.edit_moving(follow, moved.clone(), cx);
+        let to = |path: &Path| moved.get(path).cloned().unwrap_or_else(|| path.into());
+        self.renamed.values_mut().for_each(|at| *at = to(at));
+        self.renamed.extend(moved.clone());
+        self.edit(|notes| notes.follow(|path| Some(to(path))), cx);
     }
 }
 
@@ -121,7 +113,7 @@ fn read_recent_in(file: PathBuf) -> (RecentNotes, Option<RecentWriter>) {
 pub fn set_recent(recent: (RecentNotes, Option<RecentWriter>), cx: &mut App) {
     recent_notes(cx).update(cx, |r, cx| {
         (r.notes, r.writer) = recent;
-        r.publish(Vec::new(), cx);
+        r.publish(cx);
     });
 }
 
@@ -143,6 +135,7 @@ pub(super) fn opened(path: &CanonicalPath, caret: usize, cx: &mut App) {
         r.renamed.remove(path.as_path());
         r.edit(|notes| notes.opened(path.as_path(), caret), cx);
     });
+    note_details::look(cx);
 }
 
 pub(super) fn left(path: &CanonicalPath, caret: usize, cx: &mut App) {

@@ -407,8 +407,8 @@ pub(super) fn trash_path(root: PathBuf, path: PathBuf, cx: &mut App) -> Task<Res
 }
 
 fn paths_changed(change: PathChange, root: &Path, cx: &mut App) {
-    changed(change, cx);
     super::note_details::follow(change, cx);
+    changed(change, cx);
     super::paste::follow(change, cx);
     for frame in frames(cx) {
         let _ = frame.update(cx, |f, window, cx| {
