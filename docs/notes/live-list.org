@@ -87,17 +87,16 @@ impl<K: Eq + Hash + Clone> LiveOrder<K> {
 // runtime/src/recent.rs
 pub struct RecentList(Vec<PathBuf>); // paths(), newest first
 // runtime/src/details.rs
+pub struct NoteMeta { pub title: Option<String>, pub tags: Vec<String>, pub modified: Option<SystemTime> }
 pub struct Detail {
-    pub scope: Option<Scope>,   // None until known
-    pub title: Option<String>,
-    pub tags: Vec<String>,
-    pub modified: Option<SystemTime>,
-    pub read: bool,             // as Entry::Read and Entry::Unread
+    pub scope: Option<Scope>, // None until known
+    pub note: NoteMeta,
+    pub read: bool,           // as Entry::Read and Entry::Unread
     pub gone: bool,
 }
-pub type Details = BTreeMap<PathBuf, Detail>;
+pub struct Details(BTreeMap<PathBuf, Detail>); // get(&Path)
 // app/src/shell/home_list.rs
-pub struct HomeRow { path, rank, scope, notebook, title, tags, modified, read }
+pub struct HomeRow { path, rank, scope, notebook, note: NoteMeta, read }
 pub struct HomeRows(Vec<HomeRow>); // rows(), row(&Path)
 #+end_src
 
