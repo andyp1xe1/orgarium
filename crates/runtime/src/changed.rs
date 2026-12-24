@@ -25,7 +25,6 @@ impl<K, S> Changed<K, S> {
 }
 
 impl<K: Clone + Ord, S> Changed<K, S> {
-    /// `moved` keeps only the pairs that left and arrived.
     pub fn between<V: PartialEq>(
         before: &BTreeMap<&K, V>,
         now: &BTreeMap<&K, V>,
@@ -41,7 +40,7 @@ impl<K: Clone + Ord, S> Changed<K, S> {
             .iter()
             .filter(|(k, v)| before.get(*k).is_some_and(|b| b != *v));
         let updated = other.map(|(k, _)| K::clone(k)).collect();
-        moved.retain(|(from, to)| removed.contains(from) && added.contains(to));
+        moved.retain(|(from, to)| removed.contains(from) && now.contains_key(to));
         Self {
             added,
             removed,

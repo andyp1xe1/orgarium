@@ -95,7 +95,7 @@ fn apply(at: &mut Arc<HomeRows>, change: &HomeChanged) {
     let keys = (change.added.iter()).chain(&change.removed);
     let keys: Vec<_> = keys.chain(&change.updated).collect();
     for (from, to) in &change.moved {
-        assert!(change.removed.contains(from) && change.added.contains(to));
+        assert!(change.removed.contains(from) && change.snapshot.row(to).is_some());
     }
     let distinct: BTreeSet<_> = keys.iter().collect();
     assert_eq!(distinct.len(), keys.len(), "no path is in two of the lists");
@@ -520,6 +520,22 @@ fn a_look_at_the_files_while_they_are_read_reads_none_twice() {
     assert_eq!(app.update(|cx| entry(&a, cx).name()), "a");
     look(Some(std::time::SystemTime::UNIX_EPOCH));
     assert_eq!(pause.count(), 2, "another date is read again");
+}
+
+#[test]
+fn a_note_renamed_over_another_takes_its_place_in_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let [a, b, c] = ["a", "b", "c"].map(|n| write(&root.join(format!("{n}.org")), n));
+    let mut app = app();
+    list(&root, &[&a, &b, &c], &app);
+    let (frame, cx) = home(&mut app);
+    fs::rename(&c, &a).unwrap();
+    tell(vec![moved(&c, &a)], cx);
+    assert_eq!(drawn(&frame, cx), ["c", "b"]);
+    let notes = cx.update(|_, cx| super::recent_notes::recent(cx).0);
+    let paths: Vec<_> = notes.into_iter().map(|n| n.path).collect();
+    assert_eq!(paths, [a, b]);
 }
 
 #[test]
