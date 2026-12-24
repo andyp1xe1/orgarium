@@ -1,5 +1,4 @@
 use crate::changed::{Changed, DetailsChanged};
-use crate::io::{is_gone, modified};
 use notebook::{Note, Scope};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -34,23 +33,5 @@ impl Details {
     pub fn changed_to(&self, next: Arc<Self>, moved: Vec<(PathBuf, PathBuf)>) -> DetailsChanged {
         let now = Arc::clone(&next);
         Changed::between(&self.0, &now.0, moved, next)
-    }
-}
-
-pub enum NoteRead {
-    Note(Arc<Note>),
-    Unreadable(Option<SystemTime>),
-    Missing,
-}
-
-pub fn read_one_note(path: &Path) -> NoteRead {
-    let read = notebook::read_text(path).ok().and_then(|(text, modified)| {
-        let notes = notebook::notes_read(&org_syntax::parse(&text), path, modified);
-        notes.into_iter().next()
-    });
-    match read {
-        Some(note) => NoteRead::Note(Arc::new(note)),
-        None if is_gone(path) => NoteRead::Missing,
-        None => NoteRead::Unreadable(modified(path)),
     }
 }

@@ -3,12 +3,12 @@ mod config;
 mod copy;
 mod details;
 mod entries;
-mod file_watch;
 mod files;
 mod instance;
 mod io;
 mod live_index;
 mod moves;
+mod note_files;
 mod note_state;
 mod notebook;
 mod path;
@@ -28,8 +28,7 @@ pub use config::{
     Config, ConfigFile, Look, Nested, Problem, Query, Removal, Sources, Tab, nested, resolve_folder,
 };
 pub use copy::{Copied, Links, copy_as, copy_free, new_ids};
-pub use details::{Detail, Details, NoteRead, read_one_note};
-pub use file_watch::{FileNews, FileWatch};
+pub use details::{Detail, Details};
 pub use files::{
     check_free, clash_on_disk, create_empty_note, create_folder, create_named_note,
     create_untitled_note, move_free, remove_empty_folder, rename_no_overwrite,
@@ -41,6 +40,7 @@ pub use io::{
     read_existing, read_note, spawn_io, unblock, write_state,
 };
 pub use moves::{Kind, Lands, Move, MovePath, Moving, check_move, check_move_path};
+pub use note_files::{Ask, GONE_GRACE, Looked, NoteFiles};
 pub use note_state::{
     DiskState, Effect, Input, IoOutcome, IoSlot, NoteState, Phase, SaveError, SaveMode,
 };

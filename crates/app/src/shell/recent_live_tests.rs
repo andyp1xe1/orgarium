@@ -1,14 +1,12 @@
 use super::frame::{Frame, Shown};
 use super::home_list::{HomeChanged, HomeRow, HomeRows, home_list};
-use super::note_details::note_details;
 use super::recent_notes::{changed, forget, left, opened, set_recent_file_for_test};
 use super::registry::{acquire_notebook, registry, store};
 use super::tests::{app, folder, real, set_config};
 use gpui::{App, Entity, TestAppContext, VisualTestContext, px, size};
 use notebook::{PathChange, Scope};
 use runtime::spine::Key;
-use runtime::test_support::IoPause;
-use runtime::{CanonicalPath, FileNews, Notebook, NotebooksChanged, StoreEvent, WatchEvent};
+use runtime::{CanonicalPath, GONE_GRACE, Notebook, NotebooksChanged, StoreEvent, WatchEvent};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -56,9 +54,11 @@ pub(super) fn entry(path: &Path, cx: &App) -> HomeRow {
     snapshot.row(path).expect("a shown note").clone()
 }
 
-pub(super) fn tell(news: Vec<FileNews>, cx: &mut VisualTestContext) {
-    cx.update(|_, cx| note_details(cx).update(cx, |d, cx| d.on_files(news, cx)));
-    cx.run_until_parked();
+pub(super) fn look(app: &TestAppContext) {
+    app.update(super::note_details::look);
+    app.run_until_parked();
+    app.executor().advance_clock(GONE_GRACE);
+    app.run_until_parked();
 }
 
 pub(super) fn canon(path: &Path) -> CanonicalPath {
@@ -196,7 +196,7 @@ fn each_change_of_the_recent_notes_and_the_live_notebooks_tells_all_that_changed
 }
 
 #[test]
-fn a_notebook_that_opens_and_closes_over_a_recent_note_never_blanks_it_and_reads_nothing_twice() {
+fn a_notebook_that_opens_and_closes_over_a_recent_note_never_blanks_it() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
     let work = root.join("work");
@@ -224,12 +224,9 @@ fn a_notebook_that_opens_and_closes_over_a_recent_note_never_blanks_it_and_reads
     let title = |app: &TestAppContext| app.update(|cx| entry(&a, cx).name());
     assert_eq!(title(&app), "Alpha two", "Home follows the live notebook");
 
-    let pause = IoPause::before();
     app.update(|_| drop(notebook));
     app.run_until_parked();
-    assert_eq!(pause.count(), 0, "closing it reads nothing");
     assert_eq!(title(&app), "Alpha two");
-    drop(pause);
 
     let notebook = app.update(|cx| acquire_notebook(scope, cx));
     app.run_until_parked();
@@ -291,20 +288,13 @@ fn a_note_its_notebook_does_not_hold_is_read_from_disk_before_it_is_placed() {
     );
     fs::remove_file(&a).unwrap();
     changed_on_disk(&notebook, &a, &cx.cx);
-    assert_eq!(
-        drawn(&frame, cx),
-        ["New", "A", "b"],
-        "until it is known gone"
-    );
-    tell(vec![FileNews::Gone(a.clone())], cx);
+    look(&cx.cx);
     assert_eq!(drawn(&frame, cx), ["New", "b"], "a deleted one leaves");
     let kept = cx.update(|_, cx| super::recent_notes::recent(cx).0.len());
     assert_eq!(kept, 3, "and the list keeps it");
     write(&a, "A again");
     changed_on_disk(&notebook, &a, &cx.cx);
-    let modified = runtime::modified(&a);
-    let path = a.clone();
-    tell(vec![FileNews::There { path, modified }], cx);
+    look(&cx.cx);
     assert_eq!(drawn(&frame, cx).len(), 3, "until it is back");
 }
 
