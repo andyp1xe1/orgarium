@@ -1,0 +1,106 @@
+#+title: Who says what is wrong in a note
+
+Org accepts any text. What does not fit its syntax is a paragraph, with no word about it. This note says how the app tells a writer what went wrong: which part finds it, which part guesses at a fix, and what the page shows meanwhile. [[file:./org-quirks.org][Org quirks]] lists 56 real cases and which part finds each.
+
+* The design
+
+The parser knows what Org's syntax asks for, so it says where a note falls short of it. No list of mistakes is needed for that. The linter only guesses at what was meant.
+
+| Job | What it knows | Example | Where |
+|-----+---------------+---------+-------|
+| Parser | what the syntax asks for | ~#+begin_quote~ needs an ~#+end_quote~ | ~org-syntax~ |
+| Checker | what things mean, and the other notes | a link to a heading that is not there, a Friday called ~Mon~ | later; across notes, the notebook's index |
+| Linter | what people usually mean | ~* todo buy milk~ probably means ~TODO~ | ~org-lint~ |
+| Formatter | how a note should look | a table's columns line up | ~org-lint~ |
+
+The parser and the checker state facts. The linter can be wrong, so a writer can turn its hints off.
+
+** Problems
+
+The parser asks of each line whether it is a heading, a drawer, a block, and so on. Each question has three answers: no, whole, or unfinished. Unfinished means that the line starts like a block and the rest is not there. Reading a note uses only the whole ones, and everything else is text, as in Org.
+
+~problems(blocks)~ asks the same questions again and returns the unfinished ones: where, what was expected, and what was found. One set of tests serves both, so no rule is written twice. Reading and typing do no extra work, and nothing is stored on a block.
+
+| Starts like | Needs |
+|-------------+-------|
+| ~#+begin~ | a kind, and its own end line before a heading, its footnote or its item ends |
+| ~#+end~ | a block of that kind to close, and nothing after it |
+| ~:NAME:~ | an ~:END:~ |
+| ~:END:~ | a drawer to close |
+| ~:PROPERTIES:~ | a place right under a heading or its dates, or at the top of the file, and only ~:KEY: value~ lines |
+| ~SCHEDULED:~, ~DEADLINE:~, ~CLOSED:~ | a place right under a heading, capitals, and a date of the right kind |
+| ~CLOCK:~ | an inactive date or a duration |
+| ~- [~, one sign and ~]~ | that sign to be a space, ~X~ or ~-~ |
+| a table row with \vert- | only dashes and ~+~ |
+| ~#+name:~, ~#+caption:~ | something right below to name |
+| ~#+tblfm:~ | a table right above |
+| ~#+word~ | a colon after it |
+| ~%%(~ | to stand at the start of its line |
+
+A problem is not an error in the note. Org reads the text, the note always opens, and a note about Org's syntax may hold a ~#+begin_src~ on purpose. It is a quiet mark that can be ignored.
+
+A problem that hangs on another waits for it. ~#+begin:~ with no name and no end line is asked for its kind first, because the end line depends on the kind. Problems that have nothing to do with each other all show at once.
+
+** How far a check looks
+
+A question starts at a line, but its answer may need more than that line. Each reach has one place that already holds what it needs:
+
+| Looks at | Example | Who answers, and from what |
+|----------+---------+----------------------------|
+| the line | ~SCHEDULED:~ with no date | the parser, from the line |
+| the lines around it | no end line, a drawer in the wrong place | the parser, from what is open there, the block before, and a search ahead (~Containers~, ~Place~, ~Ends~) |
+| text inside a paragraph, over its lines | a link with no ~]]~ | the inline parser, from the whole paragraph |
+| the whole note | a footnote with no text, the same ~:ID:~ twice | the checker, from the parsed note |
+| other notes | a link to a note that is not there | the checker, from the notebook's index |
+
+The parser stops at structure: whether a thing is whole. As soon as an answer needs two finished things compared, such as a reference and its footnote, the note has to be read first, so it is the checker's. It runs after the parser on the same snapshot and never changes how the note is read. A check over other notes waits until the index has read them all, because a note not read yet is not a missing note.
+
+** What the page shows meanwhile
+
+Finding a problem and choosing what the page shows until it is fixed are two decisions. The page shows Org's reading. We read a case our own way when all three hold:
+
+1. It is clear what was meant.
+2. A fix makes Org read the same.
+3. The problem is always reported, because until the fix Emacs reads the note differently, and our commands write by our reading.
+
+~- [x]~ is such a case: a ticked box to us, no box to Org, and ~- [X]~ is the fix (quirk #4). Each further case is decided by itself. A heading line inside a closed code block (quirk #1) is the likely next one.
+
+Where Org drops text or contradicts itself, we keep plain text: a ~[#A]~ inside a title, a lower-case ~scheduled:~, ~:a::b:~, an impossible date, a label holding ~]]~. Subscripts are not read, a box toggles from any line of its item, tags keep their column, and removing a middle date keeps a space. [[file:../guide/org-parity.org][About Org parity]] has the general rules.
+
+** The linter, the fixes and the formatter
+
+~lint(&Note)~ returns one list of findings: the parser's problems put into words, and the linter's hints. Each has a range, a message, and the fixes to choose from. ~format(&Note)~ returns edits. Both only read the note. ~org-lint~ stands on ~org-text~, so typing can never come to depend on it.
+
+The parser says what is missing. A fix that has to guess is the linter's. For a ~* two~ line inside a code block, the parser expected ~#+end_src~ before that heading, and the linter offers a comma that makes the line code. A fix leaves its problem solved in one step. For ~#+begin:~ to ~#+end:~ with no name, it offers a quote or an example and changes both lines. It does not offer to add a name, because Org empties a named ~#+begin:~ block each time it updates it.
+
+- *SAFE:* changes neither the content nor how Org reads it. Only the formatter applies these unasked, when it is asked to format.
+- *OFFERED:* changes content, or guesses. The writer accepts each one.
+- *WARNING ONLY:* no fix is clear.
+
+The app passes the edits to ~TextEditor::apply_edits~, which makes them one undo step. The language server sends them to its editor, and the command writes the file. The rest of the spike's ~org-tools~ (outline, folds, the link at a place, code actions) goes into ~org-lsp~, its only user.
+
+In the app, "Format note" is a command. It does not format on save: that would change files opened for something else, and fill the diffs of notes kept in git. Linting runs in the background after a pause, on a snapshot of the note, and a result for an older revision is dropped.
+
+** How we test it
+
+- *Problems:* a test builds each construct whole and takes away each thing it needs. The whole one has no problem, and each broken one has one, at that place.
+- *Our own readings:* where our reading of a random note differs from Org's, the note has a problem there or the case is a named exception in ~exceptions.rs~.
+- *Fixes:* after a fix its problem is gone, and Org reads the text as the construct that was meant.
+- *Hints:* each has a test for its false alarm as well as for its catch.
+- *Formatting:* Org reads every formatted note as it did before.
+
+* What to build first
+
+1. *Problems of blocks and drawers:* no kind, no end line, an end line with nothing to close. ~unclosed~, which says what cut a block and where its end line is, becomes part of ~problems~. The comma for a heading line in a block becomes a fix for one of them.
+2. *Problems of the other lines* in the table above.
+3. *Hints*, starting with a TODO word in the wrong case (quirk #56). ~* done deal~ and ~* next steps~ really are titles, so this is never more than a hint.
+4. *The formatter:* align tables, close a row's last cell, and trim spaces after an end line. It leaves alone any table with a row like ~|-5|10|~.
+5. *"Format note" and the marks in the app*, then the language server and the command.
+
+Links, dates and priorities inside a line come later, because half-written ones are more often meant. So does the checker.
+
+* Other shapes
+
+- *A linter with a rule for each known mistake.* It finds only what is on its list, and each rule tests again what the parser has just tested.
+- *The parser records problems while it reads.* That costs work on every key, and a record on a block would make an unchanged block look changed to ~reparse.rs::same_ids~ and be laid out again.
+- *A parser with simpler nesting rules, and a checker that knows Org's.* The rules would move and not go: some 78 lines (the ends of footnotes and items in ~ends.rs~, ~text_column~, ~:END:~ drawers, ~star_bullet~), needed to say that Org reads the text differently. Commands would write by a structure Emacs does not see, in cases nobody chose one by one.
