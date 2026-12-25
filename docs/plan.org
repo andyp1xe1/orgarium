@@ -441,12 +441,12 @@ Only if item 8's watcher is too slow after a ~git switch~.
 :ID: followup-one-home-two-views
 :END:
 
-** TODO [#B] A linter and a formatter for Org's quirks                :followup:
+** DOING [#B] A linter and a formatter for Org's quirks                :followup:
 :PROPERTIES:
 :ID: followup-quirk-audit
-:ISSUES: [[https://github.com/andyp1xe1/orgarium/issues/308][#308]]
+:BRANCH: org-lint
 :PR: [[https://github.com/andyp1xe1/orgarium/pull/277][#277]]
 :NOTES: docs/notes/org-quirks.org docs/notes/archive/list-nesting.org
 :END:
 
-Next is ~org-lint~ with its first rules, as the note orders them.
+~org-lint~ starts with a heading line inside a block. The other first rules follow, as the note orders them.

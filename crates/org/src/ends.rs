@@ -1,7 +1,7 @@
 use crate::closers::work;
 use crate::containers::{Containers, text_column};
 use crate::lines::{
-    Opener, blank, drawer_end, footnote_label, heading, latex_end, opener, split_indent,
+    Opener, blank, block_end, drawer_end, footnote_label, heading, latex_end, opener, split_indent,
     without_newline,
 };
 use std::collections::HashMap;
@@ -54,12 +54,7 @@ impl<'l, 'a> Ends<'l, 'a> {
             Opener::Dynamic => scan(lines, known, i + 1, |k| {
                 rest(k).to_ascii_lowercase().starts_with("#+end:")
             }),
-            Opener::Block(name) => {
-                let end = format!("#+end_{name}");
-                scan(lines, known, i + 1, |k| {
-                    (rest(k).trim_end_matches([' ', '\t', '\r'])).eq_ignore_ascii_case(&end)
-                })
-            }
+            Opener::Block(name) => scan(lines, known, i + 1, |k| block_end(lines[k], name)),
             Opener::Latex(name) => scan(lines, known, i, |k| {
                 latex_end(without_newline(lines[k]), name)
             }),

@@ -105,6 +105,12 @@ pub fn opener(rest: &str) -> Option<Opener<'_>> {
     Some(Opener::Block(name.to_ascii_lowercase()))
 }
 
+pub fn block_end(line: &str, name: &str) -> bool {
+    let rest = split_indent(line).1.trim_end_matches([' ', '\t', '\r']);
+    let head = rest.get(..6).unwrap_or_default();
+    head.eq_ignore_ascii_case("#+end_") && rest[6..].eq_ignore_ascii_case(name)
+}
+
 pub fn drawer_end(line: &str) -> bool {
     drawer_name(split_indent(line).1).is_some_and(|name| name.eq_ignore_ascii_case("end"))
 }

@@ -63,7 +63,7 @@ fuzz:
 # (docs/dev/development.org says how to get it).
 test-org:
 	@test -f "$$ORG_LISP/org.el" || { echo 'Set ORG_LISP to the lisp folder of Org 9.8.13 (docs/dev/development.org).' >&2; exit 1; }
-	cargo test -p org-syntax -p org-text --all-features --locked --no-fail-fast -- --ignored emacs_
+	cargo test -p org-syntax -p org-text -p org-lint --all-features --locked --no-fail-fast -- --ignored emacs_
 
 # The opt-in checks over the folders in NOTES_CORPUS.
 test-corpus:

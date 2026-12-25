@@ -4411,6 +4411,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "org-lint"
+version = "0.2.0"
+dependencies = [
+ "org-model",
+ "org-syntax",
+ "org-text",
+ "testkit",
+]
+
+[[package]]
 name = "org-model"
 version = "0.2.0"
 dependencies = [
