@@ -13,6 +13,8 @@ use toml_edit::DocumentMut;
 pub use model::{Config, Look, Problem, Query, Removal, Sources, Tab};
 pub use nest::{Nested, nested, resolve_folder};
 
+const MAX_LINKS: usize = 40;
+
 #[derive(Clone, Debug)]
 pub struct ConfigFile {
     pub path: PathBuf,
@@ -53,7 +55,19 @@ impl ConfigFile {
     }
 
     fn write(&self, doc: &DocumentMut) -> io::Result<()> {
-        write_state(&self.path, doc.to_string().as_bytes())
+        write_state(&self.leads_to(), doc.to_string().as_bytes())
+    }
+
+    /// The file itself when `path` is a link, whether or not it exists.
+    fn leads_to(&self) -> PathBuf {
+        let mut path = self.path.clone();
+        for _ in 0..MAX_LINKS {
+            let Ok(to) = fs::read_link(&path) else {
+                break;
+            };
+            path = path.parent().unwrap_or(Path::new("")).join(to);
+        }
+        path
     }
 
     fn expand(&self, path: &str) -> PathBuf {

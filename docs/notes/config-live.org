@@ -1,6 +1,6 @@
 #+title: The config followed live (4c)
 
-Draft, 2026-12-25.
+Signed off 2026-12-25.
 
 Covers [[https://github.com/andyp1xe1/orgarium/issues/245][#245]], [[https://github.com/andyp1xe1/orgarium/issues/246][#246]] and the config half of [[https://github.com/andyp1xe1/orgarium/issues/220][#220]]. It builds on item 2 ([[file:./archive/config-owner.org][config-owner.org]]), which gave the config its owner and its readers.
 

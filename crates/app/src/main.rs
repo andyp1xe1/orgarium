@@ -103,7 +103,7 @@ fn main() {
     let (watched, failed) = (status.clone(), status.clone());
     app.run(move |cx: &mut App| {
         shell::ui_state::load(config.as_ref(), cx);
-        init_with_config(config, cx);
+        init_with_config(config, runtime::ConfigFile::user(), cx);
         ui_kit::prompt::install(|_| note_page::style::palette(), cx);
         shell::set_recent(recent, cx);
         shell::watch_exit_status(watched, cx);
@@ -226,11 +226,15 @@ fn open_dashboard(cx: &mut App) -> bool {
 
 #[cfg(test)]
 fn init(cx: &mut App) {
-    init_with_config(None, cx);
+    init_with_config(None, None, cx);
 }
 
-fn init_with_config(config: Option<runtime::Config>, cx: &mut App) {
-    shell::init_store(config, cx);
+fn init_with_config(
+    config: Option<runtime::Config>,
+    file: Option<runtime::ConfigFile>,
+    cx: &mut App,
+) {
+    shell::init_store(config, file, cx);
     note_page::init(cx);
     let m = if cfg!(target_os = "macos") {
         "cmd"

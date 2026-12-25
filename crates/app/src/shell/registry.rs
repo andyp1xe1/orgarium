@@ -11,7 +11,7 @@ use gpui::{
     WeakEntity, WindowHandle,
 };
 use notebook::Scope;
-use runtime::{CanonicalPath, DocumentStore, Notebook, NotebooksChanged};
+use runtime::{CanonicalPath, Config, ConfigFile, DocumentStore, Notebook, NotebooksChanged};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -88,11 +88,16 @@ pub fn store(cx: &App) -> Entity<DocumentStore> {
     cx.global::<Store>().0.clone()
 }
 
-pub fn init_store(config: Option<runtime::Config>, cx: &mut App) {
-    init_runtime(cx, true, config);
+pub fn init_store(config: Option<Config>, file: Option<ConfigFile>, cx: &mut App) {
+    init_runtime(cx, true, config, file);
 }
 
-pub(super) fn init_runtime(cx: &mut App, use_os_watcher: bool, config: Option<runtime::Config>) {
+pub(super) fn init_runtime(
+    cx: &mut App,
+    use_os_watcher: bool,
+    config: Option<Config>,
+    file: Option<ConfigFile>,
+) {
     if cx.try_global::<Store>().is_none() {
         let store = cx.new(|_| DocumentStore::new());
         cx.set_global(Store(store));
@@ -108,7 +113,7 @@ pub(super) fn init_runtime(cx: &mut App, use_os_watcher: bool, config: Option<ru
         let registry = cx.new(|_| NotebookRegistry::default());
         cx.set_global(Registry(registry));
     }
-    if let Some(settings) = super::settings::Settings::init(config, cx) {
+    if let Some(settings) = super::settings::Settings::init(config, file, cx) {
         super::ui_state::subscribe(&settings, cx);
         super::paste::subscribe(&settings, cx);
     }

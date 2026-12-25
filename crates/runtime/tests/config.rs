@@ -333,3 +333,28 @@ fn a_home_folder_not_in_utf8_still_writes_folders_under_it_as_tilde() {
     let refused = file.add_notebook(&away).unwrap_err();
     assert_eq!(refused.kind(), ErrorKind::InvalidInput);
 }
+
+#[cfg(unix)]
+#[test]
+fn an_edit_to_a_linked_config_changes_the_file_it_leads_to_and_keeps_the_link() {
+    use std::os::unix::fs::symlink;
+    for exists in [true, false] {
+        let (dir, file) = setup();
+        let kept = under(dir.path(), "dotfiles/orgarium.toml");
+        fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        fs::create_dir_all(file.path.parent().unwrap()).unwrap();
+        if exists {
+            fs::write(&kept, "# mine\n").unwrap();
+        }
+        let between = kept.with_file_name("link.toml");
+        symlink("orgarium.toml", &between).unwrap();
+        symlink(&between, &file.path).unwrap();
+        file.add_notebook(&dir.path().join("notes")).unwrap();
+        for link in [&file.path, &between] {
+            assert!(fs::symlink_metadata(link).unwrap().is_symlink());
+        }
+        let text = fs::read_to_string(&kept).unwrap();
+        assert_eq!(text.contains("# mine"), exists);
+        assert_eq!(listed(&file), [dir.path().join("notes")]);
+    }
+}

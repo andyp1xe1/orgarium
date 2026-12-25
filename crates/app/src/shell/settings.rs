@@ -1,16 +1,26 @@
-use gpui::{App, AppContext, Context, Entity, EventEmitter, Global};
+use super::notebooks::read_config_in;
+use gpui::{App, AppContext, AsyncApp, Context, Entity, EventEmitter, Global, Task, WeakEntity};
 use runtime::spine::{Key, Tab};
 use runtime::{Config, ConfigFile};
 use std::collections::{BTreeSet, HashMap};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 struct Held(Entity<Settings>);
 impl Global for Held {}
 
+type Answer = Box<dyn FnOnce() + Send>;
+type Edit = Box<dyn FnOnce(&ConfigFile) -> Answer + Send>;
+
 pub(super) struct Settings {
     config: Arc<Config>,
-    file: Option<ConfigFile>,
+    file: Option<FileTask>,
+}
+
+struct FileTask {
+    edits: async_channel::Sender<Edit>,
+    _task: Task<()>,
 }
 
 #[derive(Clone, Debug)]
@@ -68,13 +78,22 @@ impl ConfigChanged {
 }
 
 impl Settings {
-    pub(super) fn init(config: Option<Config>, cx: &mut App) -> Option<Entity<Settings>> {
+    pub(super) fn init(
+        config: Option<Config>,
+        file: Option<ConfigFile>,
+        cx: &mut App,
+    ) -> Option<Entity<Settings>> {
         if cx.try_global::<Held>().is_some() {
             return None;
         }
-        let entity = cx.new(|_| Settings {
+        let entity = cx.new(|cx| Settings {
             config: Arc::new(config.unwrap_or_default()),
-            file: None,
+            file: file.map(|file| {
+                let (edits, asked) = async_channel::unbounded();
+                let run = async move |this, cx: &mut AsyncApp| run(this, file, asked, cx).await;
+                let _task = cx.spawn(run);
+                FileTask { edits, _task }
+            }),
         });
         cx.set_global(Held(entity.clone()));
         Some(entity)
@@ -88,6 +107,53 @@ impl Settings {
         let before = std::mem::replace(&mut self.config, Arc::clone(&now));
         cx.emit(ConfigChanged::new(before, now));
     }
+}
+
+async fn run(
+    this: WeakEntity<Settings>,
+    file: ConfigFile,
+    asked: async_channel::Receiver<Edit>,
+    cx: &mut AsyncApp,
+) {
+    let bg = cx.background_executor().clone();
+    while let Ok(edit) = asked.recv().await {
+        let file = file.clone();
+        let turn = move || (edit(&file), read_config_in(Some(file)));
+        let (answer, config) = runtime::unblock(&bg, turn).await;
+        if let Some(config) = config
+            && this.update(cx, |s, cx| s.set(config, cx)).is_err()
+        {
+            return;
+        }
+        answer();
+    }
+}
+
+/// Runs after every edit asked for before it, and answers once the config it leaves is set.
+pub(super) fn edit<T: Send + 'static>(
+    change: impl FnOnce(&ConfigFile) -> io::Result<T> + Send + 'static,
+    cx: &App,
+) -> Task<Result<T, String>> {
+    let (done, answered) = async_channel::bounded(1);
+    let edit: Edit = Box::new(move |file| {
+        let result = change(file).map_err(|e| e.to_string());
+        Box::new(move || _ = done.try_send(result))
+    });
+    let held = cx.try_global::<Held>();
+    let file = held.and_then(|h| h.0.read(cx).file.as_ref());
+    if file.is_none_or(|f| f.edits.try_send(edit).is_err()) {
+        return Task::ready(Err("no folder for config.toml".into()));
+    }
+    cx.background_spawn(async move {
+        let gone = |_| Err("config.toml was not changed".into());
+        answered.recv().await.unwrap_or_else(gone)
+    })
+}
+
+/// Ends once every edit asked for so far is written.
+pub(super) fn flush(cx: &App) -> Task<()> {
+    let written = edit(|_| Ok(()), cx);
+    cx.background_spawn(async move { _ = written.await })
 }
 
 pub(super) fn roots_differ(a: &Config, b: &Config) -> bool {
@@ -117,18 +183,4 @@ pub(super) fn names(cx: &App) -> HashMap<PathBuf, String> {
         .iter()
         .filter_map(|t| Some((t.root()?.to_path_buf(), t.look().name.clone()?)));
     named.collect()
-}
-
-pub(super) fn config_file(cx: &App) -> Option<ConfigFile> {
-    let given = cx
-        .try_global::<Held>()
-        .and_then(|h| h.0.read(cx).file.clone());
-    given.or_else(ConfigFile::user)
-}
-
-#[cfg(test)]
-pub(super) fn set_config_file_for_test(file: ConfigFile, cx: &mut App) {
-    if let Some(entity) = cx.try_global::<Held>().map(|h| h.0.clone()) {
-        entity.update(cx, |s, _| s.file = Some(file));
-    }
 }

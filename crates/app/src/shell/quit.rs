@@ -167,6 +167,7 @@ fn start_quit(ask: Ask, status: i32, cx: &mut App) {
         if let Some(written) = cx.update(flush_recent) {
             written.await;
         }
+        cx.update(|cx| super::settings::flush(cx)).await;
         cx.update(|cx| finish_quit(status, cx));
     });
     match notebooks_mut(cx) {

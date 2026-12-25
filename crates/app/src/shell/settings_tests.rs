@@ -1,7 +1,7 @@
 use super::frame::{Frame, Shown};
-use super::registry::live_notebook;
-use super::settings::{config, roots, set_config_file_for_test};
-use super::tests::{app, close_windows, folder, real, set_config};
+use super::registry::{live_notebook, quit_count_for_test};
+use super::settings::{config, roots};
+use super::tests::{app, app_with, close_windows, folder, real, set_config};
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext, WindowHandle, px, size};
 use notebook::Scope;
 use runtime::spine::Key;
@@ -78,10 +78,9 @@ fn check_remove_notebook(is_repo: bool) {
         home: Some(root.clone()),
     };
     file.add_notebook(&work).unwrap();
-    let app = app();
+    let app = app_with(Some(file.clone()));
     app.update(|cx| {
         crate::init(cx);
-        set_config_file_for_test(file.clone(), cx);
         let cfg = super::notebooks::read_config_in(Some(file.clone())).unwrap();
         set_config(cfg, cx);
     });
@@ -481,4 +480,41 @@ fn held_clip_is_let_go_only_when_its_listed_notebook_is_removed() {
     assert!(tree.read_with(cx, |t, cx| t.can_paste(&repo, cx)));
     apply(&[], cx);
     assert!(!tree.read_with(cx, |t, cx| t.can_paste(&repo, cx)));
+}
+
+#[test]
+fn config_edits_asked_for_at_once_all_land_in_order_and_before_a_quit() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let folders = ["a", "b", "c"].map(|n| root.join(n));
+    for f in &folders {
+        fs::create_dir_all(f).unwrap();
+    }
+    let [a, b, c] = folders;
+    let file = ConfigFile {
+        path: root.join("config.toml"),
+        home: Some(root.clone()),
+    };
+    file.add_notebook(&a).unwrap();
+    let app = app_with(Some(file.clone()));
+    app.update(crate::init);
+    let pause = IoPause::before();
+    let tasks = app.update(|cx| {
+        drop(super::notebooks::list_folder(b.clone(), cx));
+        let added = super::notebooks::list_folder(c.clone(), cx);
+        let removed = super::notebooks::unlist(a.clone(), cx);
+        super::registry::request_quit(cx);
+        (added, removed)
+    });
+    app.run_until_parked();
+    let quits = |app: &TestAppContext| app.update(|cx| quit_count_for_test(cx));
+    assert_eq!(quits(&app), 0, "quit waits for the edits");
+    pause.disarm();
+    drop(pause);
+    app.run_until_parked();
+    assert!(tasks.0.is_ready() && tasks.1.is_ready());
+    assert_eq!(quits(&app), 1);
+    let written = file.load().unwrap();
+    assert_eq!(written.notebooks().collect::<Vec<_>>(), [&b, &c]);
+    assert_eq!(app.update(|cx| roots(cx)), [b, c]);
 }
