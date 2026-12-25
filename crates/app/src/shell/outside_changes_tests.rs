@@ -180,6 +180,9 @@ fn a_gone_note_stays_gone_when_the_app_renames_its_folder() {
     let (frame, cx) = home(&mut app);
     fs::remove_file(&a).unwrap();
     look(&cx.cx);
+    let pause = IoPause::after_commit();
+    cx.update(|_, cx| super::note_details::look(cx));
+    cx.run_until_parked();
     fs::rename(&old, &new).unwrap();
     cx.update(|_, cx| {
         let change = PathChange::Moved {
@@ -189,6 +192,10 @@ fn a_gone_note_stays_gone_when_the_app_renames_its_folder() {
         follow(change, cx)
     });
     assert_eq!(drawn(&frame, cx), ["b"]);
+    pause.release();
+    cx.run_until_parked();
+    assert_eq!(drawn(&frame, cx), ["b"], "the look from before the rename");
+    drop(pause);
     cx.run_until_parked();
     assert_eq!(drawn(&frame, cx), ["b"]);
 }

@@ -45,7 +45,12 @@ impl NoteDetails {
                     d.settle(cx);
                 }
             }),
-            cx.subscribe(&registry, |d, _, _: &NotebooksChanged, cx| d.settle(cx)),
+            cx.subscribe(&registry, |d, _, _: &NotebooksChanged, cx| {
+                if d.details.iter().any(|(_, detail)| detail.gone) {
+                    d.look(cx);
+                }
+                d.settle(cx);
+            }),
             cx.subscribe(&store(cx), |d, _, e: &StoreEvent, cx| {
                 if let StoreEvent::Saved { path, .. } = e
                     && d.files.get(path.as_path()).is_some_and(|f| f.read)
@@ -119,6 +124,7 @@ impl NoteDetails {
             .filter_map(|p| change.apply(p))
             .collect();
         self.files.follow(|path| change.apply(path));
+        self.looking = None;
         self.look(cx);
         self.settle(cx);
     }

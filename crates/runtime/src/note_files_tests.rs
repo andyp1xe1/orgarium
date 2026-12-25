@@ -219,3 +219,14 @@ fn a_covered_file_is_not_read_until_it_is_uncovered() {
     s.look();
     assert_eq!(s.title(&b).as_deref(), Some("other"));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_is_no_regular_one_is_never_read() {
+    let mut s = setup();
+    let device = PathBuf::from("/dev/zero");
+    s.ask.wanted.insert(device.clone());
+    s.look();
+    let detail = s.files.get(&device).unwrap();
+    assert!(detail.read && !detail.gone && detail.note.is_none());
+}

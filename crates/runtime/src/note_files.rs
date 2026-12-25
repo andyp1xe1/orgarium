@@ -41,7 +41,7 @@ impl NoteFiles {
     }
 
     pub fn read_again(&mut self, path: &Path) {
-        if let Some(file) = self.files.get_mut(path).filter(|f| !f.detail.gone) {
+        if let Some(file) = self.files.get_mut(path) {
             file.detail.read = false;
         }
     }
@@ -133,7 +133,8 @@ impl NoteFiles {
                 ..Default::default()
             };
         }
-        let note = notebook::read_text(path).ok().and_then(|(text, modified)| {
+        let text = stamp.and_then(|_| notebook::read_text(path).ok());
+        let note = text.and_then(|(text, modified)| {
             let notes = notebook::notes_read(&org_syntax::parse(&text), path, modified);
             notes.into_iter().next().map(Arc::new)
         });
