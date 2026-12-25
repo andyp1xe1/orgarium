@@ -87,8 +87,11 @@ pub(crate) fn indent_x(decos: &[Deco]) -> Option<Pixels> {
         Indent {
             items: 0,
             columns: 0,
+            ..
         } => None,
-        Indent { items: 0, columns } => Some(px(columns as f32 * 9.)),
+        Indent {
+            items: 0, columns, ..
+        } => Some(px(columns as f32 * 9.)),
         Indent { items, .. } => Some(px(ITEM_INDENT * items as f32)),
     }
 }

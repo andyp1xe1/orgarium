@@ -180,7 +180,7 @@ impl TextPage {
 }
 
 impl TextPage {
-    pub fn face_at(&self, at: usize) -> Option<(String, Pixels)> {
+    fn run_at(&self, at: usize) -> Option<(&crate::layout::Block, usize, gpui::TextRun)> {
         let b = self.layout.blocks.iter().find(|b| b.source.contains(&at))?;
         let d = b.to_shown(at);
         let ctx = crate::runs::PillCtx {
@@ -189,15 +189,25 @@ impl TextPage {
         };
         let runs = crate::runs::runs(&b.shown, &b.style, ctx);
         let mut end = 0;
-        let run = runs.iter().find(|r| {
+        let run = runs.into_iter().find(|r| {
             end += r.len;
             d < end
         })?;
+        Some((b, d, run))
+    }
+
+    pub fn face_at(&self, at: usize) -> Option<(String, Pixels)> {
+        let (b, d, run) = self.run_at(at)?;
         let line = b.lines.iter().rfind(|l| l.start <= d)?;
         let i = d - line.start;
         let row = &line.rows[line.row_of(i, false)];
         let seg = row.segments.iter().find(|s| s.range.contains(&i))?;
         Some((run.font.family.to_string(), seg.shaped.font_size))
+    }
+
+    pub fn italic_at(&self, at: usize) -> bool {
+        let (_, _, run) = self.run_at(at).expect("a run");
+        run.font.style == gpui::FontStyle::Italic
     }
 }
 

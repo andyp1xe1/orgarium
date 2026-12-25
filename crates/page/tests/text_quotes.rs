@@ -1,5 +1,5 @@
 mod common;
-use common::{app, open, put_caret};
+use common::{app, open, put_caret, reload};
 use gpui::px;
 use note_page::style::{self, SERIF};
 use org_text::Selection;
@@ -31,6 +31,87 @@ fn a_one_line_quote_is_a_compact_card_from_fence_to_fence() {
         (SERIF.to_owned(), px(style::BODY)),
         "in the body face"
     );
+}
+
+const ITALIC: &[(&str, &[(&str, bool)])] = &[
+    (
+        "Before.\n\n#+begin_quote\nPlain.\n#+end_quote\n\nAfter.\n",
+        &[("Before", false), ("Plain", true), ("After", false)],
+    ),
+    (
+        "#+begin_quote\nWith /marked/ *bold* ~code~ =verbatim= /~both~/ _under_ +struck+ [[https://example.org][label]] \\alpha note[fn:2].\n#+end_quote\n",
+        &[
+            ("With", true),
+            ("marked", false),
+            ("bold", true),
+            ("code", false),
+            ("verbatim", false),
+            ("both", true),
+            ("under", true),
+            ("struck", true),
+            ("label", true),
+            ("\\alpha", true),
+            ("[fn:2]", true),
+        ],
+    ),
+    (
+        "#+begin_quote\n1. Item\n\n#+begin_center\nMiddle.\n#+end_center\n\n[fn:1] Defined.\n#+end_quote\n",
+        &[("Item", true), ("Middle", true), ("Defined", true)],
+    ),
+    (
+        "#+begin_quote\n| Cell |\n\n#+begin_src text\nSource\n#+end_src\n\n:NOTE:\nDrawer\n:END:\n\n#+caption: Keyword\n#+end_quote\n",
+        &[
+            ("Cell", false),
+            ("Source", false),
+            ("Drawer", false),
+            ("Keyword", false),
+        ],
+    ),
+    (
+        "#+begin_note\nAbove.\n#+begin_quote\nInner.\n#+end_quote\nBelow.\n#+end_note\n",
+        &[("Above", false), ("Inner", true), ("Below", false)],
+    ),
+    (
+        "#+begin_center\nCentered.\n#+end_center\n\n#+begin_note\nSpecial.\n#+end_note\n",
+        &[("Centered", false), ("Special", false)],
+    ),
+];
+
+#[test]
+fn only_prose_in_a_quote_is_italic_and_a_mark_in_it_upright() {
+    let mut cx = app();
+    let (view, cx) = open(&mut cx, "");
+    let mut wrong = Vec::new();
+    for (org, rows) in ITALIC {
+        let org = format!("Away.\n\n{org}");
+        reload(&view, cx, &org);
+        put_caret(&view, cx, 0);
+        for (needle, italic) in *rows {
+            let at = org.find(needle).unwrap();
+            if view.read_with(cx, |v, _| v.italic_at(at)) != *italic {
+                wrong.push(format!("{needle:?} should be italic: {italic}, in {org:?}"));
+            }
+        }
+    }
+    reload(&view, cx, "Away.\n\n#+begin_quote\nText.\n#+end_quote\n");
+    put_caret(&view, cx, 0);
+    for (from, to, italic) in [("quote", "center", false), ("center", "quote", true)] {
+        view.update(cx, |v, cx| {
+            let fences = v.text().match_indices(from);
+            let edits: Vec<_> = fences
+                .map(|(at, _)| (at..at + from.len(), to.to_owned()))
+                .collect();
+            v.apply_edits(&edits, cx);
+        });
+        cx.run_until_parked();
+        let now = view.read_with(cx, |v, _| v.italic_at(v.text().find("Text").unwrap()));
+        if now != italic {
+            wrong.push(format!(
+                "\"Text\" should be italic: {italic}, {from} retyped to {to}"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]

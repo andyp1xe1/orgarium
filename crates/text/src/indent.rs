@@ -1,11 +1,12 @@
 use crate::Note;
-use org_model::Block;
+use org_model::{Block, BlockKind};
 use org_syntax::Containers;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Indent {
     pub items: usize,
     pub columns: usize,
+    pub quoted: bool,
 }
 
 impl Note {
@@ -16,12 +17,24 @@ impl Note {
 
 pub(crate) fn indents(blocks: &[Block], open: Containers) -> Vec<Indent> {
     let depths = org_syntax::item_depths(blocks, open);
+    let mut quotes: Vec<bool> = Vec::new();
     (blocks.iter().zip(depths))
         .map(|(b, items)| {
             let line = b.source.split('\n').next().unwrap_or_default();
             let text = line.trim_start_matches([' ', '\t']);
             let columns = org_syntax::columns(&line[..line.len() - text.len()]);
-            Indent { items, columns }
+            if matches!(b.kind, BlockKind::End(_)) {
+                quotes.pop();
+            }
+            let quoted = quotes.last().copied().unwrap_or_default();
+            if let BlockKind::Begin(fence) = &b.kind {
+                quotes.push(quoted || fence.kind() == "quote");
+            }
+            Indent {
+                items,
+                columns,
+                quoted,
+            }
         })
         .collect()
 }

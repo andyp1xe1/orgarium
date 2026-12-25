@@ -15,7 +15,7 @@ This page says how ~note-page~ lays out and draws an Org document.
 
 * Blocks and inline styling
 
-- Quote, center, and special blocks draw as tinted cards, with their fences acting as padding.
+- Quote, center, and special blocks draw as tinted cards, with their fences acting as padding. Text in a quote is italic, and ~/italic/~ text in it is upright. Inline code, tables, and code blocks in a quote look as they do elsewhere.
 - Heading tags right-align to a single column at the text edge.
 - Property drawers collapse to a pill that shows their property count. Other drawers show as Org text.
 - Chips, date pills, property pills, and code language pills use Noto Sans (12 px, 21 px tall). Timed or repeating dates split into a light head and an inverted dark tail. Multi-day ranges pair two pills with an en-dash. Overdue and due-today planning dates under open headings take red and amber tints.

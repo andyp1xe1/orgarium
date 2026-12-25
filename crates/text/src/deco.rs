@@ -57,6 +57,7 @@ pub enum Face {
     Heading(usize),
     Code,
     Muted,
+    Quote,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -196,6 +197,9 @@ impl Note {
 
     fn inline(&self, i: usize, out: &mut Vec<Deco>) {
         if let Some(r) = self.inline_source(i) {
+            if self.indent(i).quoted {
+                out.push(style(r.clone(), Face::Quote));
+            }
             let text = &self.text()[r.clone()];
             for sp in org_syntax::spans::spans(text) {
                 crate::objects::span(sp, r.start, text, out);

@@ -232,6 +232,7 @@ fn run(
             .any(|f| matches!(f, Face::Mark(MarkKind::Link(_) | MarkKind::Url)));
     let code =
         has(&MarkKind::Code) || has(&MarkKind::Verbatim) || faces.iter().any(|f| **f == Face::Code);
+    let quote = !code && faces.iter().any(|f| **f == Face::Quote);
     let hidden_label = matches!(piece, Some(Piece::Hidden { .. }));
     let lang = ctx.code_block && hidden_label;
     let is_chip = widget.is_some_and(is_chip_widget) || lang;
@@ -257,7 +258,7 @@ fn run(
     };
     TextRun {
         len,
-        font: style::face(family, weight, has(&MarkKind::Italic)),
+        font: style::face(family, weight, has(&MarkKind::Italic) != quote),
         color,
         background_color: None,
         underline: (has(&MarkKind::Underline) || link).then(|| UnderlineStyle {
