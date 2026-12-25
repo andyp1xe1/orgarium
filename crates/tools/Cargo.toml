@@ -1,0 +1,14 @@
+[package]
+name = "org-tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What a tool outside the app asks of a note: its outline, its folds, its format, its lint, and the edits of a command"
+
+[dependencies]
+org-model.workspace = true
+org-syntax.workspace = true
+org-text.workspace = true
+
+[dev-dependencies]
+chrono.workspace = true
