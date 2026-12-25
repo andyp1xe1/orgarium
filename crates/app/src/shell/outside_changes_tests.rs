@@ -121,6 +121,23 @@ fn a_note_written_while_it_is_read_ends_as_on_disk_and_is_else_read_once() {
 }
 
 #[test]
+fn a_note_the_app_makes_where_a_gone_one_was_is_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let [a, b] = ["a", "b"].map(|n| write(&root.join(format!("{n}.org")), n));
+    let mut app = app();
+    list(&root, &[&a, &b], &app);
+    let (frame, cx) = home(&mut app);
+    fs::remove_file(&a).unwrap();
+    look(&cx.cx);
+    assert_eq!(drawn(&frame, cx), ["b"]);
+    let made = cx.update(|_, cx| super::files::create_named_note(root, "a".into(), cx));
+    cx.run_until_parked();
+    drop(made);
+    assert_eq!(drawn(&frame, cx), ["a", "b"]);
+}
+
+#[test]
 fn a_title_typed_and_never_saved_leaves_with_its_notebook() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);

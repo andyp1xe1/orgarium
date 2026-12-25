@@ -1,4 +1,4 @@
-use super::note_details::{NoteDetails, note_details};
+use super::note_details::{self, NoteDetails, note_details};
 use super::registry::store;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Global, Subscription, Task};
 use notebook::PathChange;
@@ -135,6 +135,7 @@ pub(super) fn opened(path: &CanonicalPath, caret: usize, cx: &mut App) {
         r.renamed.remove(path.as_path());
         r.edit(|notes| notes.opened(path.as_path(), caret), cx);
     });
+    note_details::look(cx);
 }
 
 pub(super) fn left(path: &CanonicalPath, caret: usize, cx: &mut App) {

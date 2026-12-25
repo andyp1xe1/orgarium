@@ -46,9 +46,6 @@ impl NoteDetails {
                 }
             }),
             cx.subscribe(&registry, |d, _, _: &NotebooksChanged, cx| {
-                if d.details.iter().any(|(_, detail)| detail.gone) {
-                    d.look(cx);
-                }
                 d.settle(cx);
             }),
             cx.subscribe(&store(cx), |d, _, e: &StoreEvent, cx| {
