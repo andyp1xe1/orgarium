@@ -6,4 +6,4 @@ Owner: the ~Recent~ entity (~shell/recent_notes.rs~), on the UI thread. It owns 
 
 * Today
 
-Today ~files.rs~ calls ~recent_notes::changed~ by hand, and ~Recent~ hears of a rename outside the app from ~NoteDetails~ and keeps the caret of a window still open at the old name itself (~renamed~, [[https://github.com/andyp1xe1/orgarium/issues/218][#218]]). ~RecentWriter~ runs behind an ~Arc<Mutex>~ ([[https://github.com/andyp1xe1/orgarium/issues/220][#220]]).
+Today ~files.rs~ calls ~recent_notes::changed~ by hand, and ~Recent~ hears of a rename outside the app from ~NoteDetails~ ([[https://github.com/andyp1xe1/orgarium/issues/218][#218]]). ~RecentWriter~ runs behind an ~Arc<Mutex>~ ([[https://github.com/andyp1xe1/orgarium/issues/220][#220]]).

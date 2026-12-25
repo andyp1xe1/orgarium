@@ -2,7 +2,7 @@
 
 Draft. Reviewed, not yet signed off.
 
-Covers the app's side of [[https://github.com/andyp1xe1/orgarium/issues/218][#218]]. This is item 6 of the index plan. It builds on item 3 ([[file:./archive/partial-and-complete.org][partial-and-complete.org]], for ~Notebook::complete~ and ~check_move_path~) and item 4, where Home joins ~Recent~'s list with ~NoteDetails~, which finds renames made outside the app for the notes it holds (~live-list.org~, /What later items replace/).
+Covers the app's side of [[https://github.com/andyp1xe1/orgarium/issues/218][#218]]. This is item 6 of the index plan. It builds on item 3 ([[file:./archive/partial-and-complete.org][partial-and-complete.org]], for ~Notebook::complete~ and ~check_move_path~) and item 4, where Home joins ~Recent~'s list with ~NoteDetails~, which follows renames made outside the app by the ~:ID:~ of the notes it holds (~live-list.org~, /What later items replace/).
 
 * Problem
 

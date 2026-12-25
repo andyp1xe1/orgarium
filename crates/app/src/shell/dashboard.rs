@@ -304,7 +304,7 @@ fn bar(title: &'static str, button: ui_kit::Button) -> impl IntoElement {
 
 fn ready(entry: &HomeRow, column: usize) -> bool {
     match column {
-        NOTEBOOK => entry.scope.is_some(),
+        NOTEBOOK => !entry.notebook.is_empty(),
         MODIFIED => entry.read || entry.modified.is_some(),
         _ => entry.read,
     }

@@ -45,9 +45,7 @@ impl NoteDetails {
                     d.settle(cx);
                 }
             }),
-            cx.subscribe(&registry, |d, _, _: &NotebooksChanged, cx| {
-                d.settle(cx);
-            }),
+            cx.subscribe(&registry, |d, _, _: &NotebooksChanged, cx| d.settle(cx)),
             cx.subscribe(&store(cx), |d, _, e: &StoreEvent, cx| {
                 if let StoreEvent::Saved { path, .. } = e
                     && d.files.get(path.as_path()).is_some_and(|f| f.read)
@@ -223,12 +221,7 @@ impl NoteDetails {
 fn with_id(id: &str, cx: &App) -> Option<PathBuf> {
     live_notebooks(cx).iter().find_map(|nb| {
         let snapshot = nb.read(cx).snapshot();
-        let path = snapshot.complete()?.lookup_id(id)?.to_path_buf();
-        let Some(Entry::Read(note)) = snapshot.entry(&path) else {
-            return None;
-        };
-        let same = note.id.as_ref().is_some_and(|i| i.eq_ignore_ascii_case(id));
-        same.then_some(path)
+        Some(snapshot.complete()?.lookup_id(id)?.to_path_buf())
     })
 }
 

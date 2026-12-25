@@ -12,7 +12,7 @@ use gpui::{
 };
 use notebook::Scope;
 use runtime::{CanonicalPath, DocumentStore, Notebook, NotebooksChanged};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -35,7 +35,6 @@ impl Global for Registry {}
 #[derive(Default)]
 pub(super) struct NotebookRegistry {
     live: BTreeMap<Scope, (WeakEntity<Notebook>, Subscription)>,
-    scopes: Arc<BTreeSet<Scope>>,
 }
 
 impl EventEmitter<NotebooksChanged> for NotebookRegistry {}
@@ -60,19 +59,18 @@ impl NotebookRegistry {
     }
 
     fn publish(
-        &mut self,
+        &self,
         added: Vec<Scope>,
         removed: Vec<Scope>,
         updated: Vec<Scope>,
         cx: &mut Context<Self>,
     ) {
-        self.scopes = Arc::new(self.live.keys().cloned().collect());
         cx.emit(NotebooksChanged {
             added,
             removed,
             updated,
             moved: Vec::new(),
-            snapshot: Arc::clone(&self.scopes),
+            snapshot: Arc::new(self.live.keys().cloned().collect()),
         });
     }
 }

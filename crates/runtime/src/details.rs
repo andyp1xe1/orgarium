@@ -26,10 +26,6 @@ impl Details {
         self.0.get(path)
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (&PathBuf, &Detail)> {
-        self.0.iter()
-    }
-
     pub fn changed_to(&self, next: Arc<Self>, moved: Vec<(PathBuf, PathBuf)>) -> DetailsChanged {
         let now = Arc::clone(&next);
         Changed::between(&self.0, &now.0, moved, next)

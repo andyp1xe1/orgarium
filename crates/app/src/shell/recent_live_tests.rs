@@ -154,7 +154,7 @@ fn each_change_of_the_recent_notes_and_the_live_notebooks_tells_all_that_changed
         app.update(|cx| {
             let now = home_list(cx).read(cx).rows();
             assert_eq!(*at.borrow(), now, "every change was told");
-            assert!(now.rows().iter().all(|e| e.read && e.scope.is_some()));
+            assert!(now.rows().iter().all(|e| e.read && !e.notebook.is_empty()));
         });
     };
     step(&mut |cx| opened(&canon(&notes[13]), 0, cx));
@@ -312,7 +312,7 @@ fn a_note_its_notebook_ignores_is_read_apart_and_again_after_a_save() {
     app.run_until_parked();
     let seen = app.update(|cx| entry(&a, cx));
     assert_eq!((seen.name().as_str(), seen.read), ("Alpha", true));
-    assert_eq!(seen.scope, Some(Scope::Folder(work)));
+    assert_eq!(seen.notebook, "work");
     write(&a, "Alpha two");
     saved(&a, &app);
     app.run_until_parked();

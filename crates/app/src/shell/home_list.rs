@@ -18,7 +18,6 @@ pub(super) type HomeChanged = Changed<PathBuf, Arc<HomeRows>>;
 pub(super) struct HomeRow {
     pub path: PathBuf,
     pub rank: usize,
-    pub scope: Option<Scope>,
     pub notebook: String,
     pub note: Option<Arc<Note>>,
     pub modified: Option<SystemTime>,
@@ -119,7 +118,6 @@ impl HomeList {
                 path,
                 rank,
                 notebook: detail.scope.as_ref().map(place).unwrap_or_default(),
-                scope: detail.scope,
                 note: detail.note,
                 modified: detail.modified,
                 read: detail.read,

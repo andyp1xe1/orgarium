@@ -86,18 +86,17 @@ impl NoteFiles {
                 ..Default::default()
             };
         }
-        let known = (self.0.get(path)).filter(|f| f.stamp.is_some() && f.stamp == stamp);
-        let covered = ask.covered.contains(path);
-        if let Some(known) = known.filter(|f| f.detail.read || covered) {
-            return Detail {
-                scope,
-                ..known.detail.clone()
-            };
-        }
-        if covered {
+        if ask.covered.contains(path) {
             return Detail {
                 scope,
                 ..Default::default()
+            };
+        }
+        let known = self.0.get(path).filter(|f| f.detail.read);
+        if let Some(known) = known.filter(|f| f.stamp.is_some() && f.stamp == stamp) {
+            return Detail {
+                scope,
+                ..known.detail.clone()
             };
         }
         let text = stamp.and_then(|_| notebook::read_text(path).ok());

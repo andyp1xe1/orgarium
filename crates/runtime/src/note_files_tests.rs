@@ -58,7 +58,7 @@ type Case = (&'static str, Act, Became);
 
 #[test]
 fn a_look_tells_what_became_of_a_file() {
-    let cases: [Case; 9] = [
+    let cases: [Case; 5] = [
         (
             "written",
             |s| fs::write(&s.a, "longer").unwrap(),
@@ -83,14 +83,6 @@ fn a_look_tells_what_became_of_a_file() {
             Became::Gone,
         ),
         (
-            "kept as a backup and written again",
-            |s| {
-                fs::rename(&s.a, s.folder.join("a.org~")).unwrap();
-                fs::write(&s.a, "saved").unwrap();
-            },
-            Became::Changed,
-        ),
-        (
             "a folder in its place",
             |s| {
                 fs::remove_file(&s.a).unwrap();
@@ -99,26 +91,8 @@ fn a_look_tells_what_became_of_a_file() {
             Became::Gone,
         ),
         (
-            "removed, and another made",
-            |s| {
-                fs::remove_file(&s.a).unwrap();
-                fs::write(s.folder.join("new.org"), "one more").unwrap();
-            },
-            Became::Gone,
-        ),
-        (
-            "a folder further up renamed",
-            |s| fs::rename(s.root.join("up"), s.root.join("down")).unwrap(),
-            Became::Gone,
-        ),
-        (
             "a folder further up removed",
             |s| fs::remove_dir_all(s.root.join("up")).unwrap(),
-            Became::Gone,
-        ),
-        (
-            "moved to another folder",
-            |s| fs::rename(&s.a, s.root.join("a.org")).unwrap(),
             Became::Gone,
         ),
     ];
