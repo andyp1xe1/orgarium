@@ -1,4 +1,5 @@
 use org_lint::{Finding, Rule, lint};
+use org_model::{BlockKind, LiteralKind};
 use org_text::{Note, TextEditor};
 use std::path::Path;
 use testkit::emacs::Emacs;
@@ -11,7 +12,7 @@ type Case = (
     Option<&'static str>,
 );
 
-const CASES: [Case; 18] = [
+const CASES: [Case; 23] = [
     (
         "a heading in a code block",
         "#+begin_src org\na\n* H\nb\n#+end_src\nafter\n",
@@ -41,6 +42,36 @@ const CASES: [Case; 18] = [
         "#+begin_src a\n* A\n#+end_src\n\n#+begin_src b\n* B\n#+end_src\n",
         &["* A", "* B"],
         Some("#+begin_src a\n,* A\n#+end_src\n\n#+begin_src b\n,* B\n#+end_src\n"),
+    ),
+    (
+        "one comma for a block in a block",
+        "#+begin_src org\n* A\n#+begin_example\n* B\n#+end_example\n#+end_src\n",
+        &["* A"],
+        Some("#+begin_src org\n,* A\n#+begin_example\n,* B\n#+end_example\n#+end_src\n"),
+    ),
+    (
+        "a comma in the inner block mends the quote around it",
+        "#+begin_quote\n#+begin_src org\n* H\n#+end_src\n#+end_quote\n",
+        &["* H"],
+        Some("#+begin_quote\n#+begin_src org\n,* H\n#+end_src\n#+end_quote\n"),
+    ),
+    (
+        "a comma does not help a block that ends after the quote around it",
+        "#+begin_quote\n#+begin_src org\n* H\n#+end_quote\n#+end_src\n",
+        &["* H"],
+        None,
+    ),
+    (
+        "a comment block around it would show the comma",
+        "#+begin_comment\n#+begin_src org\n* H\n#+end_src\n#+end_comment\n",
+        &["* H"],
+        None,
+    ),
+    (
+        "a LaTeX environment around it would show the comma",
+        "\\begin{x}\n#+begin_src org\n* H\n#+end_src\n\\end{x}\n",
+        &["* H"],
+        None,
     ),
     (
         "a quote would show the comma",
@@ -151,13 +182,25 @@ fn fixes_in_random_notes_add_only_commas_and_leave_nothing_to_fix() {
     let mut fixes = 0;
     for seed in 0..testkit::cases(300, 30_000) as u64 {
         let mut rng = Rng::new(seed * 131 + 9);
-        let text = random::nested(&mut rng, 14);
+        let text = random::nested(&mut rng, 14).replace("begin_foo", "begin_example");
+        let text = text.replace("end_foo", "end_example");
         let found = lint(&Note::new(text.as_str()));
         let Some(now) = fixed(&text, &found) else {
             continue;
         };
         assert_eq!(now.replace(",* ", "* "), text, "seed {seed}");
-        let left = lint(&Note::new(now.as_str()));
+        let read = Note::new(now.as_str());
+        let commas = found.iter().filter_map(|f| f.fix.as_ref());
+        for (n, (at, _)) in commas.flat_map(|f| &f.edits).enumerate() {
+            let block = read.block_holding(at.start + n).and_then(|i| read.block(i));
+            let whole = block.is_some_and(|(b, _)| match &b.kind {
+                BlockKind::Verbatim(_) | BlockKind::Drawer(_) => true,
+                BlockKind::Literal(l) => l.kind == LiteralKind::Dynamic,
+                _ => false,
+            });
+            assert!(whole, "seed {seed}: the heading is in its block: {now:?}");
+        }
+        let left = lint(&read);
         assert!(
             left.iter().all(|f| f.fix.is_none()),
             "seed {seed}: {left:?}"
@@ -194,13 +237,14 @@ fn emacs_reads_each_fixed_block_whole_and_its_text_as_it_was() {
 
 fn bodies(text: &str) -> String {
     let mut out = String::new();
-    let mut inside = false;
+    let mut inside: Option<String> = None;
     for line in text.replace('\r', "").split_inclusive('\n') {
-        let word = line.trim_start().to_ascii_lowercase();
-        match () {
-            _ if word.starts_with("#+begin_") => inside = true,
-            _ if word.starts_with("#+end_") => inside = false,
-            _ if inside => out.push_str(line.strip_prefix(',').unwrap_or(line)),
+        let word = line.trim().to_ascii_lowercase();
+        let name = (word.strip_prefix("#+begin_")).and_then(|w| w.split(' ').next());
+        match (&inside, name) {
+            (Some(name), _) if word == format!("#+end_{name}") => inside = None,
+            (Some(_), _) => out.push_str(line.strip_prefix(',').unwrap_or(line)),
+            (None, Some(name)) if name != "quote" => inside = Some(name.to_owned()),
             _ => {}
         }
     }

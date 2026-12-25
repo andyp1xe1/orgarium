@@ -23,7 +23,7 @@ pub struct Fix {
 }
 
 pub fn lint(note: &Note) -> Vec<Finding> {
-    let mut found: Vec<Finding> = heading_in_block::find(note).collect();
+    let mut found = heading_in_block::find(note);
     found.sort_by_key(|f| f.range.start);
     found
 }

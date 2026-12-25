@@ -1,9 +1,10 @@
 use crate::closers::work;
 use crate::containers::{Containers, text_column};
 use crate::lines::{
-    Opener, blank, block_end, drawer_end, footnote_label, heading, latex_end, opener, split_indent,
+    Opener, blank, drawer_end, footnote_label, heading, latex_end, opener, split_indent,
     without_newline,
 };
+use crate::unclosed::By;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy)]
@@ -15,20 +16,28 @@ struct Scan {
 
 pub(crate) struct Ends<'l, 'a> {
     lines: &'l [&'a str],
+    /// Org's sections end every element at a heading.
+    section: bool,
     closers: HashMap<Opener<'a>, Scan>,
     footnote: Option<Scan>,
     item: Option<((usize, bool), Vec<usize>)>,
 }
 
-/// Org's sections end every element at a heading.
-fn scan(lines: &[&str], known: Option<Scan>, from: usize, test: impl Fn(usize) -> bool) -> Scan {
+fn scan(
+    lines: &[&str],
+    known: Option<Scan>,
+    from: usize,
+    section: bool,
+    test: impl Fn(usize) -> bool,
+) -> Scan {
     if let Some(known) = known.filter(|s| (s.from..=s.stop).contains(&from)) {
         return known;
     }
-    let ends = |&k: &usize| heading(lines[k]).is_some() || test(k);
+    let ends_section = |k: usize| section && heading(lines[k]).is_some();
+    let ends = |&k: &usize| ends_section(k) || test(k);
     let stop = (from..lines.len()).find(ends).unwrap_or(lines.len());
     work::add(stop - from.min(stop));
-    let found = lines.get(stop).is_some_and(|l| heading(l).is_none());
+    let found = stop < lines.len() && !ends_section(stop);
     Scan { from, stop, found }
 }
 
@@ -36,14 +45,37 @@ impl<'l, 'a> Ends<'l, 'a> {
     pub(crate) fn new(lines: &'l [&'a str]) -> Self {
         Self {
             lines,
+            section: true,
             closers: HashMap::new(),
             footnote: None,
             item: None,
         }
     }
 
+    pub(crate) fn past_headings(lines: &'l [&'a str]) -> Self {
+        Self {
+            section: false,
+            ..Self::new(lines)
+        }
+    }
+
+    pub(crate) fn cut(
+        &mut self,
+        i: usize,
+        opens: &Opener<'a>,
+        open: &Containers,
+    ) -> Option<(By, usize)> {
+        let end = self.close(i, opens)?;
+        let by = match () {
+            _ if !self.in_footnote(i, end, open) => By::Footnote,
+            _ if !self.reach(i, end, open) => By::Item,
+            _ => By::Heading,
+        };
+        Some((by, end))
+    }
+
     pub(crate) fn close(&mut self, i: usize, opens: &Opener<'a>) -> Option<usize> {
-        let lines = self.lines;
+        let (lines, section) = (self.lines, self.section);
         let key = match opens {
             Opener::Drawer(_) => Opener::Drawer("end"),
             opens => opens.clone(),
@@ -51,14 +83,19 @@ impl<'l, 'a> Ends<'l, 'a> {
         let known = self.closers.get(&key).copied();
         let rest = |k: usize| split_indent(lines[k]).1;
         let found = match &key {
-            Opener::Dynamic => scan(lines, known, i + 1, |k| {
+            Opener::Dynamic => scan(lines, known, i + 1, section, |k| {
                 rest(k).to_ascii_lowercase().starts_with("#+end:")
             }),
-            Opener::Block(name) => scan(lines, known, i + 1, |k| block_end(lines[k], name)),
-            Opener::Latex(name) => scan(lines, known, i, |k| {
+            Opener::Block(name) => {
+                let end = format!("#+end_{name}");
+                scan(lines, known, i + 1, section, |k| {
+                    (rest(k).trim_end_matches([' ', '\t', '\r'])).eq_ignore_ascii_case(&end)
+                })
+            }
+            Opener::Latex(name) => scan(lines, known, i, section, |k| {
                 latex_end(without_newline(lines[k]), name)
             }),
-            Opener::Drawer(_) => scan(lines, known, i + 1, |k| drawer_end(lines[k])),
+            Opener::Drawer(_) => scan(lines, known, i + 1, section, |k| drawer_end(lines[k])),
         };
         self.closers.insert(key, found);
         found.found.then_some(found.stop)
@@ -79,7 +116,7 @@ impl<'l, 'a> Ends<'l, 'a> {
             return true;
         }
         let lines = self.lines;
-        let found = scan(lines, self.footnote, i + 1, |k| {
+        let found = scan(lines, self.footnote, i + 1, self.section, |k| {
             blank(lines[k]) && blank(lines[k - 1]) || footnote_label(lines[k]).is_some()
         });
         self.footnote = Some(found);
