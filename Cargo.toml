@@ -21,6 +21,7 @@ note-page = { path = "crates/page" }
 notebook = { path = "crates/notes" }
 ui-kit = { path = "crates/kit" }
 org-text = { path = "crates/text" }
+org-lint = { path = "crates/lint" }
 runtime = { path = "crates/runtime" }
 testkit = { path = "crates/testkit" }
 async-channel = "2.5"

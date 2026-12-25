@@ -18,19 +18,21 @@ mod table;
 pub mod tags;
 mod time;
 mod todo;
+mod unclosed;
 mod write;
 
 pub use containers::Containers;
 pub use heading::{HeadingParts, heading_parts, priority_text};
 pub use inline::{POST as MARK_POST, PRE as MARK_PRE, is_ws as is_mark_space};
 pub use keywords::keywords;
-pub use lines::{clock, clock_word, columns, width};
+pub use lines::{Opener, clock, clock_word, columns, opener, width};
 pub use lists::{Item, List, Lists, item_depths, list_of, lists};
 use org_model::{Document, Priority, Rich, Table, Timestamp};
 pub use parse::Context;
 pub use resume::{Above, Partial, end_drawer, open_ended, parse_from};
 pub use table::separator_columns;
 pub use todo::{TodoKeywords, todo_declarations, todo_line, todo_name};
+pub use unclosed::{By, Cut, Place, Unclosed, unclosed};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Priorities {

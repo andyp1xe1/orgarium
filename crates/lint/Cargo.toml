@@ -1,0 +1,17 @@
+[package]
+name = "org-lint"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What a note says that Org reads differently from what was probably meant, and how to say it"
+
+[dependencies]
+org-model.workspace = true
+org-syntax.workspace = true
+org-text.workspace = true
+
+[dev-dependencies]
+testkit.workspace = true
+
+[lints.clippy]
+too_many_lines = "deny"
