@@ -275,6 +275,9 @@ impl TextEditor {
     }
 
     pub fn enter(&mut self) {
+        if self.enter_in_heading() {
+            return;
+        }
         let at = self.sel.range().start;
         let i = self.note.block_holding(at);
         let line_start = self.text()[..at].rfind('\n').map_or(0, |n| n + 1);
@@ -287,6 +290,11 @@ impl TextEditor {
                 let empty = self.text()[line_start..line_end].trim() == item.marker.trim();
                 if empty && self.sel.is_empty() {
                     self.replace_text(line_start..line_end, "", Group::Other);
+                    return;
+                }
+                let text = i.and_then(|i| self.note.inline_source(i));
+                if self.sel.is_empty() && text.is_some_and(|t| at < t.start) {
+                    self.edit(line_start..line_start, "\n");
                     return;
                 }
                 let next = next_marker(&item.marker);

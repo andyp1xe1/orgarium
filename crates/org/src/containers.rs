@@ -14,6 +14,15 @@ pub(crate) fn text_column(line: &str) -> usize {
     indent.bytes().map(|b| if b == b'\t' { 8 } else { 1 }).sum()
 }
 
+pub fn fenced(block: &Block) -> bool {
+    match &block.kind {
+        BlockKind::Begin(_) | BlockKind::End(_) => true,
+        BlockKind::Verbatim(_) | BlockKind::Drawer(_) => true,
+        BlockKind::Literal(l) => matches!(l.kind, LiteralKind::Dynamic | LiteralKind::LatexEnv),
+        _ => false,
+    }
+}
+
 impl Containers {
     pub fn after(blocks: &[Block]) -> Self {
         let heading = |b: &Block| matches!(b.kind, BlockKind::Heading(_));
@@ -49,15 +58,7 @@ impl Containers {
     }
 
     pub(crate) fn end(&mut self, block: &Block) {
-        let opaque = match &block.kind {
-            BlockKind::Begin(_) | BlockKind::End(_) => true,
-            BlockKind::Verbatim(_) | BlockKind::Drawer(_) => true,
-            BlockKind::Literal(l) => {
-                matches!(l.kind, LiteralKind::Dynamic | LiteralKind::LatexEnv)
-            }
-            _ => false,
-        };
-        if !self.in_block() && !opaque {
+        if !self.in_block() && !fenced(block) {
             block.source.split('\n').skip(1).for_each(|l| self.pass(l));
         }
         match &block.kind {

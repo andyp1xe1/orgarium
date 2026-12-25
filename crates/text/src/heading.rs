@@ -1,4 +1,5 @@
-use crate::edit::TextEditor;
+use crate::edit::{Selection, TextEditor};
+use crate::undo::Group;
 use org_model::{BlockKind, Moment, PlanningKind, Priority, Timestamp, When};
 use org_syntax::{HeadingParts, TodoKeywords};
 use std::ops::Range;
@@ -175,6 +176,36 @@ impl TextEditor {
         } else if now < was {
             self.edit(gap.end..gap.end, &" ".repeat(was - now));
         }
+    }
+
+    /// As `org-return` in a heading.
+    pub(crate) fn enter_in_heading(&mut self) -> bool {
+        let sel = self.sel.range();
+        let Some(h) = self.note.block_holding(sel.start) else {
+            return false;
+        };
+        let Some(l) = self.heading_line(h) else {
+            return false;
+        };
+        let title = l.range(l.parts.title.clone());
+        let splits = title.start <= sel.start && sel.end <= title.end;
+        if !splits && (sel.start == l.at || !sel.is_empty()) {
+            return false;
+        }
+        let below = match splits {
+            true => self.text()[sel.end..title.end].trim_start_matches([' ', '\t']),
+            false => "",
+        };
+        let below = format!("\n{below}");
+        self.one_step(|e| {
+            if splits {
+                e.keeping_tags(h, |e| e.edit(sel.start..title.end, ""));
+            }
+            let end = e.heading_line(h).map_or(l.end, |l| l.end);
+            e.replace_text(end..end, &below, Group::Other);
+            e.sel = Selection::caret(end + 1);
+        });
+        true
     }
 
     fn tags_end(&self, h: usize) -> Option<usize> {

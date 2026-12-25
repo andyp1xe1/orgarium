@@ -2,7 +2,7 @@ mod parity;
 
 use org_model::{Moment, PlanningKind};
 use org_text::{Note, Selection, TextEditor};
-use parity::{Case, Exception, commands, cookies, planning, repeat};
+use parity::{Case, Exception, commands, cookies, keys, planning, repeat};
 use std::path::Path;
 use testkit::under;
 
@@ -36,6 +36,12 @@ fn run(commands: &str, text: &str, at: usize) -> String {
         let again = last == command;
         let ok = match (command, h) {
             ("checkbox", _) => !on_box(&e) || e.toggle_checkbox_at_caret(),
+            ("return", _) => {
+                e.enter();
+                true
+            }
+            ("indent-item", _) => e.indent_items(false),
+            ("outdent-item", _) => e.indent_items(true),
             ("todo-right", Some(h)) => {
                 e.cycle_todo(h, true, now());
                 true
@@ -170,11 +176,25 @@ fn emacs_statistics_cookies_write_what_org_writes() {
 }
 
 #[test]
+#[ignore = "compares with Org; make test-org"]
+fn emacs_enter_writes_what_org_writes() {
+    matches_org("Org's Return", keys::enter_cases(), Vec::new());
+}
+
+#[test]
+#[ignore = "compares with Org; make test-org"]
+fn emacs_tab_and_shift_tab_move_an_item_as_orgs_tree_commands_do() {
+    matches_org("Org's item trees", keys::tab_cases(), Vec::new());
+}
+
+#[test]
 fn every_case_gives_orgs_statuses_and_reads_as_a_fresh_note() {
     let mut cases = commands::cases();
     cases.extend(repeat::cases());
     cases.extend(cookies::cases());
     cases.extend(planning::cases());
+    cases.extend(keys::enter_cases());
+    cases.extend(keys::tab_cases());
     for (cmd, text, at, status) in &cases {
         let ours = run(cmd, text, text.find(at).unwrap());
         assert_eq!(statuses(&ours), *status, "{cmd} at {at:?} in {text:?}");

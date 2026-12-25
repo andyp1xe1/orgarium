@@ -172,40 +172,6 @@ impl TextEditor {
         done
     }
 
-    fn indent_lines(&mut self, outdent: bool) -> bool {
-        let items: Vec<usize> = self
-            .note
-            .blocks_in(self.sel.range())
-            .filter(|&i| matches!(self.note.doc().blocks[i].kind, BlockKind::ListItem(_)))
-            .collect();
-        if items.is_empty() {
-            return false;
-        }
-        for i in items.into_iter().rev() {
-            let (_, lines) = self.note.block(i).expect("item");
-            let line_starts: Vec<usize> = std::iter::once(lines.start)
-                .chain(
-                    self.text()[lines.clone()]
-                        .match_indices('\n')
-                        .map(|(n, _)| lines.start + n + 1),
-                )
-                .collect();
-            for s in line_starts.into_iter().rev() {
-                if outdent {
-                    let n = self.text()[s..]
-                        .chars()
-                        .take(2)
-                        .take_while(|c| *c == ' ')
-                        .count();
-                    self.edit(s..s + n, "");
-                } else {
-                    self.edit(s..s, "  ");
-                }
-            }
-        }
-        true
-    }
-
     pub(crate) fn unwrap_fence(&mut self, at: usize) -> bool {
         let Some(i) = self.note.block_holding(at) else {
             return false;

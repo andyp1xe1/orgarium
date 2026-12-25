@@ -29,8 +29,10 @@ Each difference is a named exception in ~crates/org/tests/checks/exceptions.rs~ 
 
 * What commands write
 
-Commands write what Org writes, and ~crates/text/tests/command_parity.rs~ compares them with Emacs. Apart from the list and checkbox rules above, three choices differ:
+Commands write what Org writes, and ~crates/text/tests/command_parity.rs~ compares them with Emacs. Apart from the list and checkbox rules above, five choices differ:
 
 - A command keeps the tags ending in the column where they ended, and counts columns as ~string-width~ does. Org aligns tags to its own tags column instead.
 - A link label gets a zero-width space between every two ~]~ and after a final one. ~org-link-make-string~ leaves a ~]]~ in a run of three.
 - Removing the date between two others on a planning line keeps one space between them. Org joins them.
+- Tab and Shift+Tab move an item by two spaces and keep its bullet, its number and the shape of its code, and Shift+Tab leaves a ~*~ item in place where it would become a heading. Org writes bullets and numbers anew.
+- Enter in an item's text starts a new item, and in the item's indentation, bullet or box it moves the item down whole. Org only breaks the line in both places.

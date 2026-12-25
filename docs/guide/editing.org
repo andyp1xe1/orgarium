@@ -29,6 +29,8 @@ These rules define what the caret, keys, and commands do.
 
 - Home and End go to the ends of the row as drawn.
 - Enter continues the line's kind. It adds a list marker, an unticked box in a checklist, or the indentation in code.
+- Enter in a heading's title moves the text after the caret to a new line below, and the tags stay on the heading. Elsewhere after the heading's start it opens an empty line below. Before a list item's text, Enter moves the item down whole.
+- Tab moves a list item two spaces in and Shift+Tab two spaces out, with everything the item holds.
 - Undo takes back one word of typing at a time. A run of typing, Backspace, or Delete is one step until the caret moves, a space starts a new word, or you pause for a second. Every other command is one step.
 - Ctrl+B, Ctrl+I, Ctrl+U and Ctrl+E mark text bold, italic, underlined or as code, and Ctrl+Shift+X strikes it through.
 - While a menu or the date picker is open, keys that would edit the text do nothing.

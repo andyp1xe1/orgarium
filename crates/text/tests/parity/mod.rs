@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod cookies;
+pub mod keys;
 pub mod planning;
 pub mod repeat;
 
