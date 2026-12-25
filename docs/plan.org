@@ -297,6 +297,14 @@ After items 6 to 8: a survey of today's behaviour, then a design note.
 
 Taken 2026-12-19. A spike tries each move before a note takes its shape.
 
+** DOING [#C] macOS                                                    :item:ui:
+:PROPERTIES:
+:ID: item-macos
+:BRANCH: macos-start
+:END:
+
+GPUI draws text on macOS only with ~font-kit~, now on. Next, on a Mac: the test helpers (~app/src/shell/tests.rs~, ~page/tests/common/mod.rs~) start the platform off the main thread, which macOS refuses, so every ~app~ test fails; then the rest of the macOS job, FSEvents, case-insensitive names, and a bundle.
+
 * Issues
 :PROPERTIES:
 :ID: issue-drafts

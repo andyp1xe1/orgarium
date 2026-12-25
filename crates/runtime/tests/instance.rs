@@ -61,23 +61,29 @@ fn ipc_hands_off_paths_with_newlines_tabs_and_non_utf8() {
     use std::os::unix::ffi::OsStrExt;
     let dir = tempfile::tempdir().unwrap();
     let root = runtime::canonicalize(dir.path()).unwrap();
-    let p1 = root.join("line1\nline2\t%20.org");
-    let p2 = root.join(OsStr::from_bytes(b"raw_\xff\xfe.org"));
-    fs::write(&p1, "1").unwrap();
-    fs::write(&p2, "2").unwrap();
-    let c1 = CanonicalPath::resolve(&p1).unwrap();
-    let c2 = CanonicalPath::resolve(&p2).unwrap();
+    let mut names = vec![root.join("line1\nline2\t%20.org")];
+    if !cfg!(target_os = "macos") {
+        names.push(root.join(OsStr::from_bytes(b"raw_\xff\xfe.org")));
+    }
+    let paths: Vec<CanonicalPath> = names
+        .iter()
+        .map(|p| {
+            fs::write(p, "x").unwrap();
+            CanonicalPath::resolve(p).unwrap()
+        })
+        .collect();
 
     let (_guard, incoming) = match SingleInstance::acquire_in(&root, &[]) {
         InstanceRole::Primary { guard, incoming } => (guard, incoming),
         _ => panic!("must become primary"),
     };
     assert!(matches!(
-        SingleInstance::acquire_in(&root, &[c1.clone(), c2.clone()]),
+        SingleInstance::acquire_in(&root, &paths),
         InstanceRole::HandedOff
     ));
-    assert_eq!(recv_path(&incoming), c1);
-    assert_eq!(recv_path(&incoming), c2);
+    for p in paths {
+        assert_eq!(recv_path(&incoming), p);
+    }
 }
 
 #[test]
