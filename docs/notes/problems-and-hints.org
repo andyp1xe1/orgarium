@@ -4,56 +4,76 @@ Org accepts any text. What does not fit its syntax is a paragraph, with no word 
 
 * The design
 
-The parser knows what Org's syntax asks for, so it says where a note falls short of it. No list of mistakes is needed for that. The linter only guesses at what was meant.
+The parser knows what Org's syntax asks for, so it says where a note falls short of it. The linter only guesses at what was meant. To place a new case, take the first question that answers yes:
 
-| Job | What it knows | Example | Where |
-|-----+---------------+---------+-------|
-| Parser | what the syntax asks for | ~#+begin_quote~ needs an ~#+end_quote~ | ~org-syntax~ |
-| Checker | what things mean, and the other notes | a link to a heading that is not there, a Friday called ~Mon~ | later; across notes, the notebook's index |
-| Linter | what people usually mean | ~* todo buy milk~ probably means ~TODO~ | ~org-lint~ |
-| Formatter | how a note should look | a table's columns line up | ~org-lint~ |
+| Ask | Then it belongs to | Example |
+|-----+--------------------+---------|
+| Would fixing it leave Org's reading as it was? | the formatter (~org-lint~) | a table's columns do not line up |
+| Is a needed part missing or in the wrong place, does Org drop text, or do we read it differently from Org? | the parser (~org-syntax~) | ~#+begin_quote~ with no ~#+end_quote~ |
+| Is it whole, but at odds with the calendar, another value or its target? | the checker (later) | a Friday called ~Mon~, a footnote mark with no footnote |
+| Does it only look wrong if we assume what was meant? | the linter (~org-lint~) | ~* todo buy milk~ |
 
 The parser and the checker state facts. The linter can be wrong, so a writer can turn its hints off.
 
 ** Problems
 
-The parser asks of each line whether it is a heading, a drawer, a block, and so on. Each question has three answers: no, whole, or unfinished. Unfinished means that the line starts like a block and the rest is not there. Reading a note uses only the whole ones, and everything else is text, as in Org.
+~problems(blocks)~ goes through a parsed note and returns what is wrong with its syntax: where, what was expected, what was found, and one of four causes.
 
-~problems(blocks)~ asks the same questions again and returns the unfinished ones: where, what was expected, and what was found. One set of tests serves both, so no rule is written twice. Reading and typing do no extra work, and nothing is stored on a block.
+- *Missing:* it starts like a block, and a part it needs is not there.
+- *Misplaced:* it is whole, and stands where Org does not look for it.
+- *Dropped:* Org takes the line and drops some of its text.
+- *Ours:* we read it differently from Org.
 
-| Starts like | Needs |
-|-------------+-------|
-| ~#+begin~ | a kind, and its own end line before a heading, its footnote or its item ends |
-| ~#+end~ | a block of that kind to close, and nothing after it |
-| ~:NAME:~ | an ~:END:~ |
-| ~:END:~ | a drawer to close |
-| ~:PROPERTIES:~ | a place right under a heading or its dates, or at the top of the file, and only ~:KEY: value~ lines |
-| ~SCHEDULED:~, ~DEADLINE:~, ~CLOSED:~ | a place right under a heading, capitals, and a date of the right kind |
-| ~CLOCK:~ | an inactive date or a duration |
-| ~- [~, one sign and ~]~ | that sign to be a space, ~X~ or ~-~ |
-| a table row with \vert- | only dashes and ~+~ |
-| ~#+name:~, ~#+caption:~ | something right below to name |
-| ~#+tblfm:~ | a table right above |
-| ~#+word~ | a colon after it |
-| ~%%(~ | to stand at the start of its line |
+| Starts like | Needs | Else |
+|-------------+-------+------|
+| ~#+begin~, ~\begin{x}~ | a kind, and its own end line before a heading, or before its footnote, its item or the block around it ends | missing |
+| ~#+end~, ~\end{x}~ | a block of that kind to close, and nothing after it | misplaced |
+| a drawer: ~:PROPERTIES:~, ~:LOGBOOK:~, or any ~:NAME:~ with an ~:END:~ further down | an ~:END:~ before a heading, or before its footnote, its item or the block around it ends | missing |
+| ~:END:~ | a drawer to close | misplaced |
+| a block in a block of the same kind, a drawer in a drawer | to stand outside it: the first one most likely has no end line, and took the second one's | misplaced |
+| ~:PROPERTIES:~ | a place right under a heading or its dates, or at the top of the file, and only ~:KEY: value~ lines | misplaced |
+| ~SCHEDULED:~, ~DEADLINE:~, ~CLOSED:~ right under a heading, in any case | capitals, a date after each, and nothing else | dropped, ours |
+| the same words with a date, anywhere else | a place right under a heading | misplaced |
+| ~CLOCK:~ in capitals, or in any case before a ~[~ | an inactive date or a duration | missing |
+| ~- [x]~ | a capital ~X~ | ours |
+| ~[FN:1]~ | lower-case ~fn~ | ours |
+| a table row with \vert- | only dashes, ~+~ and \vert | dropped |
+| ~#+name:~, ~#+caption:~ | something right below to name | misplaced |
+| ~#+tblfm:~ | a table right above | misplaced |
+| ~#+word~ | a colon after it | missing |
+| ~%%(~ | to stand at the start of its line | misplaced |
+
+What is not in the table is left alone. ~- [/]~ and ~- [%]~ are progress cookies, ~- [1]~ and ~- [a]~ are ordinary items, and ~|---|---|~ is a rule that Org aligns. ~:tada:~ alone on a line and ~DEADLINE: end of the month~ in body text are text.
 
 A problem is not an error in the note. Org reads the text, the note always opens, and a note about Org's syntax may hold a ~#+begin_src~ on purpose. It is a quiet mark that can be ignored.
 
-A problem that hangs on another waits for it. ~#+begin:~ with no name and no end line is asked for its kind first, because the end line depends on the kind. Problems that have nothing to do with each other all show at once.
+One mistake gives one problem. ~#+begin:~ with no name and no end line is asked for its kind first, because the end line depends on the kind. An end line that could belong to a block that was cut is not reported again as a stray one. Problems that have nothing to do with each other all show at once.
+
+** How the parser knows
+
+The tests for a drawer, a date line, a clock, a keyword and a box say only no today. Each comes to return its reason with the no. Reading drops the reason, and ~problems~ keeps it, so each rule stands once. Reading and typing do no extra work, and nothing is stored on a block.
+
+- ~problems~ asks about every line that was read as text, not only the first of a block: ~CLOCK: bad~ or a stray ~#+end_src~ can stand in the middle of a paragraph.
+- What a test needs to know about its surroundings (~Place~, ~Containers~) is worked out by one function, for reading and for ~problems~.
+- What a ~#+name:~ line belongs to is known only to ~crates/text/src/settings.rs~. That rule moves down into the parser, or the row would be a second copy.
+- What cut a block is a fact. Which later end line was meant for it is a guess, so the parser gives it as a candidate, and the linter decides whether to offer a fix with it.
 
 ** How far a check looks
 
-A question starts at a line, but its answer may need more than that line. Each reach has one place that already holds what it needs:
+A question starts at a line, but its answer may need more than that line:
 
 | Looks at | Example | Who answers, and from what |
 |----------+---------+----------------------------|
 | the line | ~SCHEDULED:~ with no date | the parser, from the line |
 | the lines around it | no end line, a drawer in the wrong place | the parser, from what is open there, the block before, and a search ahead (~Containers~, ~Place~, ~Ends~) |
-| text inside a paragraph, over its lines | a link with no ~]]~ | the inline parser, from the whole paragraph |
-| the whole note | a footnote with no text, the same ~:ID:~ twice | the checker, from the parsed note |
-| other notes | a link to a note that is not there | the checker, from the notebook's index |
+| text inside a paragraph, a title or a table cell | a link with no ~]]~ | the inline parser, from that whole text; later |
+| a whole table row | a link that a \vert splits into two cells | the linter, from the row's cells |
+| the whole note | a footnote mark with no footnote | the checker, from the parsed note; later |
+| all notes | a link to a note that is not there, the same ~:ID:~ twice | the checker, from the notebook's index; later |
 
-The parser stops at structure: whether a thing is whole. As soon as an answer needs two finished things compared, such as a reference and its footnote, the note has to be read first, so it is the checker's. It runs after the parser on the same snapshot and never changes how the note is read. A check over other notes waits until the index has read them all, because a note not read yet is not a missing note.
+The parser says whether one thing is whole. An answer that compares two finished things, such as a mark and its footnote, needs the note to be read first, so it is the checker's. The checker never changes how a note is read.
+
+Checks of one note are functions over ~Document~ in ~org-syntax~, beside ~lists~. Checks over notes belong to ~notebook~, and the app joins their findings to the others. They wait for a complete index, ask it whether the target is one it covers, and look in the open note first, because a note not read yet is not a missing note. The index does not hold headings without an ~:ID:~, so a link to such a heading cannot be checked from it.
 
 ** What the page shows meanwhile
 
@@ -61,11 +81,13 @@ Finding a problem and choosing what the page shows until it is fixed are two dec
 
 1. It is clear what was meant.
 2. A fix makes Org read the same.
-3. The problem is always reported, because until the fix Emacs reads the note differently, and our commands write by our reading.
+3. It is always reported, because until the fix Emacs reads the note differently, and our commands write by our reading.
 
 ~- [x]~ is such a case: a ticked box to us, no box to Org, and ~- [X]~ is the fix (quirk #4). Each further case is decided by itself. A heading line inside a closed code block (quirk #1) is the likely next one.
 
-Where Org drops text or contradicts itself, we keep plain text: a ~[#A]~ inside a title, a lower-case ~scheduled:~, ~:a::b:~, an impossible date, a label holding ~]]~. Subscripts are not read, a box toggles from any line of its item, tags keep their column, and removing a middle date keeps a space. [[file:../guide/org-parity.org][About Org parity]] has the general rules.
+Where Org drops text or contradicts itself, we keep plain text: a ~[#A]~ inside a title, a lower-case ~scheduled:~, ~:a::b:~, an impossible date, a label holding ~]]~. These are reported too.
+
+A difference that loses no text and that no command acts on is not reported. Subscripts are not read, a box toggles from any line of its item, tags keep their column, and removing a middle date keeps a space. [[file:../guide/org-parity.org][About Org parity]] has the general rules.
 
 ** The linter, the fixes and the formatter
 
@@ -79,11 +101,11 @@ The parser says what is missing. A fix that has to guess is the linter's. For a 
 
 The app passes the edits to ~TextEditor::apply_edits~, which makes them one undo step. The language server sends them to its editor, and the command writes the file. The rest of the spike's ~org-tools~ (outline, folds, the link at a place, code actions) goes into ~org-lsp~, its only user.
 
-In the app, "Format note" is a command. It does not format on save: that would change files opened for something else, and fill the diffs of notes kept in git. Linting runs in the background after a pause, on a snapshot of the note, and a result for an older revision is dropped.
+In the app, "Format note" is a command. It does not format on save: that would change files opened for something else, and fill the diffs of notes kept in git. Linting runs in the background after a pause, and a result for an older revision is dropped. Who holds the findings of an open note, how they reach the page as decorations, and what the background task reads (~Note~ cannot be copied today) is a change of ownership and threads. It gets its own design note before step 5.
 
 ** How we test it
 
-- *Problems:* a test builds each construct whole and takes away each thing it needs. The whole one has no problem, and each broken one has one, at that place.
+- *Problems:* a test builds each construct whole and takes away each thing it needs, alone and with another construct below. The whole one has no problem, and each broken one has one. Good Org that looks close to a broken construct has a test that nothing is reported.
 - *Our own readings:* where our reading of a random note differs from Org's, the note has a problem there or the case is a named exception in ~exceptions.rs~.
 - *Fixes:* after a fix its problem is gone, and Org reads the text as the construct that was meant.
 - *Hints:* each has a test for its false alarm as well as for its catch.
@@ -91,7 +113,7 @@ In the app, "Format note" is a command. It does not format on save: that would c
 
 * What to build first
 
-1. *Problems of blocks and drawers:* no kind, no end line, an end line with nothing to close. ~unclosed~, which says what cut a block and where its end line is, becomes part of ~problems~. The comma for a heading line in a block becomes a fix for one of them.
+1. *Problems of blocks and drawers:* no kind, no end line, an end line with nothing to close, and one opened inside another of its kind. ~unclosed~, which says what cut a block and where its end line is, becomes part of ~problems~. The comma for a heading line in a block becomes a fix for one of them.
 2. *Problems of the other lines* in the table above.
 3. *Hints*, starting with a TODO word in the wrong case (quirk #56). ~* done deal~ and ~* next steps~ really are titles, so this is never more than a hint.
 4. *The formatter:* align tables, close a row's last cell, and trim spaces after an end line. It leaves alone any table with a row like ~|-5|10|~.

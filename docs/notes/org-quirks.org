@@ -14,7 +14,7 @@ Who finds it: *PROBLEM* is the parser, *PROBLEM, LATER* the parser once it repor
 | 2 | Misplaced or corrupted ~:PROPERTIES:~ drawer | Drawers | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | PROBLEM | OFFERED |
 | 3 | Misplaced planning line (blank line, after properties, or line 2) | Planning | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | PROBLEM | OFFERED |
 | 4 | Lowercase checkbox ~- [x]~ | Lists | ORG CONTRADICTS ITSELF | text lost or misread | common | PROBLEM, OURS | OFFERED |
-| 5 | Inactive timestamp in ~SCHEDULED:~ / ~DEADLINE:~ | Planning | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | PROBLEM | OFFERED |
+| 5 | Inactive timestamp in ~SCHEDULED:~ / ~DEADLINE:~ | Planning | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | CHECK | OFFERED |
 | 6 | Orphaned affiliated keyword (~#+name:~, ~#+caption:~, ~#+tblfm:~) | Keywords / Tables | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | PROBLEM | OFFERED |
 | 7 | Unclosed block, drawer, or LaTeX environment | Blocks / Drawers | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | PROBLEM | WARNING ONLY |
 | 8 | Bar (\vert) inside code, verbatim, or link in a table cell | Tables | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | common | HINT | WARNING ONLY |
@@ -24,13 +24,13 @@ Who finds it: *PROBLEM* is the parser, *PROBLEM, LATER* the parser once it repor
 | 11 | Non-Latin / modern punctuation emphasis borders | Emphasis | ORG IS CONSISTENT BUT SURPRISING | wrong look only | common | HINT | WARNING ONLY |
 | 12 | Table row starting with bar-dash (\vert-) eats data | Tables | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | PROBLEM | OFFERED |
 | 13 | Block or drawer in a footnote cut off by two blank lines or ~[fn:]~ | Footnotes / Blocks | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PROBLEM | OFFERED |
-| 14 | Unevenly indented lists (#308) | Lists | ORG CONTRADICTS ITSELF | text lost or misread | occasional | HINT | OFFERED |
-| 15 | Mixed tabs and spaces in list indentation | Lists | ORG CONTRADICTS ITSELF | text lost or misread | occasional | HINT | OFFERED |
+| 14 | Unevenly indented lists (#308) | Lists | ORG CONTRADICTS ITSELF | text lost or misread | occasional | CHECK | OFFERED |
+| 15 | Mixed tabs and spaces in list indentation | Lists | ORG CONTRADICTS ITSELF | text lost or misread | occasional | CHECK | OFFERED |
 | 16 | Trailing text or NBSP on ~#+end_~ / ~:END:~ / ~#+end:~ | Blocks / Whitespace | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PROBLEM / FORMAT | OFFERED / SAFE |
 | 17 | Unescaped ~[~ or ~]~ in a link target | Links | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | PROBLEM, LATER | OFFERED |
 | 18 | ~]]~ in link labels and ~org-link-make-string~ bug on ~]]]~ | Links | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PROBLEM, LATER, OURS | OFFERED |
 | 19 | Invalid calendar date or wrong weekday in timestamp | Timestamps | WE DIFFER ON PURPOSE | text lost or misread | occasional | PROBLEM, LATER, OURS / CHECK | OFFERED / WARNING ONLY |
-| 20 | Lowercase ~scheduled:~, extra text, or duplicate ~SCHEDULED:~ | Planning | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PROBLEM, OURS | OFFERED / WARNING ONLY |
+| 20 | Lowercase ~scheduled:~, extra text, or duplicate ~SCHEDULED:~ | Planning | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PROBLEM, OURS / CHECK | OFFERED / WARNING ONLY |
 | 21 | Priority ~[#A]~ mid-title, lowercase, no-space, or after ~COMMENT~ | Headings | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PROBLEM, LATER, OURS | OFFERED |
 | 22 | Backslash Windows paths and ~$...$~ currency read as LaTeX | LaTeX | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | HINT | OFFERED / WARNING ONLY |
 | 23 | Clock duration mismatch, active clock, or invalid ~CLOCK:~ | Clocks | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PROBLEM / CHECK | OFFERED / WARNING ONLY |
@@ -38,14 +38,14 @@ Who finds it: *PROBLEM* is the parser, *PROBLEM, LATER* the parser once it repor
 | 25 | Comment between file-top keywords (#40) | Keywords | ORG IS CONSISTENT | text lost or misread | occasional | nobody | — |
 | 26 | Combining marks and emoji in drawers, tags, footnotes (#303, #304) | Headings / Drawers | ORG IS CONSISTENT | text lost or misread | occasional | nobody | — |
 | 27 | Same-type nested blocks (~#+begin_quote~ in ~#+begin_quote~) | Blocks | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | PROBLEM | WARNING ONLY |
-| 28 | Mixed CRLF/LF line endings breaking drawers and blocks | Whitespace | ORG CONTRADICTS ITSELF | text lost or misread | occasional | HINT | OFFERED |
+| 28 | Mixed CRLF/LF line endings breaking drawers and blocks | Whitespace | ORG CONTRADICTS ITSELF | text lost or misread | occasional | PROBLEM, OURS | OFFERED |
 | 29 | NBSP (U+00A0) in blank lines, ~#+filetags:~, or after ~*~/~-~ | Whitespace | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | occasional | HINT | OFFERED |
 | 30 | Stray ~:END:~ opening a drawer | Drawers | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | rare | PROBLEM | WARNING ONLY |
 | 31 | Tab after TODO keyword (~* TODO\ttitle~) | Headings | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | rare | HINT | OFFERED |
-| 32 | Uppercase ~[FN:1]~ footnote definition or reference | Footnotes | ORG CONTRADICTS ITSELF | text lost or misread | rare | HINT, OURS | OFFERED |
+| 32 | Uppercase ~[FN:1]~ footnote definition or reference | Footnotes | ORG CONTRADICTS ITSELF | text lost or misread | rare | PROBLEM, OURS | OFFERED |
 | 33 | Paragraph split on unclosed opener | Blocks | WE DIFFER ON PURPOSE | text lost or misread | rare | PROBLEM, OURS | WARNING ONLY |
 | 34 | Unclosed ~#+begin: NAME~ or ~#+begin_NAME:~ | Keywords / Blocks | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | rare | PROBLEM | WARNING ONLY |
-| 35 | Inline ~src_lang{}~ / ~call_fn()~ ignored inside table cells | Inline code / Tables | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | rare | HINT | WARNING ONLY |
+| 35 | Inline ~src_lang{}~ / ~call_fn()~ ignored inside table cells | Inline code / Tables | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | rare | PROBLEM, LATER | WARNING ONLY |
 | 36 | Indented ~%%(diary-...)~ read as paragraph | Diary | ORG IS CONSISTENT BUT SURPRISING | text lost or misread | rare | PROBLEM | OFFERED |
 | 37 | Emphasis across 3+ lines (2+ newlines) | Emphasis | ORG CONTRADICTS ITSELF | wrong look only | common | HINT | WARNING ONLY |
 | 38 | Overlapping emphasis (~*a /b* c/~) | Emphasis | ORG CONTRADICTS ITSELF | wrong look only | occasional | HINT | WARNING ONLY |
