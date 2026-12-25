@@ -1,12 +1,12 @@
-use super::registry::{notebooks_holding, registry, store};
+use super::registry::{live_notebooks, notebooks_holding, registry, store};
 use super::settings::{ConfigChanged, roots, settings};
 use gpui::{
     App, AppContext, Context, Entity, EntityId, EventEmitter, Global, Subscription, Task, Window,
 };
 use notebook::{Entry, Note, PathChange, Progress, Scope};
 use runtime::{
-    Ask, Detail, Details, DetailsChanged, IndexChanged, Looked, NoteFiles, Notebook,
-    NotebooksChanged, StoreEvent,
+    Ask, Detail, Details, DetailsChanged, IndexChanged, NoteFiles, Notebook, NotebooksChanged,
+    StoreEvent,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -94,23 +94,36 @@ impl NoteDetails {
         };
         let (files, bg) = (self.files.clone(), cx.background_executor().clone());
         self.looking = Some(cx.spawn(async move |this, cx| {
-            let looked = files.look(ask, &bg).await;
-            let _ = this.update(cx, |d, cx| d.on_looked(looked, cx));
+            let files = files.look(ask, &bg).await;
+            let _ = this.update(cx, |d, cx| d.on_looked(files, cx));
         }));
     }
 
-    fn on_looked(&mut self, looked: Looked, cx: &mut Context<Self>) {
+    fn on_looked(&mut self, files: NoteFiles, cx: &mut Context<Self>) {
         self.looking = None;
-        self.files = looked.files;
-        let mut moved = looked.moved;
-        moved.retain(|from, _| self.wanted.contains(from));
-        let to = |path: &Path| moved.get(path).cloned().unwrap_or_else(|| path.into());
-        self.wanted = self.wanted.iter().map(|p| to(p)).collect();
-        self.moved.extend(moved);
+        self.files = files;
+        self.follow_ids(cx);
         if std::mem::take(&mut self.look_again) {
             self.look(cx);
         }
         self.settle(cx);
+    }
+
+    fn follow_ids(&mut self, cx: &App) {
+        let gone = |p: &&PathBuf| self.files.get(p).is_some_and(|d| d.gone);
+        let lost = self.wanted.iter().filter(gone);
+        let lost = lost.filter_map(|p| Some((p.clone(), self.details.get(p)?.note.clone()?)));
+        for (from, note) in lost.collect::<Vec<_>>() {
+            let Some(to) = note.id.as_ref().and_then(|id| with_id(id, cx)) else {
+                continue;
+            };
+            if to != from {
+                self.files.forget(&from);
+                self.wanted.remove(&from);
+                self.wanted.insert(to.clone());
+                self.moved.push((from, to));
+            }
+        }
     }
 
     fn follow(&mut self, change: PathChange, cx: &mut Context<Self>) {
@@ -132,6 +145,9 @@ impl NoteDetails {
         if back || event.removed.iter().any(|p| self.wanted.contains(p)) {
             self.look(cx);
         }
+        if !event.added.is_empty() {
+            self.follow_ids(cx);
+        }
         self.settle(cx);
     }
 
@@ -149,7 +165,10 @@ impl NoteDetails {
             let read = file.filter(|f| f.read);
             unknown |= matches!(live, Live::Uncovered) && read.is_none();
             let detail = match (live, read) {
-                (_, Some(file)) if file.gone => file,
+                (_, Some(file)) if file.gone => Detail {
+                    note: (self.details.get(&path)).and_then(|d| d.note.clone()),
+                    ..file
+                },
                 (Live::Read(note), _) => {
                     self.files.read_again(&path);
                     Detail {
@@ -199,6 +218,18 @@ impl NoteDetails {
             cx.emit(changed);
         }
     }
+}
+
+fn with_id(id: &str, cx: &App) -> Option<PathBuf> {
+    live_notebooks(cx).iter().find_map(|nb| {
+        let snapshot = nb.read(cx).snapshot();
+        let path = snapshot.complete()?.lookup_id(id)?.to_path_buf();
+        let Some(Entry::Read(note)) = snapshot.entry(&path) else {
+            return None;
+        };
+        let same = note.id.as_ref().is_some_and(|i| i.eq_ignore_ascii_case(id));
+        same.then_some(path)
+    })
 }
 
 fn live(path: &Path, own: Option<&Scope>, notebooks: &[Entity<Notebook>], cx: &App) -> Live {

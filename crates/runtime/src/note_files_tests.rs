@@ -11,12 +11,10 @@ struct Setup {
 }
 
 impl Setup {
-    fn look(&mut self) -> (Looked, BTreeSet<PathBuf>) {
-        let (looked, missing) = self.files.look_once(&self.ask);
-        self.files = looked.files.clone();
-        let to = |p: &PathBuf| looked.moved.get(p).cloned().unwrap_or_else(|| p.clone());
-        self.ask.wanted = self.ask.wanted.iter().map(to).collect();
-        (looked, missing)
+    fn look(&mut self) -> BTreeSet<PathBuf> {
+        let (files, missing) = self.files.look_once(&self.ask);
+        self.files = files;
+        missing
     }
 
     fn title(&self, path: &Path) -> Option<String> {
@@ -53,19 +51,18 @@ fn setup() -> Setup {
 enum Became {
     Changed,
     Gone,
-    Moved(PathBuf),
 }
 
 type Act = fn(&Setup);
-type Case = (&'static str, Act, fn(&Setup) -> Became);
+type Case = (&'static str, Act, Became);
 
 #[test]
 fn a_look_tells_what_became_of_a_file() {
-    let cases: [Case; 14] = [
+    let cases: [Case; 9] = [
         (
             "written",
             |s| fs::write(&s.a, "longer").unwrap(),
-            |_| Became::Changed,
+            Became::Changed,
         ),
         (
             "replaced by a file with the same date",
@@ -78,17 +75,12 @@ fn a_look_tells_what_became_of_a_file() {
                 drop(file);
                 fs::rename(&new, &s.a).unwrap();
             },
-            |_| Became::Changed,
+            Became::Changed,
         ),
         (
             "renamed",
             |s| fs::rename(&s.a, s.folder.join("b.org")).unwrap(),
-            |s| Became::Moved(s.folder.join("b.org")),
-        ),
-        (
-            "kept as a backup, not written again",
-            |s| fs::rename(&s.a, s.folder.join("a.org~")).unwrap(),
-            |_| Became::Gone,
+            Became::Gone,
         ),
         (
             "kept as a backup and written again",
@@ -96,22 +88,7 @@ fn a_look_tells_what_became_of_a_file() {
                 fs::rename(&s.a, s.folder.join("a.org~")).unwrap();
                 fs::write(&s.a, "saved").unwrap();
             },
-            |_| Became::Changed,
-        ),
-        (
-            "hidden",
-            |s| fs::rename(&s.a, s.folder.join(".a.org")).unwrap(),
-            |_| Became::Gone,
-        ),
-        (
-            "moved away, with a link left to it",
-            |s| {
-                let to = s.root.join("a.org");
-                fs::rename(&s.a, &to).unwrap();
-                #[cfg(unix)]
-                std::os::unix::fs::symlink(&to, s.folder.join("link.org")).unwrap();
-            },
-            |_| Became::Gone,
+            Became::Changed,
         ),
         (
             "a folder in its place",
@@ -119,7 +96,7 @@ fn a_look_tells_what_became_of_a_file() {
                 fs::remove_file(&s.a).unwrap();
                 fs::create_dir(&s.a).unwrap();
             },
-            |_| Became::Gone,
+            Became::Gone,
         ),
         (
             "removed, and another made",
@@ -127,83 +104,41 @@ fn a_look_tells_what_became_of_a_file() {
                 fs::remove_file(&s.a).unwrap();
                 fs::write(s.folder.join("new.org"), "one more").unwrap();
             },
-            |_| Became::Gone,
-        ),
-        (
-            "its folder renamed",
-            |s| fs::rename(&s.folder, s.root.join("up").join("out")).unwrap(),
-            |s| Became::Moved(s.root.join("up").join("out").join("a.org")),
+            Became::Gone,
         ),
         (
             "a folder further up renamed",
             |s| fs::rename(s.root.join("up"), s.root.join("down")).unwrap(),
-            |s| Became::Moved(s.root.join("down").join("in").join("a.org")),
-        ),
-        (
-            "both renamed",
-            |s| {
-                fs::rename(&s.a, s.folder.join("b.org")).unwrap();
-                fs::rename(s.root.join("up"), s.root.join("down")).unwrap();
-            },
-            |s| Became::Moved(s.root.join("down").join("in").join("b.org")),
+            Became::Gone,
         ),
         (
             "a folder further up removed",
             |s| fs::remove_dir_all(s.root.join("up")).unwrap(),
-            |_| Became::Gone,
+            Became::Gone,
         ),
         (
             "moved to another folder",
             |s| fs::rename(&s.a, s.root.join("a.org")).unwrap(),
-            |_| Became::Gone,
+            Became::Gone,
         ),
     ];
     for (what, act, became) in cases {
         let mut s = setup();
         act(&s);
-        let (became, was) = (became(&s), s.a.clone());
-        let (looked, missing) = s.look();
-        assert_eq!(missing.contains(&was), became != Became::Changed, "{what}");
-        let now = match looked.moved.get(&was) {
-            Some(to) => Became::Moved(to.clone()),
-            None if looked.files.get(&was).unwrap().gone => Became::Gone,
-            None => Became::Changed,
-        };
-        assert_eq!(now, became, "{what}");
-        if let Became::Moved(to) = &became {
-            assert_eq!(s.title(to).as_deref(), Some("one"), "{what}");
-            continue;
-        }
+        let missing = s.look();
+        assert_eq!(missing.contains(&s.a), became == Became::Gone, "{what}");
+        assert_eq!(
+            s.files.get(&s.a).unwrap().gone,
+            became == Became::Gone,
+            "{what}"
+        );
         if s.a.is_dir() {
             fs::remove_dir(&s.a).unwrap();
         }
         fs::create_dir_all(&s.folder).unwrap();
         fs::write(&s.a, "#+title: back again").unwrap();
         s.look();
-        assert_eq!(s.title(&was).as_deref(), Some("back again"), "{what}");
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn files_that_take_each_other_s_names_all_follow() {
-    for swap in [false, true] {
-        let mut s = setup();
-        let [b, c] = ["other.org", "c.org"].map(|n| s.folder.join(n));
-        s.ask.wanted.insert(b.clone());
-        s.look();
-        fs::rename(&s.a, &c).unwrap();
-        fs::rename(&b, &s.a).unwrap();
-        let mut end = &c;
-        if swap {
-            fs::rename(&c, &b).unwrap();
-            end = &b;
-        }
-        let moved = s.look().0.moved;
-        let all = BTreeMap::from([(s.a.clone(), end.clone()), (b.clone(), s.a.clone())]);
-        assert_eq!(moved, all);
-        assert_eq!(s.title(&s.a).as_deref(), Some("other"));
-        assert_eq!(s.title(end).as_deref(), Some("one"));
+        assert_eq!(s.title(&s.a).as_deref(), Some("back again"), "{what}");
     }
 }
 

@@ -1,6 +1,6 @@
-use super::home_list::{HomeChanged, HomeRow, home_list};
+use super::home_list::{HomeChanged, home_list};
 use super::recent_live_tests::{
-    canon, changed_on_disk, drawn, entry, follow, home, list, look, saved, write,
+    canon, changed_on_disk, drawn, entry, follow, home, list, look, write,
 };
 use super::recent_notes::{left, recent};
 use super::registry::acquire_notebook;
@@ -11,7 +11,7 @@ use runtime::GONE_GRACE;
 use runtime::test_support::IoPause;
 use std::cell::RefCell;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 fn kept(cx: &mut VisualTestContext) -> Vec<(PathBuf, usize)> {
@@ -19,12 +19,18 @@ fn kept(cx: &mut VisualTestContext) -> Vec<(PathBuf, usize)> {
     notes.into_iter().map(|n| (n.path, n.caret)).collect()
 }
 
+fn with_id(path: &Path, title: &str, id: &str) -> PathBuf {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let text = format!(":PROPERTIES:\n:ID: {id}\n:END:\n#+title: {title}\n");
+    fs::write(path, text).unwrap();
+    path.to_path_buf()
+}
+
 #[test]
 fn a_recent_note_follows_what_other_programs_do_to_its_file() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
-    let [a, b, c] = ["a", "b", "c"].map(|n| root.join("in").join(format!("{n}.org")));
-    let missing = root.join("in").join("missing.org");
+    let [a, b, missing] = ["a", "b", "missing"].map(|n| root.join(format!("{n}.org")));
     write(&a, "a");
     write(&b, "b");
     let mut app = app();
@@ -35,34 +41,49 @@ fn a_recent_note_follows_what_other_programs_do_to_its_file() {
     write(&missing, "found");
     look(&cx.cx);
     assert_eq!(drawn(&frame, cx), ["changed", "found", "b"]);
-
-    fs::rename(&a, &c).unwrap();
+    fs::remove_file(&a).unwrap();
     look(&cx.cx);
-    assert_eq!(drawn(&frame, cx), ["changed", "found", "b"], "a rename");
+    assert_eq!(drawn(&frame, cx), ["found", "b"]);
+    assert_eq!(kept(cx).len(), 3, "the list keeps a deleted note");
+}
+
+#[test]
+fn a_note_renamed_outside_is_followed_by_its_org_id_in_an_open_notebook() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let work = root.join("work");
+    let a = with_id(&work.join("a.org"), "a", "id-a");
+    let b = write(&work.join("b.org"), "b");
+    let c = write(&work.join("c.org"), "c");
+    let mut app = app();
+    list(&root, &[&a, &b, &c], &app);
+    let notebook = app.update(|cx| acquire_notebook(Scope::Folder(work.clone()), cx));
+    let (frame, cx) = home(&mut app);
     cx.update(|_, cx| left(&canon(&a), 4, cx));
-    assert_eq!(
-        kept(cx)[0],
-        (c.clone(), 4),
-        "a window still at the old name"
-    );
-    let d = root.join("in").join("d.org");
-    fs::rename(&c, &d).unwrap();
+    let told: Rc<RefCell<Vec<usize>>> = Rc::default();
+    let seen = Rc::clone(&told);
+    cx.update(|_, cx| {
+        cx.subscribe(&home_list(cx), move |_, e: &HomeChanged, _| {
+            seen.borrow_mut().push(e.snapshot.rows().len())
+        })
+        .detach()
+    });
+    let to = work.join("other").join("moved.org");
+    fs::create_dir_all(to.parent().unwrap()).unwrap();
+    fs::rename(&a, &to).unwrap();
+    changed_on_disk(&notebook, &a, &cx.cx);
+    changed_on_disk(&notebook, &to, &cx.cx);
     look(&cx.cx);
-    cx.update(|_, cx| left(&canon(&a), 5, cx));
-    assert_eq!(kept(cx)[0], (d.clone(), 5), "after a second rename");
-    write(&a, "made again");
-    saved(&a, &cx.cx);
-    cx.update(|_, cx| left(&canon(&a), 7, cx));
-    assert_eq!(kept(cx)[..2], [(a.clone(), 7), (d.clone(), 5)]);
+    assert_eq!(drawn(&frame, cx), ["a", "b", "c"]);
+    assert_eq!(kept(cx)[0], (to, 4), "with its caret");
+    assert!(told.borrow().iter().all(|rows| *rows == 3), "never away");
 
-    fs::remove_file(&d).unwrap();
+    let d = work.join("d.org");
+    fs::rename(&b, &d).unwrap();
+    changed_on_disk(&notebook, &b, &cx.cx);
+    changed_on_disk(&notebook, &d, &cx.cx);
     look(&cx.cx);
-    assert_eq!(drawn(&frame, cx), ["made again", "found", "b"]);
-    assert_eq!(kept(cx).len(), 4, "the list keeps a deleted note");
-    fs::rename(&a, &d).unwrap();
-    look(&cx.cx);
-    assert_eq!(drawn(&frame, cx), ["made again", "found", "b"]);
-    assert_eq!(kept(cx).len(), 3, "renamed over the deleted one");
+    assert_eq!(drawn(&frame, cx), ["a", "c"], "one with no ID leaves");
 }
 
 #[test]
@@ -156,34 +177,6 @@ fn a_title_typed_and_never_saved_leaves_with_its_notebook() {
     app.update(|_| drop(notebook));
     app.run_until_parked();
     assert_eq!(title(), "saved");
-}
-
-#[test]
-fn a_folder_renamed_outside_moves_its_notes_in_one_change() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = real(&dir);
-    let (old, new) = (root.join("old"), root.join("new"));
-    let notes = ["a.org", "b.org", "c.org"];
-    let paths = notes.map(|n| write(&old.join(n), n));
-    let app = app();
-    list(&root, &paths.iter().collect::<Vec<_>>(), &app);
-    app.run_until_parked();
-    let told: Rc<RefCell<Vec<HomeChanged>>> = Rc::default();
-    let seen = Rc::clone(&told);
-    app.update(|cx| {
-        cx.subscribe(&home_list(cx), move |_, e: &HomeChanged, _| {
-            seen.borrow_mut().push(e.clone())
-        })
-        .detach()
-    });
-    fs::rename(&old, &new).unwrap();
-    look(&app);
-    let moves = told.borrow().iter().filter(|e| !e.moved.is_empty()).count();
-    assert_eq!((moves, told.borrow()[0].moved.len()), (1, 3));
-    for change in told.borrow().iter() {
-        let rows = change.snapshot.rows();
-        assert_eq!(rows.iter().map(HomeRow::name).collect::<Vec<_>>(), notes);
-    }
 }
 
 #[test]

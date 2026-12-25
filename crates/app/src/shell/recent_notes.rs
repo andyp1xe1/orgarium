@@ -1,11 +1,9 @@
 use super::note_details::{self, NoteDetails, note_details};
-use super::registry::store;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Global, Subscription, Task};
 use notebook::PathChange;
 use runtime::{
-    CanonicalPath, DetailsChanged, RecentChanged, RecentList, RecentNotes, RecentWriter, StoreEvent,
+    CanonicalPath, DetailsChanged, RecentChanged, RecentList, RecentNotes, RecentWriter,
 };
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,8 +15,7 @@ pub(super) struct Recent {
     /// None when the list did not read, so a broken file is never written over.
     writer: Option<RecentWriter>,
     list: Arc<RecentList>,
-    renamed: HashMap<PathBuf, PathBuf>,
-    _events: [Subscription; 2],
+    _details: Subscription,
 }
 
 impl EventEmitter<RecentChanged> for Recent {}
@@ -29,17 +26,9 @@ impl Recent {
             notes: RecentNotes::default(),
             writer: None,
             list: Arc::default(),
-            renamed: HashMap::new(),
-            _events: [
-                cx.subscribe(details, |r, _, e: &DetailsChanged, cx| {
-                    r.on_renamed(&e.moved, cx)
-                }),
-                cx.subscribe(&store(cx), |r, _, e: &StoreEvent, _| {
-                    if let StoreEvent::Saved { path, .. } = e {
-                        r.renamed.remove(path.as_path());
-                    }
-                }),
-            ],
+            _details: cx.subscribe(details, |r, _, e: &DetailsChanged, cx| {
+                r.on_renamed(&e.moved, cx)
+            }),
         }
     }
 
@@ -64,20 +53,15 @@ impl Recent {
     }
 
     fn change(&mut self, change: PathChange, cx: &mut Context<Self>) {
-        self.renamed.retain(|_, to| change.follow(to));
         self.edit(|notes| notes.changed(change), cx);
     }
 
     fn on_renamed(&mut self, moved: &[(PathBuf, PathBuf)], cx: &mut Context<Self>) {
-        let listed = |from: &PathBuf| self.list.paths().contains(from);
-        let moved: HashMap<_, _> = (moved.iter()).filter(|(f, _)| listed(f)).cloned().collect();
-        if moved.is_empty() {
-            return;
+        for (from, to) in moved {
+            if self.list.paths().contains(from) {
+                self.change(PathChange::Moved { from, to }, cx);
+            }
         }
-        let to = |path: &Path| moved.get(path).cloned().unwrap_or_else(|| path.into());
-        self.renamed.values_mut().for_each(|at| *at = to(at));
-        self.renamed.extend(moved.clone());
-        self.edit(|notes| notes.follow(|path| Some(to(path))), cx);
     }
 }
 
@@ -132,7 +116,6 @@ pub fn caret_of(path: &CanonicalPath, cx: &App) -> Option<usize> {
 
 pub(super) fn opened(path: &CanonicalPath, caret: usize, cx: &mut App) {
     recent_notes(cx).update(cx, |r, cx| {
-        r.renamed.remove(path.as_path());
         r.edit(|notes| notes.opened(path.as_path(), caret), cx);
     });
     note_details::look(cx);
@@ -140,9 +123,7 @@ pub(super) fn opened(path: &CanonicalPath, caret: usize, cx: &mut App) {
 
 pub(super) fn left(path: &CanonicalPath, caret: usize, cx: &mut App) {
     recent_notes(cx).update(cx, |r, cx| {
-        let to = r.renamed.get(path.as_path()).cloned();
-        let path = to.unwrap_or_else(|| path.as_path().to_path_buf());
-        r.edit(|notes| notes.left(&path, caret), cx);
+        r.edit(|notes| notes.left(path.as_path(), caret), cx);
     });
 }
 

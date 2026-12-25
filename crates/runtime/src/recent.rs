@@ -41,14 +41,8 @@ impl RecentNotes {
     }
 
     pub fn changed(&mut self, change: notebook::PathChange) {
-        self.follow(|path| change.apply(path));
-    }
-
-    pub fn follow(&mut self, to: impl Fn(&Path) -> Option<PathBuf>) {
         let mut seen = HashSet::new();
-        (self.0).retain_mut(|n| {
-            to(&n.path).map(|to| n.path = to).is_some() && seen.insert(n.path.clone())
-        });
+        (self.0).retain_mut(|n| change.follow(&mut n.path) && seen.insert(n.path.clone()));
     }
 
     pub fn caret_of(&self, path: &Path) -> Option<usize> {

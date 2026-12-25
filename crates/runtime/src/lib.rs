@@ -40,7 +40,7 @@ pub use io::{
     read_existing, read_note, spawn_io, unblock, write_state,
 };
 pub use moves::{Kind, Lands, Move, MovePath, Moving, check_move, check_move_path};
-pub use note_files::{Ask, GONE_GRACE, Looked, NoteFiles};
+pub use note_files::{Ask, GONE_GRACE, NoteFiles};
 pub use note_state::{
     DiskState, Effect, Input, IoOutcome, IoSlot, NoteState, Phase, SaveError, SaveMode,
 };
