@@ -15,10 +15,10 @@ pub fn end_drawer(block: &Block) -> bool {
 pub fn open_ended(block: &Block) -> bool {
     let opens = |line| crate::lines::opener(crate::lines::split_indent(line).1);
     let closed = match &block.kind {
-        BlockKind::Begin(_) | BlockKind::Verbatim(_) => true,
+        BlockKind::Begin(_) | BlockKind::Verbatim(_) | BlockKind::Keyword(_) => true,
         BlockKind::Drawer(_) => !end_drawer(block),
         BlockKind::Literal(l) => match l.kind {
-            LiteralKind::Dynamic => true,
+            LiteralKind::Dynamic => block.source.trim_end().ends_with(':'),
             LiteralKind::LatexEnv => {
                 let lines: Vec<&str> = block.source.split_inclusive('\n').collect();
                 !Ends::new(&lines).hides_past_its_end()
@@ -167,6 +167,9 @@ mod tests {
             ("#+begin_src\nx\n", true),
             ("#+BEGIN_QUOTE\nx\n", true),
             ("#+begin: clocktable\nx\n", true),
+            ("#+begin: clocktable\nx\n#+end\n", true),
+            ("#+begin: clocktable\nx\n#+end:\n", false),
+            ("#+begin:\nx\n", false),
             ("\\begin{equation}\nx\n", true),
             (":LOGBOOK:\nx\n", true),
             ("Text\n:END:\nx\n", true),
@@ -175,6 +178,7 @@ mod tests {
             ("#+begin_\nx\n", false),
             ("\\begin{x\n", false),
             ("\\begin{x}\n#+begin_src\n\\end{x}\n", true),
+            ("\\begin{x}\n#+begin: y\n#+end\n\\end{x}\n", true),
             ("\\begin{x}\n:D:\nq\n:END:\n\\end{x}\n", false),
             ("Text\n", false),
         ];

@@ -1,4 +1,5 @@
 use chrono::{DateTime, Local};
+use notebook::Scope;
 use std::collections::HashMap;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::time::SystemTime;
@@ -21,6 +22,17 @@ pub(super) fn notebook(
     }
     let name = root.file_name().map(|n| n.to_string_lossy().into_owned());
     name.unwrap_or_else(|| folder(root, home))
+}
+
+pub(super) fn place(
+    scope: &Scope,
+    names: &HashMap<PathBuf, String>,
+    home: Option<&Path>,
+) -> String {
+    match scope {
+        Scope::Folder(root) => notebook(root, names, home),
+        Scope::Loose(_) => folder(scope.root(), home),
+    }
 }
 
 pub(super) fn modified(time: SystemTime, now: DateTime<Local>) -> String {

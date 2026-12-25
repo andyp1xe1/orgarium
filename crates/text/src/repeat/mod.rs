@@ -209,12 +209,13 @@ impl RepeatConfig {
 }
 
 fn entry_has_clock(doc: &Document, h: usize, end: usize) -> bool {
+    let clock = |line: &str| {
+        org_syntax::clock(line) && line.trim_start_matches([' ', '\t']).starts_with("CLOCK:")
+    };
     doc.blocks[(h + 1)..end].iter().any(|b| match &b.kind {
-        BlockKind::Literal(l) => l.kind == LiteralKind::Clock,
+        BlockKind::Literal(l) => l.kind == LiteralKind::Clock && clock(&l.text),
         BlockKind::Drawer(d) => match &d.body {
-            DrawerBody::Lines(lines) => lines
-                .lines()
-                .any(|l| l.trim_start_matches([' ', '\t']).starts_with("CLOCK:")),
+            DrawerBody::Lines(lines) => lines.lines().any(clock),
             DrawerBody::Properties(_) => false,
         },
         _ => false,

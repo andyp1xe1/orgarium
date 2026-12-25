@@ -26,12 +26,12 @@ One session works one item of the order of work:
 :ID: queue
 :END:
 
-** DOING [#A] 4a's PRs                                                 :queue:
+** DONE [#A] 4a's PRs                                                  :queue:
 :PROPERTIES:
 :ID: queue-4a
 :END:
 
-[[id:pr-4a-5][PR 5]] is next. Claude and Neon implement; reviews follow the ~arch-review~ skill.
+All five are merged.
 
 ** TODO [#A] 4c's design note                                          :queue:
 :PROPERTIES:
@@ -39,14 +39,14 @@ One session works one item of the order of work:
 :ISSUES: [[https://github.com/andyp1xe1/orgarium/issues/245][#245]]
 :END:
 
-Write [[id:item-4c][4c]]'s design note from its brief, beside 4a, since it builds nothing.
+Write [[id:item-4c][4c]]'s design note from its brief.
 
 ** TODO [#A] 4b's design note                                          :queue:
 :PROPERTIES:
 :ID: queue-4b
 :END:
 
-Write [[id:item-4b][4b]]'s design note from ~view-state.org~ after 4a lands. It states the rule "whatever holds a key hears when it goes" and adds it to the architecture (T3).
+Write [[id:item-4b][4b]]'s design note from ~view-state.org~. It states the rule "whatever holds a key hears when it goes" and adds it to the architecture (T3).
 
 ** DONE [#A] Tidy the docs                                             :queue:
 :PROPERTIES:
@@ -103,7 +103,7 @@ The index is partial or ~Complete~, and every reader says what it does meanwhile
 
 Split 2026-12-18 into 4a, 4c and 4b, each with its own note.
 
-*** DOING [#A] 4a, the live list                                       :item:ui:runtime:
+*** DONE [#A] 4a, the live list                                        :item:ui:runtime:
 :PROPERTIES:
 :ID: item-4a
 :NOTES: docs/notes/live-list.org
@@ -161,13 +161,15 @@ Merged.
 
 Built and reviewed: one answer to what a path is, one entry per path in the index. Merged.
 
-**** NEXT [#A] PR 5: NotebookRegistry, Recent, event-driven Home       :pr:
+**** DONE [#A] PR 5: NotebookRegistry, Recent, note details, Home       :pr:
 :PROPERTIES:
 :ID: pr-4a-5
+:PRS: [[https://github.com/andyp1xe1/orgarium/pull/309][#309]]
+:BRANCH: home-events
 :NOTES: docs/notes/live-list.org
 :END:
 
-Next, per the note's PR split.
+Merged. ~Recent~ is the list alone, ~NoteDetails~ knows the notes, ~HomeList~ joins them.
 
 *** TODO [#A] 4b, kept pages and navigation                            :item:ui:
 :PROPERTIES:

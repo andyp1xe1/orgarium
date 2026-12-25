@@ -185,8 +185,8 @@ fn element<'a>(
         return found;
     }
     let opens = opener(rest);
-    if opens == Some(Opener::Dynamic)
-        && let Some(end) = ends.close_in(i, &Opener::Dynamic, place.open)
+    if let Some(dynamic @ Opener::Dynamic { named: true }) = &opens
+        && let Some(end) = ends.close_in(i, dynamic, place.open)
     {
         return (literal(LiteralKind::Dynamic, &lines[i..=end]), end - i + 1);
     }
@@ -243,7 +243,7 @@ fn element<'a>(
         let n = run(lines, i, place.open, fixed_width);
         return (literal(LiteralKind::FixedWidth, &lines[i..i + n]), n);
     }
-    if rest.starts_with("CLOCK:") {
+    if clock(rest) {
         return (literal(LiteralKind::Clock, &lines[i..=i]), 1);
     }
     if line.starts_with("%%(") {

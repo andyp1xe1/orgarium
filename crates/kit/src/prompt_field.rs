@@ -1,9 +1,10 @@
 use crate::field::apply_style;
 use crate::{Icon, InputEvent, InputState, Palette, Probed};
 use gpui::{
-    AnyElement, App, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Subscription,
-    Window, deferred, div, prelude::FluentBuilder, px,
+    AnyElement, App, AppContext, AvailableSpace, Bounds, Context, Entity, EventEmitter,
+    FocusHandle, Focusable, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
+    SharedString, Styled, Subscription, Window, canvas, div, point, prelude::FluentBuilder, px,
+    size,
 };
 use gpui_base::input::{Escape, Input};
 use std::rc::Rc;
@@ -167,6 +168,9 @@ impl PromptField {
 }
 
 const PAD: f32 = 3.;
+const BORDER: f32 = 1.;
+const ERROR_GAP: f32 = 1.;
+const ERROR_TEXT: f32 = 11.;
 
 pub fn prompt_field(state: &Entity<PromptField>, p: &Palette) -> PromptView {
     PromptView {
@@ -194,7 +198,7 @@ impl RenderOnce for PromptView {
             .min_w(px(80.))
             .max_w(px(420.))
             .h(px(22.))
-            .ml(px(-(PAD + 1.)))
+            .ml(px(-(PAD + BORDER)))
             .px(px(PAD))
             .flex()
             .items_center()
@@ -209,7 +213,7 @@ impl RenderOnce for PromptView {
             .on_action(move |_: &Escape, _, cx| _ = weak.update(cx, |f, cx| f.cancel(cx)))
             .child(div().flex_1().min_w_0().child(Input::new(&input)))
             .child(keys(&hint, empty, p))
-            .children(error.map(|e| deferred(error_line(e, p)).with_priority(1)))
+            .children(error.map(|e| error_beside(e, *p)))
             .probe("prompt-field")
     }
 }
@@ -249,22 +253,65 @@ fn keycap(key: &'static str, p: &Palette) -> impl IntoElement {
         .child(key)
 }
 
-fn error_line(error: SharedString, p: &Palette) -> impl IntoElement {
+fn error_beside(error: SharedString, p: Palette) -> impl IntoElement {
+    canvas(
+        move |inner, window, cx| {
+            place_error(error, inner.dilate(px(BORDER)), &p, window, cx);
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+fn place_error(
+    error: SharedString,
+    field: Bounds<Pixels>,
+    p: &Palette,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let mask = window.content_mask();
+    let (top, bottom) = (mask.bounds.top(), mask.bounds.bottom());
+    let (over, under) = (field.top() - px(ERROR_GAP), field.bottom() + px(ERROR_GAP));
+    let (above, below) = (over - top, bottom - under);
+    let room = above.max(below);
+    let space = size(
+        AvailableSpace::Definite(field.size.width),
+        AvailableSpace::MaxContent,
+    );
+    let mut line = error_line(error.clone(), None, p);
+    let mut height = line.layout_as_root(space, window, cx).height;
+    if height > room {
+        let tall = window.text_style().line_height;
+        let tall = window.pixel_snap(tall.to_pixels(px(ERROR_TEXT).into(), window.rem_size()));
+        let lines = ((room - px(2. * (PAD + BORDER))) / tall).max(1.) as usize;
+        line = error_line(error, Some(lines), p);
+        height = line.layout_as_root(space, window, cx).height;
+    }
+    let y = match height <= below || above <= below {
+        true => under,
+        false => over - height,
+    };
+    let at = point(field.left(), y.min(bottom - height).max(top));
+    window.defer_draw(line, at, 1, Some(mask));
+}
+
+fn error_line(error: SharedString, lines: Option<usize>, p: &Palette) -> AnyElement {
     div()
-        .absolute()
-        .top_full()
-        .left(px(-1.))
-        .right(px(-1.))
-        .mt(px(2.))
         .px(px(PAD))
-        .py(px(3.))
+        .py(px(PAD))
         .rounded(px(4.))
         .border_1()
         .border_color(p.ring)
         .bg(p.paper)
-        .text_size(px(11.))
+        .text_size(px(ERROR_TEXT))
         .text_color(p.warn)
         .whitespace_normal()
+        .when_some(lines, |d, n| d.line_clamp(n).text_ellipsis())
         .child(error.clone())
         .texted("prompt-field-error", error)
+        .into_any_element()
 }

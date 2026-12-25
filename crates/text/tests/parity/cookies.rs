@@ -20,6 +20,8 @@ fn inline_and_element_cases() -> Vec<Case> {
             "* H\n#+CAPTION[short [/]]: long [/]\n- [ ] a\n",
             "* H\n#+CAPTION: [/]\n\n- [ ] a\n",
             "* H\n#+CAPTION: [/]\n#+NAME: tbl\n- [ ] a\n",
+            "* H\n- [ ] a\n#+CAPTION: [/]\nCLOCK: bad\n",
+            "* H\n- [ ] a\n#+CAPTION: [/]\nclock: bad\n",
             "#+TITLE: T [/]\n- [ ] a\n",
             "* H\n#+begin_verse\n[/] [%]\n#+end_verse\n- [ ] a\n",
             "* H\n- [ ] a\n  #+begin_verse\n  [/]\n  #+end_verse\n",

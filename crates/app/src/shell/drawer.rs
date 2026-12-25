@@ -121,10 +121,6 @@ impl Drawer {
         self.view_of(self.shows()).1
     }
 
-    pub(super) fn home_entity(&self) -> Option<Entity<Dashboard>> {
-        self.home.clone()
-    }
-
     pub(super) fn has_view(&self, tab: &Key) -> bool {
         self.trees.contains_key(tab) || (*tab == Key::Home && self.home.is_some())
     }
@@ -208,6 +204,9 @@ impl Frame {
 
     fn slide_to(&mut self, tab: &Key, window: &mut Window, cx: &mut Context<Self>) {
         self.view_of(tab, window, cx);
+        if let Some(home) = self.drawer.view_of(tab).1 {
+            home.update(cx, |d, cx| d.shows(cx));
+        }
         if self.drawer.shows() != tab {
             let spine = spine_tabs::spine(cx);
             let at = |k: &Key| spine.iter().position(|t| t.key() == k).unwrap_or(0);

@@ -10,14 +10,10 @@ pub const EXCEPTIONS: &[(&str, Rewrite)] = &[
         "planning words with no date, or in lower case",
         planning_as_text,
     ),
-    (
-        "a dynamic block with no name, or text after its #+end:",
-        odd_dynamic_block,
-    ),
     ("a keyword whose name is a colon", colon_keyword),
     (
-        "an unclosed #+begin: or #+begin_ line with a colon",
-        unclosed_begin_keyword,
+        "an item held open by a #+begin: line, up to a later #+end:",
+        held_item,
     ),
     (
         "a paragraph line that looks like an unclosed element",
@@ -38,7 +34,7 @@ pub fn normalize(doc: &str) -> String {
 }
 
 fn round(doc: &str) -> String {
-    let doc = clock_lines(&loose_timestamps(&uppercase_fn(&script_commands(doc))));
+    let doc = loose_timestamps(&uppercase_fn(&script_commands(doc)));
     let read = org_syntax::parse(&doc);
     let mut out = read.leading.clone();
     for (n, b) in read.blocks.iter().enumerate() {
@@ -100,66 +96,6 @@ fn planning_as_text(b: &Block, before: Option<&Block>, source: &str) -> Option<S
         .then(|| format!("x{source}"))
 }
 
-fn clock_lines(doc: &str) -> String {
-    let mut out = String::with_capacity(doc.len());
-    for line in doc.split_inclusive('\n') {
-        let start = line.trim_start();
-        let word = start
-            .get(..6)
-            .is_some_and(|w| w.eq_ignore_ascii_case("CLOCK:"));
-        let both = start.starts_with("CLOCK:") && org_clock(&start[6..]);
-        if word && !both {
-            out.push('x');
-        }
-        out.push_str(line);
-    }
-    out
-}
-
-/// As `org-element-clock-line-re`.
-fn org_clock(rest: &str) -> bool {
-    let rest = rest.trim_end_matches(['\n', ' ', '\t']);
-    let spaced = rest.starts_with([' ', '\t']);
-    let rest = rest.trim_start_matches([' ', '\t']);
-    let duration = |s: &str| {
-        let s = s.trim_start_matches([' ', '\t']);
-        s.strip_prefix("=>").is_some_and(|d| {
-            let d = d.trim_start_matches([' ', '\t']);
-            d.split_once(':').is_some_and(|(h, m)| {
-                !h.is_empty()
-                    && h.bytes().all(|c| c.is_ascii_digit())
-                    && m.len() == 2
-                    && m.bytes().all(|c| c.is_ascii_digit())
-            })
-        })
-    };
-    if !spaced {
-        return false;
-    }
-    if duration(rest) && rest.starts_with("=>") {
-        return true;
-    }
-    match org_syntax::parse_timestamp(rest) {
-        Some((t, len)) if !t.active => {
-            let after = &rest[len..];
-            after.is_empty() || matches!(t.when, org_model::When::Range(..)) && duration(after)
-        }
-        _ => false,
-    }
-}
-
-fn odd_dynamic_block(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
-    let BlockKind::Literal(l) = &b.kind else {
-        return None;
-    };
-    let lines: Vec<&str> = source.trim_end_matches('\n').split('\n').collect();
-    let first = lines[0].trim_start();
-    let nameless = first.get(8..).is_none_or(|n| n.trim().is_empty());
-    let last = lines[lines.len() - 1].trim();
-    let bare_end = last.len() == 6 || last.len() == 5;
-    (l.kind == LiteralKind::Dynamic && (nameless || !bare_end)).then(|| format!("x{source}"))
-}
-
 fn colon_keyword(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     let text = matches!(
         b.kind,
@@ -184,14 +120,18 @@ fn colon_keyword(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
     Some(lines.join("\n"))
 }
 
-fn unclosed_begin_keyword(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
-    let BlockKind::Keyword(k) = &b.kind else {
-        return None;
-    };
-    k.key
-        .to_ascii_lowercase()
-        .starts_with("begin")
-        .then(|| format!("x{source}"))
+fn held_item(b: &Block, _: Option<&Block>, source: &str) -> Option<String> {
+    let indented = source.starts_with([' ', '\t']);
+    match &b.kind {
+        BlockKind::Keyword(k) if indented && k.key.eq_ignore_ascii_case("begin") => {
+            Some(format!("x{source}"))
+        }
+        BlockKind::Literal(l) if indented && l.kind == LiteralKind::Dynamic => {
+            let end = source.trim_end();
+            (!end.ends_with(':')).then(|| format!("{end}:\n"))
+        }
+        _ => None,
+    }
 }
 
 fn paragraph_split(b: &Block, before: Option<&Block>, source: &str) -> Option<String> {

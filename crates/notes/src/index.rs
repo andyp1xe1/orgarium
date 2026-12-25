@@ -17,7 +17,7 @@ pub enum Progress {
 
 #[derive(Clone, Copy, Debug)]
 pub enum Entry<'a> {
-    Read(&'a Note),
+    Read(&'a Arc<Note>),
     Unread(&'a Listed),
 }
 
@@ -95,8 +95,8 @@ impl Core {
         self.maps.get_or_init(|| Maps::of(&self.notes))
     }
 
-    fn files(&self) -> impl Iterator<Item = &Note> {
-        self.notes.iter().filter(|n| !n.heading).map(|n| n.as_ref())
+    fn files(&self) -> impl Iterator<Item = &Arc<Note>> {
+        self.notes.iter().filter(|n| !n.heading)
     }
 
     fn clash(&self, path: &Path) -> Option<&Path> {
@@ -107,10 +107,10 @@ impl Core {
             .find(|p| crate::same_name(p, path))
     }
 
-    fn file(&self, path: &Path) -> Option<&Note> {
+    fn file(&self, path: &Path) -> Option<&Arc<Note>> {
         let start = self.notes.partition_point(|n| n.path.as_path() < path);
         let mut at = self.notes[start..].iter().take_while(|n| n.path == path);
-        at.find(|n| !n.heading).map(|n| n.as_ref())
+        at.find(|n| !n.heading)
     }
 
     fn title_of(&self, target: &str, from: &Path) -> Option<String> {

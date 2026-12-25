@@ -4,6 +4,7 @@ use crate::Note;
 use crate::checkbox::Edit;
 use crate::edit::TextEditor;
 use crate::entry::{body_bounds, heading_level, parent_heading};
+use crate::settings::{Role, role};
 use org_model::{AtomKind, BlockKind, Document, DrawerBody, LiteralKind};
 use org_syntax::spans::{Span, SpanKind, spans};
 use org_syntax::{List, TodoKeywords};
@@ -239,20 +240,13 @@ fn is_affiliated_caption(doc: &Document, j: usize, limit: usize) -> bool {
     let mut cur = j;
     while cur + 1 < limit && doc.blocks[cur].trailing.is_empty() {
         let next = &doc.blocks[cur + 1];
-        if matches!(
-            crate::settings::role(next).0,
-            crate::settings::Role::Affiliated(_)
-        ) {
+        let now = role(next).0;
+        if matches!(now, Role::Affiliated(_)) {
             cur += 1;
             continue;
         }
-        return !matches!(
-            next.kind,
-            BlockKind::Heading(_) | BlockKind::End(_) | BlockKind::Planning(_)
-        ) && !matches!(
-            &next.kind,
-            BlockKind::Literal(l) if matches!(l.kind, LiteralKind::Comment | LiteralKind::Clock)
-        );
+        return !matches!(now, Role::Comment | Role::Orphans)
+            && !matches!(next.kind, BlockKind::End(_) | BlockKind::Planning(_));
     }
     false
 }

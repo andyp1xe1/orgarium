@@ -470,7 +470,7 @@ fn a_move_and_removal_in_one_change_leaves_no_stale_key() {
     with_page(&frame, cx, |p, cx| p.set_tree(false, cx));
     let (a, b) = (under(&work, "meetings/plan.org"), work.join("b.org"));
     let note = with_page(&frame, cx, |p, _| match p.snapshot.entry(&a) {
-        Some(Entry::Read(n)) => n.clone(),
+        Some(Entry::Read(n)) => notebook::Note::clone(n),
         _ => unreachable!(),
     });
     let mut idx = runtime::LiveIndex::new(notebook::Scope::Folder(work.clone()));

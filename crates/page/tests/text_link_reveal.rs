@@ -398,7 +398,9 @@ fn opening_a_link_near_the_top_of_a_long_note_lays_out_only_its_block() {
         let (view, cx) = open(&mut cx, &org);
         let before_link = org.find(LINK).unwrap() - 1;
         let into = work_after(&view, cx, before_link, "right");
+        assert!(shown(&view, cx, before_link).contains(LINK), "it opened");
         let out = work_after(&view, cx, before_link + 1, "left left");
+        assert!(!shown(&view, cx, before_link).contains(LINK), "it closed");
         assert!(
             into <= 4 && out <= 4,
             "{n} paragraphs: {into} and {out} blocks"

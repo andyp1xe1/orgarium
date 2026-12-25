@@ -44,7 +44,7 @@ fn rows(cx: &mut VisualTestContext) -> (Vec<SharedString>, Option<SharedString>)
             panic!("the window shows a note");
         };
         let d = d.read(cx);
-        let titles = d.entries.iter().map(|e| e.title.as_str().into()).collect();
+        let titles = d.shown().map(|e| e.name().into()).collect();
         (titles, d.recent.read(cx).selected(cx))
     })
 }
@@ -195,10 +195,7 @@ fn selected_row(cx: &mut VisualTestContext) -> Option<String> {
         let d = d.read(cx);
         let id = d.recent.read(cx).selected(cx)?;
         let path = runtime::decode_path(&id)?;
-        d.entries
-            .iter()
-            .find(|e| e.path == path)
-            .map(|e| e.title.clone())
+        d.shown().find(|e| e.path == path).map(|e| e.name())
     })
 }
 
@@ -224,8 +221,8 @@ fn home_shows_the_twelve_latest_names_a_loose_note_s_folder_and_keeps_its_order_
         let Shown::Dashboard(d) = &at.read(cx).shown else {
             panic!("the window shows a note");
         };
-        let e = &d.read(cx).entries[0];
-        (d.entity_id(), e.notebook.clone())
+        let first = d.read(cx).shown().next().unwrap().notebook.clone();
+        (d.entity_id(), first)
     });
     let folder = super::shown::folder(&loose, notebook::home_dir().as_deref());
     assert_eq!(
@@ -288,9 +285,8 @@ fn home_shows_the_twelve_latest_names_a_loose_note_s_folder_and_keeps_its_order_
     let list = home(cx).read_with(cx, |d, _| d.recent.clone());
     list.update(cx, |_, cx| cx.emit(ui_kit::ListEvent::Remove(gone)));
     cx.run_until_parked();
-    let left: Vec<PathBuf> = home(cx).read_with(cx, |d, _| {
-        d.entries.iter().map(|e| e.path.clone()).collect()
-    });
+    let left: Vec<PathBuf> =
+        home(cx).read_with(cx, |d, _| d.shown().map(|e| e.path.clone()).collect());
     assert_eq!(
         left.len(),
         12,
@@ -339,20 +335,16 @@ fn a_column_picked_while_home_reads_its_notes_sorts_by_what_it_reads() {
         .collect();
     let notes: Vec<(&Path, usize)> = paths.iter().map(|p| (p.as_path(), 0)).collect();
     let mut app = app();
+    let pause = runtime::test_support::IoPause::before();
     let (_, cx) = dashboard(&mut app, &real(&dir), &notes);
     let at = frame(cx);
     let home = at.read_with(cx, |f, _| match &f.shown {
         Shown::Dashboard(d) => d.clone(),
         _ => panic!("the window shows Home"),
     });
-    let pause = runtime::test_support::IoPause::before();
-    home.update(cx, |d, cx| d.refresh(cx));
-    cx.run_until_parked();
     assert!(pause.try_take_started(), "the read of the notes paused");
     let drawn = |cx: &mut VisualTestContext| -> Vec<PathBuf> {
-        home.read_with(cx, |d, _| {
-            d.entries.iter().map(|e| e.path.clone()).collect()
-        })
+        home.read_with(cx, |d, _| d.shown().map(|e| e.path.clone()).collect())
     };
     let column = cx.update(|_, cx| ui_kit::Controls::get(cx, "recent-column-0"));
     cx.simulate_click(column.unwrap().center(), gpui::Modifiers::none());
@@ -368,22 +360,13 @@ fn a_column_picked_while_home_reads_its_notes_sorts_by_what_it_reads() {
     cx.run_until_parked();
     assert_eq!(drawn(cx), paths, "and a resize moves no row");
     assert_eq!(sorted(cx), None);
-    pause.disarm();
-    pause.release();
-    cx.run_until_parked();
-    assert_eq!(rows(cx).0, ["Note 0", "Note 1", "Note 2", "Note 3"]);
-
-    let pause = runtime::test_support::IoPause::before();
-    home.update(cx, |d, cx| d.refresh(cx));
-    cx.run_until_parked();
-    assert!(pause.try_take_started(), "the read of the notes paused");
     let gone = runtime::encode_path(&paths[1]).into();
     let list = home.read_with(cx, |d, _| d.recent.clone());
     list.update(cx, |_, cx| cx.emit(ui_kit::ListEvent::Remove(gone)));
     cx.run_until_parked();
     assert_eq!(
-        rows(cx).0,
-        ["Note 0", "Note 2", "Note 3"],
+        drawn(cx),
+        [&paths[0], &paths[2], &paths[3]].map(PathBuf::clone),
         "a row removed while Home reads leaves at once, and the rest stay"
     );
     drop(pause);

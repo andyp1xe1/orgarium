@@ -7,16 +7,6 @@ fn leaves(ids: std::ops::Range<usize>) -> Vec<Row> {
     ids.map(|i| leaf(&i.to_string())).collect()
 }
 
-fn scroll(by: f32, cx: &mut VisualTestContext) {
-    cx.simulate_event(gpui::ScrollWheelEvent {
-        position: point(px(250.), px(150.)),
-        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(by))),
-        modifiers: Modifiers::none(),
-        touch_phase: gpui::TouchPhase::Moved,
-    });
-    cx.run_until_parked();
-}
-
 fn top(cx: &mut VisualTestContext, name: &str) -> Pixels {
     let at = bounds(cx, name).unwrap_or_else(|| panic!("{name} is not drawn"));
     at.origin.y
@@ -34,22 +24,6 @@ fn with_list<R>(
 
 fn reset_rows(h: &Entity<Harness>, rows: Vec<Row>, cx: &mut VisualTestContext) {
     with_list(h, cx, |l, cx| l.reset_rows(&rows, cx));
-}
-
-fn edit(h: &Entity<Harness>, id: &str, cx: &mut VisualTestContext) {
-    h.update_in(cx, |h, window, cx| {
-        h.list.update(cx, |l, cx| {
-            l.edit(
-                id.to_string().into(),
-                "Old",
-                ui_kit::Hint::new("Name", "rename", "keep"),
-                std::rc::Rc::new(|_, _| Ok(())),
-                window,
-                cx,
-            )
-        })
-    });
-    cx.run_until_parked();
 }
 
 fn answer(h: &Entity<Harness>, id: &str, cx: &mut VisualTestContext) -> bool {

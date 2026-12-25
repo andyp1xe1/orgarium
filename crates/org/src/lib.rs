@@ -25,7 +25,7 @@ pub use containers::Containers;
 pub use heading::{HeadingParts, heading_parts, priority_text};
 pub use inline::{POST as MARK_POST, PRE as MARK_PRE, is_ws as is_mark_space};
 pub use keywords::keywords;
-pub use lines::{Opener, columns, opener, width};
+pub use lines::{Opener, clock, clock_word, columns, opener, width};
 pub use lists::{Item, List, Lists, item_depths, list_of, lists};
 use org_model::{Document, Priority, Rich, Table, Timestamp};
 pub use parse::Context;

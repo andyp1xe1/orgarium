@@ -21,7 +21,7 @@ fn settings_lines(text: &str) -> String {
         .join(" ")
 }
 
-const CASES: [&str; 28] = [
+const CASES: [&str; 33] = [
     "#+title: T\n#+NAME[x]: n\n| a |\n",
     "#+title: T\n#+caption[short caption]: Long\n#+author: Me\n",
     "#+title: T\n#+caption[short caption]: Long\n| a |\n",
@@ -50,10 +50,15 @@ const CASES: [&str; 28] = [
     "#+title: T\n# c\n# d\n#+author: a\n",
     "# c\n\n# d\n",
     "#+title: T\n#+begin_comment\nc\n#+end_comment\n#+author: a\n",
+    "#+title: T\n#+begin:\n#+end:\n#+author: a\n",
+    "#+title: T\n#+name: n\n#+begin:\n#+author: a\n",
+    "#+title: T\n#+begin_x:\n#+author: a\n",
+    "#+title: T\n#+attr_html: :a\nCLOCK: bad\n",
+    "#+title: T\n#+name: n\n  clock:bad\n",
 ];
 
 fn random_top(rng: &mut Rng) -> String {
-    const PIECES: [&str; 17] = [
+    const PIECES: [&str; 19] = [
         "#+NAME[x]: n\n",
         "#+caption[short caption]: c\n",
         "#+RESULTS[a b]:\n",
@@ -64,12 +69,14 @@ fn random_top(rng: &mut Rng) -> String {
         "#+caption[s]: c\n",
         "#+call: f()\n",
         "#+begin: x\n",
+        "#+begin:\n",
         "# comment\n",
         "\n",
         "| a |\n",
         "Text\n",
         "* H\n",
         "CLOCK: [2026-11-28 Sat 10:00]\n",
+        "CLOCK: bad\n",
         "#+results:\n",
     ];
     let mut out = String::new();

@@ -51,7 +51,11 @@ pub(crate) fn role(b: &Block) -> (Role, bool) {
     visit();
     let role = match &b.kind {
         BlockKind::Literal(l) if l.kind == LiteralKind::Comment => Role::Comment,
-        BlockKind::Literal(l) if l.kind == LiteralKind::Clock => Role::Orphans,
+        BlockKind::Literal(_) | BlockKind::Paragraph(_)
+            if org_syntax::clock_word(&b.source).is_some() =>
+        {
+            Role::Orphans
+        }
         BlockKind::Drawer(d) if matches!(d.body, DrawerBody::Properties(_)) => Role::Properties,
         BlockKind::Heading(_) => Role::Orphans,
         BlockKind::Title(_) => Role::Title,
@@ -61,7 +65,7 @@ pub(crate) fn role(b: &Block) -> (Role, bool) {
     (role, !b.trailing.is_empty())
 }
 
-/// Org reads `#+call:` as a Babel call, and an unclosed `#+begin:` as a paragraph.
+/// Org reads `#+call:` as a Babel call.
 fn keyword_role(key: &str) -> Role {
     let lower = key.to_ascii_lowercase();
     let name = match lower.split_once('[') {
@@ -71,7 +75,7 @@ fn keyword_role(key: &str) -> Role {
     };
     if AFFILIATED.contains(&name) || name.starts_with("attr_") {
         Role::Affiliated(!key.contains(char::is_whitespace))
-    } else if name == "call" || name == "begin" || name.starts_with("begin_") {
+    } else if name == "call" {
         Role::Other
     } else {
         Role::Keyword
@@ -351,6 +355,13 @@ mod tests {
         assert_eq!(settings(call), ["#+title: T"], "a Babel call");
         let begin = "#+title: T\n#+begin: x\n#+author: a\n";
         assert_eq!(settings(begin), ["#+title: T"], "an unclosed dynamic block");
+        let nameless = "#+title: T\n#+begin:\n#+end:\n#+author: a\n";
+        let all: Vec<&str> = nameless.lines().collect();
+        assert_eq!(settings(nameless), all, "keywords, with no block's name");
+        for clock in ["CLOCK: bad", "clock: bad"] {
+            let text = format!("#+title: T\n#+name: t\n{clock}\n");
+            assert_eq!(settings(&text), ["#+title: T", "#+name: t"], "{clock}");
+        }
     }
 
     fn tag_chips(text: &str) -> Vec<(String, String)> {

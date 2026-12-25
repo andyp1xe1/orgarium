@@ -106,7 +106,6 @@ async fn rename_title_async(
         return Err("Close the open popup in the note first.".into());
     }
     apply_title_update(&path, shell, &new_title, cx).await?;
-    cx.update(refresh_dashboards);
     Ok(path)
 }
 
@@ -267,7 +266,6 @@ async fn move_path_async(
             to: &to,
         };
         paths_changed(change, &root, cx);
-        refresh_dashboards(cx);
         (waiters, relink)
     });
     if let Some((home, before)) = relink {
@@ -331,7 +329,6 @@ pub(super) fn copy_path(
             cx,
         )
         .await;
-        cx.update(refresh_dashboards);
         Ok(copied.to)
     })
 }
@@ -404,25 +401,19 @@ pub(super) fn trash_path(root: PathBuf, path: PathBuf, cx: &mut App) -> Task<Res
                 nb.update(cx, |n, cx| _ = n.record_removed(&path, cx));
             }
             paths_changed(PathChange::Removed(&path), &root, cx);
-            refresh_dashboards(cx);
         });
         Ok(())
     })
 }
 
 fn paths_changed(change: PathChange, root: &Path, cx: &mut App) {
+    super::note_details::follow(change, cx);
     changed(change, cx);
     super::paste::follow(change, cx);
     for frame in frames(cx) {
         let _ = frame.update(cx, |f, window, cx| {
             f.on_path_changed(change, root, window, cx)
         });
-    }
-}
-
-pub(super) fn refresh_dashboards(cx: &mut App) {
-    for frame in frames(cx) {
-        let _ = frame.update(cx, |f, _, cx| f.refresh_home(cx));
     }
 }
 
@@ -476,14 +467,5 @@ impl Frame {
             self.replace_shown(shown, screen, window, cx);
         }
         cx.notify();
-    }
-
-    pub(super) fn refresh_home(&mut self, cx: &mut Context<Self>) {
-        if let Shown::Dashboard(d) = &self.shown {
-            d.update(cx, |d, cx| d.refresh(cx));
-        }
-        if let Some(home) = self.drawer.home_entity() {
-            home.update(cx, |d, cx| d.refresh(cx));
-        }
     }
 }

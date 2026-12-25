@@ -193,7 +193,11 @@ impl TextLayout {
     fn span(&self, note: &Note, reveal: &Reveal) -> Span {
         let (old_n, new_n) = (self.blocks.len(), note.doc().blocks.len());
         let ids = note.ids();
-        let front = same_from_start(&self.ids, ids);
+        let front = if self.matches_source(note) {
+            new_n
+        } else {
+            same_from_start(&self.ids, ids)
+        };
         let start = if note.doc().leading == self.leading {
             front
         } else {
@@ -335,6 +339,7 @@ fn same_from_start(a: &[u64], b: &[u64]) -> usize {
     while i < n && a[i] == b[i] {
         i += 1;
     }
+    worked(i);
     i
 }
 
@@ -348,6 +353,7 @@ fn same_from_end(a: &[u64], b: &[u64]) -> usize {
     while k < n && a[n - k - 1] == b[n - k - 1] {
         k += 1;
     }
+    worked(k);
     k
 }
 

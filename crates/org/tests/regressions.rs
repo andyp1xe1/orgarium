@@ -89,6 +89,8 @@ fn elements_read_the_same_with_crlf_line_ends() {
         "- a\n  # c\n  #\n  # d\n# e\n",
         "- a\n  : c\n  :\n  : d\n: e\n",
         "-\n  *a\nb*\n",
+        "CLOCK: => 1:30\n",
+        "#+begin: x\ny\n#+end\n",
     ] {
         let crlf = lf.replace('\n', "\r\n");
         assert_eq!(kinds(&crlf), kinds(lf), "{crlf:?}");

@@ -38,6 +38,7 @@ pub struct Frame {
     pending: Option<Task<()>>,
     _shown_events: Vec<Subscription>,
     _settings: Subscription,
+    _active: Subscription,
     pub(super) drawer: Drawer,
     pub(super) tab_menu: Option<super::spine_menu::TabMenu>,
     pub(super) work: Option<Task<()>>,
@@ -67,14 +68,10 @@ impl Frame {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<Dashboard> {
-        if let Some(home) = &self.home {
-            home.update(cx, |d, cx| {
-                d.close_menu(cx);
-                d.refresh(cx)
-            });
-        }
         let made = || cx.new(|cx| Dashboard::new(window, cx));
-        self.home.get_or_insert_with(made).clone()
+        let home = self.home.get_or_insert_with(made).clone();
+        home.update(cx, |d, cx| d.visited(cx));
+        home
     }
 
     fn showing(shown: Shown, here: Screen, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -85,6 +82,7 @@ impl Frame {
         let mut frame = Frame {
             _shown_events: Self::listen(&shown, window, cx),
             _settings: cx.subscribe_in(&super::settings::settings(cx), window, Self::on_config),
+            _active: super::note_details::look_when_active(window, cx),
             shown,
             home,
             history: Trail::new(here),

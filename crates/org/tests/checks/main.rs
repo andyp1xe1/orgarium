@@ -1,3 +1,4 @@
+mod blocks;
 mod chars;
 mod element;
 mod emacs;

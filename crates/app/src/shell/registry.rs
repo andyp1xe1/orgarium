@@ -6,28 +6,78 @@ pub(super) use super::recent_notes::set_recent_file_for_test;
 pub use super::recent_notes::{caret_of, read_recent, set_recent};
 pub(super) use super::recent_notes::{changed, forget, left, opened, recent};
 use super::{Arrival, Shell, doc::find, frame::Frame};
-use gpui::{AnyWindowHandle, App, AppContext, Entity, Global, Task, WeakEntity, WindowHandle};
+use gpui::{
+    AnyWindowHandle, App, AppContext, Context, Entity, EventEmitter, Global, Subscription, Task,
+    WeakEntity, WindowHandle,
+};
 use notebook::Scope;
-use runtime::{CanonicalPath, DocumentStore, Notebook, RecentNotes, RecentWriter};
+use runtime::{CanonicalPath, DocumentStore, Notebook, NotebooksChanged};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 struct Store(Entity<DocumentStore>);
 impl Global for Store {}
 
 #[derive(Default)]
 pub(super) struct Notebooks {
-    by_scope: BTreeMap<Scope, WeakEntity<Notebook>>,
     bin: Option<PathBuf>,
-    pub(super) recent: RecentNotes,
-    /// None when the list did not read, so a broken file is never written over.
-    pub(super) recent_writer: Option<RecentWriter>,
     pub(super) quit_task: Option<Task<()>>,
     use_os_watcher: bool,
     #[cfg(test)]
     pub(super) quit_count: usize,
 }
 impl Global for Notebooks {}
+
+struct Registry(Entity<NotebookRegistry>);
+impl Global for Registry {}
+
+#[derive(Default)]
+pub(super) struct NotebookRegistry {
+    live: BTreeMap<Scope, (WeakEntity<Notebook>, Subscription)>,
+}
+
+impl EventEmitter<NotebooksChanged> for NotebookRegistry {}
+
+impl NotebookRegistry {
+    fn opened(&mut self, scope: Scope, notebook: &Entity<Notebook>, cx: &mut Context<Self>) {
+        let at = scope.clone();
+        let released = cx.observe_release(notebook, move |r, _, cx| r.released(&at, cx));
+        let entry = (notebook.downgrade(), released);
+        let replaced = self.live.insert(scope.clone(), entry).is_some();
+        let (added, updated) = match replaced {
+            true => (Vec::new(), vec![scope]),
+            false => (vec![scope], Vec::new()),
+        };
+        self.publish(added, Vec::new(), updated, cx);
+    }
+
+    fn released(&mut self, scope: &Scope, cx: &mut Context<Self>) {
+        if self.live.remove(scope).is_some() {
+            self.publish(Vec::new(), vec![scope.clone()], Vec::new(), cx);
+        }
+    }
+
+    fn publish(
+        &self,
+        added: Vec<Scope>,
+        removed: Vec<Scope>,
+        updated: Vec<Scope>,
+        cx: &mut Context<Self>,
+    ) {
+        cx.emit(NotebooksChanged {
+            added,
+            removed,
+            updated,
+            moved: Vec::new(),
+            snapshot: Arc::new(self.live.keys().cloned().collect()),
+        });
+    }
+}
+
+pub(super) fn registry(cx: &App) -> Option<Entity<NotebookRegistry>> {
+    cx.try_global::<Registry>().map(|r| r.0.clone())
+}
 
 pub(super) fn notebooks_mut(cx: &mut App) -> Option<&mut Notebooks> {
     cx.has_global::<Notebooks>()
@@ -54,10 +104,17 @@ pub(super) fn init_runtime(cx: &mut App, use_os_watcher: bool, config: Option<ru
         });
         cx.on_app_quit(save_on_exit).detach();
     }
+    if cx.try_global::<Registry>().is_none() {
+        let registry = cx.new(|_| NotebookRegistry::default());
+        cx.set_global(Registry(registry));
+    }
     if let Some(settings) = super::settings::Settings::init(config, cx) {
         super::ui_state::subscribe(&settings, cx);
         super::paste::subscribe(&settings, cx);
     }
+    super::note_details::init(cx);
+    super::recent_notes::init(cx);
+    super::home_list::init(cx);
 }
 
 pub(super) fn bin(cx: &App) -> Option<PathBuf> {
@@ -72,14 +129,11 @@ pub(super) fn set_bin_for_test(dir: PathBuf, cx: &mut App) {
 }
 
 pub(super) fn live_notebooks(cx: &App) -> Vec<Entity<Notebook>> {
-    cx.try_global::<Notebooks>()
-        .map(|n| {
-            n.by_scope
-                .values()
-                .filter_map(WeakEntity::upgrade)
-                .collect()
-        })
-        .unwrap_or_default()
+    let Some(registry) = registry(cx) else {
+        return Vec::new();
+    };
+    let live = registry.read(cx).live.values();
+    live.filter_map(|(nb, _)| nb.upgrade()).collect()
 }
 
 /// The live notebooks whose scope holds any of `paths`.
@@ -96,8 +150,7 @@ pub(super) fn notebooks_holding<'a>(
 }
 
 pub(super) fn live_notebook(scope: &Scope, cx: &App) -> Option<Entity<Notebook>> {
-    let notebooks = cx.try_global::<Notebooks>()?;
-    notebooks.by_scope.get(scope)?.upgrade()
+    registry(cx)?.read(cx).live.get(scope)?.0.upgrade()
 }
 
 pub(super) fn frames(cx: &App) -> Vec<WindowHandle<Frame>> {
@@ -129,20 +182,6 @@ pub(super) fn live_shell_at(path: &std::path::Path, cx: &App) -> Option<Entity<S
         .map(|(_, s)| s)
 }
 
-pub(super) fn indexed_note(path: &std::path::Path, cx: &App) -> Option<notebook::Note> {
-    for nb in live_notebooks(cx) {
-        let snap = nb.read(cx).snapshot();
-        if let Some(n) = snap
-            .read_so_far()
-            .iter()
-            .find(|n| !n.heading && n.path == path)
-        {
-            return Some(notebook::Note::clone(n));
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 pub(super) fn quit_count_for_test(cx: &App) -> usize {
     cx.try_global::<Notebooks>().map_or(0, |n| n.quit_count)
@@ -161,10 +200,8 @@ pub(super) fn acquire_notebook(scope: Scope, cx: &mut App) -> Entity<Notebook> {
         runtime::WatchSource::Channel(async_channel::unbounded().1)
     };
     let notebook = Notebook::open(scope.clone(), store(cx), source, cx);
-    if cx.has_global::<Notebooks>() {
-        let n = cx.global_mut::<Notebooks>();
-        n.by_scope.retain(|_, v| v.upgrade().is_some());
-        n.by_scope.insert(scope, notebook.downgrade());
+    if let Some(registry) = registry(cx) {
+        registry.update(cx, |r, cx| r.opened(scope, &notebook, cx));
     }
     notebook
 }

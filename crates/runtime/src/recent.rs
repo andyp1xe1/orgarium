@@ -1,6 +1,8 @@
+use crate::changed::{Changed, RecentChanged};
 use crate::io::{unblock, write_state};
 use crate::path::{decode_path, encode_path};
 use gpui::{BackgroundExecutor, Task};
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -39,11 +41,36 @@ impl RecentNotes {
     }
 
     pub fn changed(&mut self, change: notebook::PathChange) {
-        self.0.retain_mut(|n| change.follow(&mut n.path));
+        let mut seen = HashSet::new();
+        (self.0).retain_mut(|n| change.follow(&mut n.path) && seen.insert(n.path.clone()));
     }
 
     pub fn caret_of(&self, path: &Path) -> Option<usize> {
         self.0.iter().find(|n| n.path == path).map(|n| n.caret)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RecentList(Vec<PathBuf>);
+
+impl RecentList {
+    pub fn paths(&self) -> &[PathBuf] {
+        &self.0
+    }
+
+    pub fn changed_to(&self, next: Arc<Self>) -> RecentChanged {
+        fn places(list: &RecentList) -> BTreeMap<&PathBuf, usize> {
+            list.0.iter().zip(0..).collect()
+        }
+        let now = Arc::clone(&next);
+        let (before, now) = (places(self), places(&now));
+        Changed::between(&before, &now, Vec::new(), next)
+    }
+}
+
+impl From<&RecentNotes> for RecentList {
+    fn from(notes: &RecentNotes) -> Self {
+        Self(notes.0.iter().map(|n| n.path.clone()).collect())
     }
 }
 

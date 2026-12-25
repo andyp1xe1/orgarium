@@ -12,4 +12,6 @@ It starts with [[https://github.com/andyp1xe1/orgarium/issues/238][#238]], the I
 
 Item 5 leaves room for them and item 11 builds them. A query names sources and a filter, sort or join, and its result updates as the sources change. A source is any data an owner publishes as a snapshot and a change, such as notes, notebooks, recent notes, tabs and history. Home, views, widgets and the agenda ([[https://github.com/andyp1xe1/orgarium/issues/100][#100]]) are queries, and a row's actions come from its source.
 
-Open for item 5: a ~Recent~ source beside ~Folders~ and ~All~, sharing one list with Home. Prior art is Dataview, Logseq's queries, org-ql, DBSP and differential dataflow.
+~Recent~ (the list) and ~NoteDetails~ (a single note's details) are the two sources Home joins by hand in ~HomeList~, which a view replaces (~live-list.org~, /What later items replace/).
+
+Open for item 5: a ~Recent~ source beside ~Folders~ and ~All~, sharing one list with Home. Views read from listed notebooks, and recents also hold loose notes. Prior art is Dataview, Logseq's queries, org-ql, DBSP and differential dataflow.

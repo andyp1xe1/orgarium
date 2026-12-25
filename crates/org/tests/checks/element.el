@@ -26,6 +26,8 @@
     (error "Org %s loaded from %s; the tests pin Org %s" (org-version) lisp pin))
   (require 'org-element)
   (setq org-element-use-cache nil)
+  ;; Org fails on a TODO word with no name, as in `#+TODO: A ()'.
+  (advice-add 'org-assign-fast-keys :override #'identity)
   (defun element-show (s)
     (replace-regexp-in-string
      "​" "<ZWSP>"

@@ -19,6 +19,7 @@ pub(crate) struct Ends<'l, 'a> {
     /// Org's sections end every element at a heading.
     section: bool,
     closers: HashMap<Opener<'a>, Scan>,
+    listed: Option<Scan>,
     footnote: Option<Scan>,
     item: Option<((usize, bool), Vec<usize>)>,
 }
@@ -47,6 +48,7 @@ impl<'l, 'a> Ends<'l, 'a> {
             lines,
             section: true,
             closers: HashMap::new(),
+            listed: None,
             footnote: None,
             item: None,
         }
@@ -81,16 +83,14 @@ impl<'l, 'a> Ends<'l, 'a> {
             opens => opens.clone(),
         };
         let known = self.closers.get(&key).copied();
-        let rest = |k: usize| split_indent(lines[k]).1;
+        let is = |k: usize, end: &str| ends_as(lines[k], end);
         let found = match &key {
-            Opener::Dynamic => scan(lines, known, i + 1, section, |k| {
-                rest(k).to_ascii_lowercase().starts_with("#+end:")
+            Opener::Dynamic { .. } => scan(lines, known, i + 1, section, |k| {
+                is(k, "#+end:") || is(k, "#+end")
             }),
             Opener::Block(name) => {
                 let end = format!("#+end_{name}");
-                scan(lines, known, i + 1, section, |k| {
-                    (rest(k).trim_end_matches([' ', '\t', '\r'])).eq_ignore_ascii_case(&end)
-                })
+                scan(lines, known, i + 1, section, |k| is(k, &end))
             }
             Opener::Latex(name) => scan(lines, known, i, section, |k| {
                 latex_end(without_newline(lines[k]), name)
@@ -98,6 +98,19 @@ impl<'l, 'a> Ends<'l, 'a> {
             Opener::Drawer(_) => scan(lines, known, i + 1, section, |k| drawer_end(lines[k])),
         };
         self.closers.insert(key, found);
+        found.found.then_some(found.stop)
+    }
+
+    /// As `org-element--list-struct`, where only `#+end:` ends what `#+begin:` starts.
+    fn skip(&mut self, i: usize, opens: &Opener<'a>) -> Option<usize> {
+        if !matches!(opens, Opener::Dynamic { .. }) {
+            return self.close(i, opens);
+        }
+        let lines = self.lines;
+        let found = scan(lines, self.listed, i + 1, self.section, |k| {
+            ends_as(lines[k], "#+end:")
+        });
+        self.listed = Some(found);
         found.found.then_some(found.stop)
     }
 
@@ -152,7 +165,7 @@ impl<'l, 'a> Ends<'l, 'a> {
                 self.item = Some((within, path));
                 return false;
             }
-            let skip = (hides(lines[k]).and_then(|opens| self.close(k, &opens)))
+            let skip = (hides(lines[k]).and_then(|opens| self.skip(k, &opens)))
                 .filter(|&end| self.in_footnote(k, end, open));
             k = 1 + skip.unwrap_or(k);
         }
@@ -164,7 +177,7 @@ impl<'l, 'a> Ends<'l, 'a> {
         while k < self.lines.len() {
             k = 1 + match hides(self.lines[k]) {
                 None => k,
-                Some(opens) => match self.close(k, &opens) {
+                Some(opens) => match self.skip(k, &opens) {
                     Some(end) => end,
                     None => return true,
                 },
@@ -172,6 +185,11 @@ impl<'l, 'a> Ends<'l, 'a> {
         }
         false
     }
+}
+
+fn ends_as(line: &str, end: &str) -> bool {
+    let rest = split_indent(line).1.trim_end_matches([' ', '\t', '\r']);
+    rest.eq_ignore_ascii_case(end)
 }
 
 fn hides(line: &str) -> Option<Opener<'_>> {
@@ -193,11 +211,13 @@ mod tests {
     fn looking_for_ends_costs_in_step_with_the_note() {
         let shapes = |n: usize| {
             let (latex, src) = ("  \\begin{x}\n".repeat(n), "  #+begin_src\n".repeat(n));
+            let dynamic = "  #+begin: x\n".repeat(n);
             [
                 format!("- a\n{latex}{src}q\n  \\end{{x}}\n"),
                 format!("- a\n  \\begin{{x}}\n{src}  \\end{{x}}\n"),
                 format!("[fn:1] a\n{src}\n\n#+end_src\n"),
                 format!("{src}x\n"),
+                format!("- a\n{dynamic}q\n  #+end\n"),
             ]
         };
         for (short, long) in shapes(200).into_iter().zip(shapes(800)) {

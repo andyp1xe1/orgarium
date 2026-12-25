@@ -10,8 +10,7 @@ Each difference is a named exception in ~crates/org/tests/checks/exceptions.rs~ 
 - A ~[#A]~ after the start of a title is text. Org reads a priority and drops the text before it.
 - A planning line needs a date and keywords in capitals.
 - A timestamp needs a real date with a four-digit year, so ~[-124-11-25]~ is text.
-- ~#+begin:~ up to a line that starts with ~#+end:~ is a dynamic block, with or without a name.
-- ~#+begin: x~ with no closer is a keyword. Org reads a paragraph.
+- A list item ends at the first line that is not indented past its bullet, also after ~#+begin:~ with no name and after a dynamic block that closes at a bare ~#+end~. Org keeps the item open there up to the next ~#+end:~.
 - ~#+::x~ is text. Org reads a keyword named ~:~.
 - A line that starts like a block, a drawer other than ~END~, or a footnote ends a paragraph, even when that element is incomplete.
 - A link label ends at the first ~]]~, so ~[[a][]]]~ is text.

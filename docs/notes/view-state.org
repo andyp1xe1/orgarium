@@ -19,7 +19,7 @@ Every piece of state belongs to one of eight buckets:
 
 | Kind | Owner | Lifetime | Shared across windows? |
 |---+---+---+---|
-| Shared app owners | App owners in the map (models: ~Notebook~, ~Settings~, ~Recent~, later ~Buffer~; plus ~DocumentStore~, ~NotebookRegistry~, ~Held~, ~Dragging~, item 6's ~Files~) | App / while open | Yes |
+| Shared app owners | App owners in the map (models: ~Notebook~, ~Settings~, ~Recent~, ~NoteDetails~, ~HomeList~, later ~Buffer~; plus ~DocumentStore~, ~NotebookRegistry~, ~Held~, ~Dragging~, item 6's ~Files~) | App / while open | Yes |
 | View over a model | Each list or note page | View's life | No (holds ~Arc~ snapshot + keys/order or caret) |
 | Derived display cache | UI control (~ListState~ / ~TreeState~) | View's life | No (rebuilt from snapshot + keys) |
 | Persisted UI preferences | ~ui_state~ (~Kept~ global, ~ui_state.rs:66~) | Across launches | Default only; never synced live |

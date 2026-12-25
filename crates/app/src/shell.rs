@@ -41,6 +41,7 @@ pub mod header;
 mod history;
 #[cfg(test)]
 mod history_tests;
+mod home_list;
 #[cfg(test)]
 mod inbox_tests;
 #[cfg(test)]
@@ -54,6 +55,7 @@ mod naming_tests;
 #[cfg(test)]
 mod nav_tests;
 mod new_note;
+mod note_details;
 mod notebook_commands;
 #[cfg(test)]
 mod notebook_commands_tests;
@@ -77,12 +79,16 @@ mod notebook_tree_tests;
 mod notebooks;
 #[cfg(test)]
 mod open_notes_tests;
+#[cfg(test)]
+mod outside_changes_tests;
 mod paste;
 #[cfg(test)]
 mod paste_tests;
 #[cfg(test)]
 mod put_wait_tests;
 mod quit;
+#[cfg(test)]
+mod recent_live_tests;
 mod recent_notes;
 #[cfg(test)]
 mod recent_tests;

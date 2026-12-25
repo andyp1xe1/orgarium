@@ -55,10 +55,12 @@ fn edit(rng: &mut Rng, text: &str) -> (Range<usize>, String) {
     }
 }
 
-const FENCES: [(&str, &str); 7] = [
+const FENCES: [(&str, &str); 9] = [
     ("#+begin_src\n", "#+end_src\n"),
     ("#+begin_example\n", "#+end_example\n"),
     ("#+begin: x\n", "#+end:\n"),
+    ("#+begin: x\n", "#+end\n"),
+    ("#+begin:\n", "#+end:\n"),
     ("#+begin_quote\n", "#+end_quote\n"),
     (":LOGBOOK:\n", ":END:\n"),
     (":END:\n", ":END:\n"),
@@ -218,6 +220,7 @@ fn closing_an_opener_above_a_heading_reads_it_again() {
         ("#+BEGIN_EXAMPLE\n", "#+END_EXAMPLE\n"),
         ("  #+begin_verse\n", "#+end_verse\n"),
         ("#+begin: test\n", "#+end:\n"),
+        ("#+begin: test\n", "#+end\n"),
         ("#+begin_quote\n", "#+end_quote\n"),
         ("#+begin_center\n", "#+end_center\n"),
         (":PROPERTIES:\n", ":END:\n"),
@@ -247,6 +250,7 @@ fn closing_an_opener_far_above_in_a_list_reads_it_again() {
         ("#+begin_src\n", "#+end_src\n"),
         ("#+begin_quote\n", "#+end_quote\n"),
         ("#+begin: x\n", "#+end:\n"),
+        ("#+begin: x\n", "#+end\n"),
         (":LOGBOOK:\n", ":END:\n"),
         ("Text\n:END:\n", ":END:\n"),
         ("\\begin{x}\n", "\\end{x}\n"),
@@ -407,6 +411,10 @@ fn held_edits() -> Vec<(&'static str, Vec<Step>)> {
         (
             "- a\n  \\begin{x}\n  #+begin_src\n\\end{x}\n\nb\n\nc\n#+end_src\n",
             vec![("#+end_src", "#+end_src", "d")],
+        ),
+        (
+            "- a\n  #+begin: x\nq\n  #+end\n\n  p\n\n  #+end:\n",
+            vec![("  #+end:", "  #+end:", "p")],
         ),
         (
             "  - a\n- b\n\n  para\n\n  more\n",

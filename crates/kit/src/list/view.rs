@@ -256,7 +256,9 @@ fn offscreen_prompt(look: &Look) -> impl IntoElement + use<> {
             let field = editing.borrow().as_ref().map(|e| e.field.clone())?;
             let mut field = crate::prompt_field(&field, &p).into_any_element();
             let space = bounds.size.map(AvailableSpace::Definite);
-            field.prepaint_as_root(bounds.origin, space, window, cx);
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                field.prepaint_as_root(bounds.origin, space, window, cx)
+            });
             Some(field)
         },
         |_, field, window, cx| {

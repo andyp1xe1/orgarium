@@ -1,6 +1,6 @@
 use crate::containers::Containers;
 use crate::ends::Ends;
-use crate::lines::{drawer_end, opener, split_indent};
+use crate::lines::{Opener, drawer_end, opener, split_indent};
 use org_model::{Block, BlockKind, LiteralKind};
 use std::ops::Range;
 
@@ -58,7 +58,9 @@ fn level(
         let b = &blocks[i];
         if !open.in_block() && !closed(b) {
             let line = lines[starts[i]];
-            let opens = opener(split_indent(line).1).filter(|_| !drawer_end(line));
+            let opens = opener(split_indent(line).1).filter(|opens| {
+                !matches!(opens, Opener::Dynamic { named: false }) && !drawer_end(line)
+            });
             let place = |line: usize| {
                 let block = starts.partition_point(|&s| s <= line) - 1;
                 Place {
@@ -105,7 +107,7 @@ mod tests {
 
     #[test]
     fn a_block_that_does_not_close_says_what_cut_it() {
-        let cases: [(&str, Cuts); 14] = [
+        let cases: [(&str, Cuts); 17] = [
             ("#+begin_src\na\n#+end_src\n* H\n", &[]),
             ("#+begin_src\na\n", &[("#+begin_src", None)]),
             (
@@ -148,6 +150,12 @@ mod tests {
                     ("#+begin_example", None),
                 ],
             ),
+            (
+                "#+begin: x\n* H\n#+end\n",
+                &[("#+begin: x", Some((By::Heading, "#+end")))],
+            ),
+            ("#+begin: x\na\n#+end\n* H\n#+end:\n", &[]),
+            ("#+begin:\na\n#+end:\n\n#+begin:\n* H\n#+end:\n", &[]),
             (":END:\na\n* H\n:END:\n", &[]),
             ("", &[]),
         ];

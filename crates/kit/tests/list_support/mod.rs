@@ -16,6 +16,7 @@ pub struct Harness {
     pub dragged: std::rc::Rc<std::cell::RefCell<Option<SharedString>>>,
     pub outer: usize,
     pub side: bool,
+    pub pad: Pixels,
 }
 
 impl Render for Harness {
@@ -25,6 +26,7 @@ impl Render for Harness {
             .key_context("Outer")
             .on_action(cx.listener(|h, _: &Outer, _, _| h.outer += 1))
             .size_full()
+            .p(self.pad)
             .child({
                 let l = list(&self.list, palette())
                     .with_menu()
@@ -89,6 +91,7 @@ pub fn open(cx: &mut TestAppContext, rows: Vec<Row>) -> (Entity<Harness>, &mut V
             dragged: Default::default(),
             outer: 0,
             side: false,
+            pad: px(0.),
         }
     });
     vcx.simulate_resize(size(px(500.), px(300.)));
@@ -115,4 +118,30 @@ pub fn center(cx: &mut VisualTestContext, name: &str) -> Point<Pixels> {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     cx.update(|_, cx| Controls::get(cx, name)).unwrap().center()
+}
+
+pub fn scroll(by: f32, cx: &mut VisualTestContext) {
+    cx.simulate_event(gpui::ScrollWheelEvent {
+        position: point(px(250.), px(150.)),
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(by))),
+        modifiers: Modifiers::none(),
+        touch_phase: gpui::TouchPhase::Moved,
+    });
+    cx.run_until_parked();
+}
+
+pub fn edit(h: &Entity<Harness>, id: &str, cx: &mut VisualTestContext) {
+    h.update_in(cx, |h, window, cx| {
+        h.list.update(cx, |l, cx| {
+            l.edit(
+                id.to_string().into(),
+                "Old",
+                ui_kit::Hint::new("Name", "rename", "keep"),
+                std::rc::Rc::new(|_, _| Ok(())),
+                window,
+                cx,
+            )
+        })
+    });
+    cx.run_until_parked();
 }
