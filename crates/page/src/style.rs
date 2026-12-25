@@ -1,6 +1,8 @@
 use crate::theme;
 use gpui::{Font, FontStyle, FontWeight, Hsla, Pixels, font, px};
 use org_text::Look;
+use std::sync::LazyLock;
+use ttf_parser::name_id;
 
 pub const SERIF: &str = "ETbb";
 pub const MONO: &str = "IBM Plex Mono";
@@ -233,6 +235,37 @@ pub fn face(family: &'static str, weight: FontWeight, italic: bool) -> Font {
         },
         ..font(family)
     }
+}
+
+static SERIF_FACES: LazyLock<Vec<(Font, ttf_parser::Face<'static>)>> = LazyLock::new(|| {
+    let files = crate::FONTS.into_iter();
+    files
+        .filter_map(|b| ttf_parser::Face::parse(b, 0).ok())
+        .filter(|f| {
+            let mut names = f.names().into_iter();
+            names.any(|n| n.name_id == name_id::FAMILY && n.to_string().as_deref() == Some(SERIF))
+        })
+        .map(|f| {
+            let weight = FontWeight(f32::from(f.weight().to_number()));
+            (face(SERIF, weight, f.is_italic()), f)
+        })
+        .collect()
+});
+
+pub(crate) fn serif_face_with(c: char, own: &Font) -> &Font {
+    let regular = FontWeight::NORMAL;
+    let upright = FontStyle::Normal;
+    let choices = [
+        (own.weight, own.style),
+        (regular, own.style),
+        (own.weight, upright),
+        (regular, upright),
+    ];
+    let shipped = choices.iter().find_map(|&choice| {
+        let mut faces = SERIF_FACES.iter();
+        faces.find(|(f, file)| (f.weight, f.style) == choice && file.glyph_index(c).is_some())
+    });
+    shipped.map_or(own, |(f, _)| f)
 }
 
 pub(crate) fn card() -> gpui::Div {

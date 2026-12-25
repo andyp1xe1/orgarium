@@ -1,6 +1,7 @@
 mod common;
 use gpui::{Font, FontStyle, FontWeight, font, px};
 use note_page::style::{self, BUNDLED, MONO, SANS, SERIF};
+use unicode_segmentation::UnicodeSegmentation;
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
     u16::from_be_bytes([b[at], b[at + 1]])
@@ -163,4 +164,79 @@ fn the_x_heights_the_page_sizes_code_by_are_the_shipped_faces_own() {
         let x = f32::from(s.metrics[2]) / f32::from(s.units_per_em);
         assert_eq!(style::x_height(family), x, "{family}");
     }
+}
+
+fn serif_faces() -> Vec<(&'static str, Font, ttf_parser::Face<'static>)> {
+    let files = note_page::FONTS.into_iter().map(|b| (face_of(b), b));
+    files
+        .filter(|(f, _)| f.family == SERIF)
+        .map(|(f, b)| {
+            let name = match (f.weight, f.italic) {
+                (400, false) => "Regular",
+                (400, true) => "Italic",
+                (_, false) => "Bold",
+                (_, true) => "Bold Italic",
+            };
+            let font = style::face(SERIF, FontWeight(f32::from(f.weight)), f.italic);
+            (name, font, ttf_parser::Face::parse(b, 0).unwrap())
+        })
+        .collect()
+}
+
+const DRAWN_FROM: [(&str, &str, &str); 7] = [
+    ("bold", "→", "Regular"),
+    ("italic", "→", "Regular"),
+    ("bold italic", "→", "Regular"),
+    ("bold", "ș", "Bold"),
+    ("bold italic", "ș", "Italic"),
+    ("bold italic", "ƒ", "Bold"),
+    ("bold italic", "é", "Bold Italic"),
+];
+
+#[test]
+fn a_character_a_prose_face_lacks_is_drawn_from_another_prose_face() {
+    let faces = serif_faces();
+    let has = |file: &ttf_parser::Face, c: char| file.glyph_index(c).is_some_and(|g| g.0 != 0);
+    let (_, _, regular) = faces.iter().find(|f| f.0 == "Regular").unwrap();
+    let words: Vec<String> = ('\u{80}'..=char::MAX)
+        .filter(|c| !c.is_whitespace() && !c.is_control() && has(regular, *c))
+        .map(|c| format!("n{c}"))
+        .collect();
+    let words = words.join(" ");
+    let mut org = String::new();
+    let texts = [
+        ("heading", "* ", ""),
+        ("bold", "*", "*"),
+        ("italic", "/", "/"),
+        ("bold italic", "*/", "/*"),
+    ]
+    .map(|(style, open, close)| {
+        let start = org.len() + open.len();
+        org.push_str(&format!("{open}{words}{close}\n\n"));
+        (style, start)
+    });
+    org.push_str("End.\n");
+    let mut cx = common::app();
+    let (view, cx) = common::open(&mut cx, &org);
+    common::put_caret(&view, cx, org.len());
+    let ids: Vec<gpui::FontId> = cx.update(|_, cx| {
+        let ts = cx.text_system();
+        faces.iter().map(|(_, f, _)| ts.resolve_font(f)).collect()
+    });
+    let mut wrong = Vec::new();
+    for (style, start) in texts {
+        for (i, g) in words.grapheme_indices(true).filter(|(_, g)| !g.is_ascii()) {
+            let id = view.read_with(cx, |v, _| v.glyph_font(start + i));
+            let face = ids.iter().position(|own| Some(*own) == id);
+            let drawn = face
+                .map(|k| &faces[k])
+                .filter(|(_, _, file)| g.chars().all(|c| has(file, c)))
+                .map(|(name, _, _)| *name);
+            let want = DRAWN_FROM.iter().find(|d| (d.0, d.1) == (style, g));
+            if drawn.is_none() || want.is_some_and(|d| drawn != Some(d.2)) {
+                wrong.push((style, g, drawn));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "not drawn as they should be: {wrong:?}");
 }

@@ -5,7 +5,7 @@ use note_page::style::{self, MONO, SERIF};
 
 #[test]
 fn inline_code_is_set_as_a_code_block_is() {
-    let org = "* A ~heading~ with code\n\nProse with ~inline~ and =verbatim= code.\n\n#+begin_src sh\nblock\n#+end_src\n\nEnd.\n";
+    let org = "* A ~héading~ with code\n\nProse with ~inline~ and =verbatim= code.\n\n#+begin_src sh\nblock\n#+end_src\n\nEnd.\n";
     let mut cx = app();
     let (view, cx) = open(&mut cx, org);
     put_caret(&view, cx, org.len());
@@ -20,7 +20,7 @@ fn inline_code_is_set_as_a_code_block_is() {
     assert_eq!(verbatim, block);
     assert_eq!(prose, (SERIF.to_owned(), px(style::BODY)));
     assert_eq!(block.1, style::code_size(SERIF, px(style::BODY)));
-    let heading = face("heading");
+    let heading = face("héading");
     assert_eq!(heading.0, MONO);
     assert_eq!(
         heading.1,

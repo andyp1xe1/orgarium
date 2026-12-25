@@ -1,9 +1,10 @@
 use crate::style::{self, BlockStyle};
 use chrono::NaiveDate;
-use gpui::{FontWeight, Hsla, Pixels, StrikethroughStyle, TextRun, UnderlineStyle, px};
+use gpui::{FontStyle, FontWeight, Hsla, Pixels, StrikethroughStyle, TextRun, UnderlineStyle, px};
 use org_model::{AtomKind, MarkKind, PlanningKind, Timestamp, When};
 use org_text::{Face, Piece, Shown, Widget};
 use std::ops::Range;
+use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Copy)]
 pub struct PillCtx {
@@ -208,7 +209,31 @@ pub fn runs(shown: &Shown, base: &BlockStyle, ctx: PillCtx) -> Vec<TextRun> {
             Some(date_part_at(&segs.1, a - p.shown().start))
         });
         let here: Vec<&Face> = active.iter().map(|(_, f)| f).collect();
-        out.push(run(base, b - a, &here, over, date_part, ctx));
+        let run = run(base, b - a, &here, over, date_part, ctx);
+        out.extend(split_by_face(run, &shown.text[a..b]));
+    }
+    out
+}
+
+fn split_by_face(run: TextRun, text: &str) -> Vec<TextRun> {
+    let regular = run.font.weight == FontWeight::NORMAL && run.font.style == FontStyle::Normal;
+    if regular || run.font.family != style::SERIF || text.is_ascii() {
+        return vec![run];
+    }
+    let mut out: Vec<TextRun> = Vec::new();
+    for g in text.graphemes(true) {
+        let font = match g.chars().next() {
+            Some(c) if !c.is_ascii() => style::serif_face_with(c, &run.font),
+            _ => &run.font,
+        };
+        match out.last_mut() {
+            Some(last) if last.font == *font => last.len += g.len(),
+            _ => out.push(TextRun {
+                len: g.len(),
+                font: font.clone(),
+                ..run.clone()
+            }),
+        }
     }
     out
 }

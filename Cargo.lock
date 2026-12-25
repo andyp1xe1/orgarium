@@ -3749,6 +3749,7 @@ dependencies = [
  "org-syntax",
  "org-text",
  "testkit",
+ "ttf-parser",
  "ui-kit",
  "unicode-bidi",
  "unicode-linebreak",

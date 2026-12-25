@@ -12,6 +12,7 @@ org-syntax.workspace = true
 org-text.workspace = true
 gpui.workspace = true
 gpui_base.workspace = true
+ttf-parser.workspace = true
 unicode-bidi.workspace = true
 unicode-linebreak.workspace = true
 unicode-segmentation.workspace = true

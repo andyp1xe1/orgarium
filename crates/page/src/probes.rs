@@ -307,15 +307,24 @@ impl TextPage {
 }
 
 impl TextPage {
-    pub fn glyph_x(&self, at: usize) -> Option<Pixels> {
+    fn glyph_at(&self, at: usize) -> Option<(gpui::FontId, Pixels)> {
         let (b, line, r) = self.row_at(at)?;
         let i = b.to_shown(at) - line.start;
         let seg = (line.rows[r].segments.iter()).find(|s| s.range.contains(&i))?;
         let layout: &gpui::LineLayout = &seg.shaped;
-        let glyph = (layout.runs.iter().flat_map(|run| run.glyphs.iter()))
-            .find(|g| g.index == i - seg.range.start)?;
-        let x = b.left + seg.x + glyph.position.x;
+        let (font, glyph) = (layout.runs.iter())
+            .flat_map(|run| run.glyphs.iter().map(move |g| (run.font_id, g)))
+            .find(|(_, g)| g.index == i - seg.range.start)?;
+        Some((font, b.left + seg.x + glyph.position.x))
+    }
+
+    pub fn glyph_x(&self, at: usize) -> Option<Pixels> {
+        let (_, x) = self.glyph_at(at)?;
         Some(self.to_window(point(x, px(0.))).x)
+    }
+
+    pub fn glyph_font(&self, at: usize) -> Option<gpui::FontId> {
+        self.glyph_at(at).map(|(font, _)| font)
     }
 
     pub fn grapheme_box(&self, at: usize) -> Option<gpui::Bounds<Pixels>> {

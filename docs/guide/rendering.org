@@ -23,7 +23,7 @@ This page says how ~note-page~ lays out and draws an Org document.
 
 * Fonts, colors, and controls
 
-- Fonts are bundled in ~crates/page/fonts~ as static weights with no system-font fallback: ETbb (prose), Noto Sans (UI labels), and IBM Plex Mono (code).
+- Fonts are bundled in ~crates/page/fonts~ as static weights: ETbb (prose), Noto Sans (UI labels), and IBM Plex Mono (code). A character that a bold or italic ETbb face lacks is drawn from another ETbb face: regular weight with the same slant, else the same weight upright, else Regular. Only a character that no ETbb face has comes from another font.
 - Icons are bundled SVGs from Lucide. ~faint~ is only for decoration and disabled states, never text.
 - A dialog with an OK button reports each failure: a link with no note, a note that cannot be read, or a notebook that cannot be listed. The header shows no error text.
 - Modal cards (the About card) use ~ui_kit::modal~. It draws a card over the dimmed window that closes on Escape, a press outside, or the × in its corner, and Tab cycles among its buttons.
