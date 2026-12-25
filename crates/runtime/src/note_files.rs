@@ -153,8 +153,17 @@ impl NoteFiles {
             !kept && (notebook::is_note(&name) || at.extension() == path.extension())
         };
         let places = self.places(path.parent()?);
-        let mut files = places.iter().flat_map(|dir| inside(dir)).filter(note);
-        files.find(|at| Stamp::file(at).is_some_and(|s| s.same_file(before)))
+        let files = places.iter().flat_map(|dir| inside(dir)).filter(note);
+        let same = |at: &PathBuf| Stamp::file(at).is_some_and(|s| s.same_file(before));
+        let mut same: Vec<PathBuf> = files.filter(same).collect();
+        match same
+            .iter()
+            .position(|at| at.file_name() == path.file_name())
+        {
+            Some(at) => Some(same.swap_remove(at)),
+            None if same.len() == 1 => same.pop(),
+            None => None,
+        }
     }
 
     fn places(&self, dir: &Path) -> Vec<PathBuf> {
