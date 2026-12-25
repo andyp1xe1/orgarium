@@ -33,13 +33,13 @@ One session works one item of the order of work:
 
 All five are merged.
 
-** TODO [#A] 4c's design note                                          :queue:
+** REVIEW [#A] 4c's design note                                        :queue:
 :PROPERTIES:
 :ID: queue-4c
 :ISSUES: [[https://github.com/andyp1xe1/orgarium/issues/245][#245]]
 :END:
 
-Write [[id:item-4c][4c]]'s design note from its brief.
+[[id:item-4c][4c]]'s design note is drafted and reviewed. It waits for the owner's sign-off.
 
 ** TODO [#A] 4b's design note                                          :queue:
 :PROPERTIES:
@@ -180,14 +180,15 @@ Merged. ~Recent~ is the list alone, ~NoteDetails~ knows the notes, ~HomeList~ jo
 
 One ~TabViews~ per tab per window, and ~Trail~ on data. Its note comes after 4a.
 
-*** TODO [#A] 4c, the config followed live                             :item:config:
+*** REVIEW [#A] 4c, the config followed live                           :item:config:
 :PROPERTIES:
 :ID: item-4c
 :ISSUES: [[https://github.com/andyp1xe1/orgarium/issues/245][#245]] [[https://github.com/andyp1xe1/orgarium/issues/246][#246]] [[https://github.com/andyp1xe1/orgarium/issues/220][#220]]
+:BRANCH: config-live
 :NOTES: docs/notes/config-live.org
 :END:
 
-After 4a, before 4b. The brief becomes its design note.
+After 4a, before 4b. Two PRs, per the note's PR split.
 
 *** TODO [#C] Two small PRs from the navigation spike                  :pr:
 :PROPERTIES:

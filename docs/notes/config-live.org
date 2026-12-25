@@ -2,7 +2,7 @@
 
 Draft, 2026-12-25.
 
-Covers [[https://github.com/andyp1xe1/orgarium/issues/245][#245]], then [[https://github.com/andyp1xe1/orgarium/issues/246][#246]], and the config half of [[https://github.com/andyp1xe1/orgarium/issues/220][#220]]. It builds on item 2 ([[file:./archive/config-owner.org][config-owner.org]]), which gave the config its owner and its readers.
+Covers [[https://github.com/andyp1xe1/orgarium/issues/245][#245]], [[https://github.com/andyp1xe1/orgarium/issues/246][#246]] and the config half of [[https://github.com/andyp1xe1/orgarium/issues/220][#220]]. It builds on item 2 ([[file:./archive/config-owner.org][config-owner.org]]), which gave the config its owner and its readers.
 
 * Problem
 
@@ -12,36 +12,37 @@ Covers [[https://github.com/andyp1xe1/orgarium/issues/245][#245]], then [[https:
 
 * What the user sees
 
-A saved edit reaches every window within a moment. While the file cannot be used, the windows keep the last good config, and each shows a strip under its header with the error in monospace, its line, and a button, Restore last good version. The strip goes when the file is good again, whoever fixed it.
+A saved edit reaches every window within a moment. While the file cannot be used, the windows keep the last good config, and each shows a strip under its header: what is wrong, in monospace the lines around it with the line marked, and a button, Restore last good version. The strip goes when the file is good again, whoever fixed it.
 
 * Owner
 
-~Settings~ stays the owner. It gains one task, the only code that reads or writes ~config.toml~ once the app runs. The task takes two things, one at a time: an edit from the app, or word from the watcher that the folder changed.
+~Settings~ stays the owner. It gains one task, the only code that reads or writes ~config.toml~ once the app runs. The task takes one thing at a time from two sources:
 
-- *An edit* is a closure over ~ConfigFile~, as ~edit_config~ takes today. The task reads the file, changes its one entry, writes it, sets the config it read back, then answers the caller. The caller finds the new config in place.
-- *A change outside* makes the task wait until 100 ms pass with no event (~WATCH_DEBOUNCE~), then read the file. Some editors empty a file before they write it, and the wait keeps the app from reading it empty. An edit from the app that arrives meanwhile waits too.
+- *An edit from the app,* a closure over ~ConfigFile~ that returns a value, such as the root ~list_folder~ needs. The task reads the file, changes its one entry, writes it, sets the config it read back, then answers the caller, who finds the new config in place.
+- *Word from the watcher.* The task waits ~WATCH_DEBOUNCE~ from the first event, takes the events that came meanwhile, and reads the file once. This is the rule notebooks follow.
+
+*Every turn starts by reading the file,* and what it finds sets or clears the trouble below. Nothing is decided from what an earlier read found.
 
 *The last write wins.* The task does not check that the file is unchanged before it writes. An outside edit saved earlier is kept, shown or not, because each app edit starts from the file on disk. One saved in the milliseconds between that read and the write is lost. The owner accepts this: nobody edits the config by hand and in the app at the same moment.
 
 * Data flow
 
-The task calls ~Settings::set~, which emits ~ConfigChanged~ as today, and nothing when the config is equal. So the app's own write, coming back from the watcher, changes nothing. Every reader already follows ~ConfigChanged~.
+The task calls ~Settings::set~, which emits ~ConfigChanged~ as today, and nothing when the config is equal. So the app's own write, coming back from the watcher, changes nothing.
 
-Whether the file can be used is a second value beside the config:
+Whether the file can be used is a second value beside the config, ~Option<Arc<Trouble>>~, with its own event, ~TroubleChanged~. ~Frame~ is its one reader. It is apart from ~ConfigChanged~ because the config does not change when the file breaks.
 
 #+begin_src rust
 pub(super) struct Trouble {
     pub message: String,
-    pub line: Option<usize>,
+    /// The lines around the error and which is wrong, when the error has a place.
+    pub near: Option<Near>,
     pub restorable: bool,
 }
 #+end_src
 
-~Settings~ holds ~Option<Arc<Trouble>>~ and emits ~TroubleChanged~. ~Frame~ is its one reader. It is apart from ~ConfigChanged~ because the config does not change when the file breaks, and shells look for their notebook again on ~ConfigChanged~.
+~ConfigFile~ returns a typed error, so a file that cannot be used is told apart from a refused edit, such as a notebook inside another, which stays an alert.
 
-*The watcher* is ~start_os_watcher~ with ~Scope::Loose(config.toml)~, which watches the file's folder and nothing below it. Editors save by renaming, so the folder is watched, not the file. Any event but an access means read again, an error or lost events included. Item 8's tree service takes this watch over with the notebooks'. The app does not watch ~ui_state~ or the recent notes, which are its own files.
-
-*A linked config* is written through the link, and the folder of the file it leads to is watched as well.
+*The watcher* is a new function in ~runtime/src/watch.rs~ that watches a set of folders, without what is below them, through one notify watcher. ~start_os_watcher~ is built on it. The task owns the watcher itself, with no ~Mutex~. It watches the folder of ~config.toml~, since editors save by renaming, and, when the file is a link, the folder of the file it leads to. Writes go through the link. Only events that name the file, the file it leads to or a watched folder count, with errors and lost events. After each read the task resolves the link again and watches what it finds. Item 8's tree service takes this watch over. The app does not watch ~ui_state~ or the recent notes, which are its own files.
 
 * Threads
 
@@ -49,21 +50,27 @@ The task runs on the UI thread and owns its state. Reading, writing, resolving f
 
 * States
 
-- *Good.* The task keeps the text it last read without error, for Restore.
-- *In trouble.* The file does not parse, cannot be read, or is gone after it was there. The config stays. An app edit is refused with the same message, so it never overwrites a file someone is halfway through. Restore writes the kept text over the file.
-- *No file yet.* Not trouble. The first app edit makes it.
+- *Good.* The task keeps the text it read, for Restore.
+- *In trouble.* The file does not parse, cannot be read, or is gone or empty after it had text. An empty file is trouble because some editors empty a file before they write it, and it would read as a config with no tabs. The config stays, and an app edit is refused with the same message, so it never overwrites a file someone is halfway through.
+- *Restore* writes the kept text over the file, unless the file turns out to be good, when it only clears the trouble.
+- *Gone or unreadable.* A watch ends with its folder, on Windows without an event, so the task reads again each second until the file can be read, and then watches again.
+- *No file yet.* Not trouble. The task makes the config's folder, to have something to watch, and the first app edit makes the file. An empty file at launch counts the same, and drops no tab's kept state.
 - *Broken at launch.* The app starts without tabs, as today, and shows the strip without Restore, since it has no good text yet. Once the file is fixed, the tabs appear.
-- *Before the watch starts.* The task reads the file once after the watcher starts, so an edit made during launch is not missed. It makes the config's folder if there is none, to have something to watch.
-- *Not watched.* If the watcher does not start, the log says so and the app reads the file only at its own edits, as today. A shape for "has lost track" comes with [[id:step-value-state][a value and its state]] (#257).
+- *Launch.* The task reads the file once after the watcher starts, so an edit made during launch is not missed.
+- *Quit.* ~start_quit~ waits for the edits already asked for, as it does for the recent notes.
+- *Not watched.* If the watcher does not start, the log says so, and the app reads the file only at its own edits and Restore. A shape for "has lost track" comes with [[id:step-value-state][a value and its state]] (#257).
+- *A missing folder.* As today, each read leaves out a tab whose folder is not there. After an unmounted drive comes back, its tab returns at the next read.
 
-A tab that names a missing folder or an unknown theme is not trouble. It is left out or drawn plain, and logged once when it appears rather than at each save.
+A tab left out, or with an unknown theme, is not trouble. ~Settings~ keeps the last read's problems, a missing folder now among them, and logs only the new ones.
 
 ~ui_state~ forgets a tab's order and list or tree at launch only, not on ~ConfigChanged~. Otherwise cutting a tab and pasting it back between two saves would lose them.
+
+~init_runtime~ is given the config file and where watch events come from. Without a file there is no task, so no test reads or watches the real config.
 
 * Tensions
 
 - T1 and TB, a mirror that says when it lost track: deferred to #257. Here only trouble has a type.
-- T3, holders of a key hear when it goes: ~Trail~ still does not hear ~ConfigChanged~, so Back can reopen a removed notebook. Deferred to 4b, which comes next. Until then an outside edit can cause it, as Remove does today.
+- T3, holders of a key hear when it goes: deferred to 4b, which comes next. Until then an outside edit can do what Remove does today, such as leave Back able to reopen a removed notebook. A new name or theme also rebuilds that tab's tree and page, so a rename being typed there is lost. 4b rebuilds only when the tab's reach changes.
 - T4, one door for writes: resolved for ~config.toml~.
 - T5, no atomic step across disk and memory: accepted, as the last write wins.
 
@@ -72,20 +79,20 @@ The config stays ~ConfigChanged { before, now }~, not ~Changed<K, S>~. No query 
 * Alternatives
 
 - *Check the file's hash before each write and try again.* More code for a case the owner does not have.
-- *Keep the last good text in the state folder,* so Restore works after a restart. It is one more file to keep right, for a file that was broken while the app was closed.
+- *Keep the last good text in the state folder,* so Restore works after a restart. It is one more file to keep right, for a file that broke while the app was closed.
 - *Read the file when a window gains focus.* No watcher, but an edit made beside the app would not show until a click.
 
 * Deleted
 
-~config_file~, ~edit_config~, ~reread~, ~list_folder~'s copy of them, the second read in ~remove_notebook~, and ~ui_state::subscribe~.
+~config_file~, ~set_config_file_for_test~, ~edit_config~, ~reread~, ~list_folder~'s copy of them, the second read in ~remove_notebook~, and ~ui_state::subscribe~.
 
 * PRs
 
-1. The task, the watcher, the strip with its error and Restore. Closes #245, and does the config half of #220.
-2. A few lines of the file around the error, with its line marked. Closes #246.
+1. The task, for the app's own edits: in order, through a link, waited for on quit. Does the config half of #220.
+2. The watcher, the trouble and the strip. Closes #245 and #246.
 
-Tests drive the task through ~WatchSource::Channel~: edits at once from two windows, a save in two steps, a break and its fix, Restore, a linked config, a file removed and put back.
+Tests drive the task through ~WatchSource::Channel~: edits at once from two windows, a save that empties the file first, a break and its fix, Restore after a fix, a linked config and one pointed elsewhere, a folder removed and put back, quit with an edit waiting.
 
 * Map
 
-/Config/ loses its "Today" and gains the task, the trouble and the last write rule. /Watcher/ adds the config's folder. /UI state/ says it forgets tabs at launch only. The guide's sentence on a config that does not parse says what the strip does.
+/Config/ loses its "Today", gains the task, the trouble and the last write rule, and no longer names ~ui_state~ as a reader. /Watcher/ adds the config's folder. /UI state/ says it forgets tabs at launch only. The guide says the same of a tab's settings, and what the strip does for a config that does not parse.
