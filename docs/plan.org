@@ -445,7 +445,7 @@ Only if item 8's watcher is too slow after a ~git switch~.
 :PROPERTIES:
 :ID: followup-quirk-audit
 :BRANCH: org-lint
-:PR: [[https://github.com/andyp1xe1/orgarium/pull/277][#277]]
+:PRS: [[https://github.com/andyp1xe1/orgarium/pull/321][#321]] [[https://github.com/andyp1xe1/orgarium/pull/277][#277]]
 :NOTES: docs/notes/org-quirks.org docs/notes/archive/list-nesting.org
 :END:
 
