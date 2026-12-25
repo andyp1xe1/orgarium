@@ -451,4 +451,4 @@ Only if item 8's watcher is too slow after a ~git switch~.
 :NOTES: docs/notes/org-quirks.org docs/notes/archive/list-nesting.org
 :END:
 
-~org-lint~ starts with a heading line inside a block. The other first rules follow, as the note orders them.
+The parser reports what is unfinished, and ~org-lint~ words it and offers fixes. Blocks and drawers come first, then the rest in the order of the note.

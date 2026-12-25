@@ -4,11 +4,11 @@
 
 | Concept | Crate | What it does |
 |---+---+---|
-| Parser | ~org-syntax~ (~crates/org~) | Reads Org into blocks and inline objects, each with its byte range, and says which list item holds each block. |
+| Parser | ~org-syntax~ (~crates/org~) | Reads Org into blocks and inline objects, each with its byte range, says which list item holds each block, and, when asked, what an unfinished block still needs. |
 | Model | ~org-model~ (~crates/doc~) | Holds what the parser returns: blocks, rich text, and dates. |
 | Note | ~org-text~ (~crates/text~) | Holds the text and its blocks, and parses again after each edit. |
 | Editor | ~org-text~ | Keeps the selection as byte offsets and turns every command into a text replacement. |
-| Linter | ~org-lint~ (~crates/lint~) | Says where Org reads a note differently from what was probably meant, and which edits would fix it. |
+| Linter | ~org-lint~ (~crates/lint~) | Puts the parser's findings into words, hints at what was probably meant, and says which edits would fix it. |
 | Decoration | ~org-text~ (~deco.rs~) | Says what the page shows over a range and how the caret treats it. |
 | Page | ~note-page~ (~crates/page~) | ~TextPage~ lays out and draws the decorations, and maps input back to offsets. |
 | Controls | ~ui-kit~ (~crates/kit~) | Provides every control, the calendar and the clock included. |
