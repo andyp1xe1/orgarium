@@ -178,5 +178,10 @@ fn start_quit(ask: Ask, status: i32, cx: &mut App) {
 
 /// GPUI gives this 200 ms, and it cannot ask or cancel.
 pub(super) fn save_on_exit(cx: &mut App) -> impl Future<Output = ()> + use<> {
-    store(cx).read(cx).write_on_exit(cx)
+    let notes = store(cx).read(cx).write_on_exit(cx);
+    let config = super::settings::flush(cx);
+    async move {
+        notes.await;
+        config.await;
+    }
 }

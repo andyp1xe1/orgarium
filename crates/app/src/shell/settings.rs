@@ -1,5 +1,9 @@
 use super::notebooks::read_config_in;
-use gpui::{App, AppContext, AsyncApp, Context, Entity, EventEmitter, Global, Task, WeakEntity};
+use async_channel::{Receiver, Sender};
+use gpui::{
+    App, AppContext, AsyncApp, BackgroundExecutor, Context, Entity, EventEmitter, Global, Task,
+    WeakEntity,
+};
 use runtime::spine::{Key, Tab};
 use runtime::{Config, ConfigFile};
 use std::collections::{BTreeSet, HashMap};
@@ -13,14 +17,20 @@ impl Global for Held {}
 type Answer = Box<dyn FnOnce() + Send>;
 type Edit = Box<dyn FnOnce(&ConfigFile) -> Answer + Send>;
 
+enum Turn {
+    Edit(Edit),
+    Flush(Sender<()>),
+}
+
 pub(super) struct Settings {
     config: Arc<Config>,
     file: Option<FileTask>,
 }
 
 struct FileTask {
-    edits: async_channel::Sender<Edit>,
-    _task: Task<()>,
+    turns: Sender<Turn>,
+    _write: Task<()>,
+    _set: Task<()>,
 }
 
 #[derive(Clone, Debug)]
@@ -89,10 +99,14 @@ impl Settings {
         let entity = cx.new(|cx| Settings {
             config: Arc::new(config.unwrap_or_default()),
             file: file.map(|file| {
-                let (edits, asked) = async_channel::unbounded();
-                let run = async move |this, cx: &mut AsyncApp| run(this, file, asked, cx).await;
-                let _task = cx.spawn(run);
-                FileTask { edits, _task }
+                let (turns, asked) = async_channel::unbounded();
+                let (written, edited) = async_channel::unbounded();
+                let bg = cx.background_executor().clone();
+                FileTask {
+                    turns,
+                    _write: cx.background_spawn(write(file, asked, written, bg)),
+                    _set: cx.spawn(async move |this, cx| set_edited(this, edited, cx).await),
+                }
             }),
         });
         cx.set_global(Held(entity.clone()));
@@ -109,17 +123,30 @@ impl Settings {
     }
 }
 
-async fn run(
-    this: WeakEntity<Settings>,
+async fn write(
     file: ConfigFile,
-    asked: async_channel::Receiver<Edit>,
+    asked: Receiver<Turn>,
+    written: Sender<(Answer, Option<Config>)>,
+    bg: BackgroundExecutor,
+) {
+    while let Ok(turn) = asked.recv().await {
+        match turn {
+            Turn::Edit(edit) => {
+                let file = file.clone();
+                let run = move || (edit(&file), read_config_in(Some(file)));
+                _ = written.try_send(runtime::unblock(&bg, run).await);
+            }
+            Turn::Flush(done) => _ = done.try_send(()),
+        }
+    }
+}
+
+async fn set_edited(
+    this: WeakEntity<Settings>,
+    edited: Receiver<(Answer, Option<Config>)>,
     cx: &mut AsyncApp,
 ) {
-    let bg = cx.background_executor().clone();
-    while let Ok(edit) = asked.recv().await {
-        let file = file.clone();
-        let turn = move || (edit(&file), read_config_in(Some(file)));
-        let (answer, config) = runtime::unblock(&bg, turn).await;
+    while let Ok((answer, config)) = edited.recv().await {
         if let Some(config) = config
             && this.update(cx, |s, cx| s.set(config, cx)).is_err()
         {
@@ -127,6 +154,12 @@ async fn run(
         }
         answer();
     }
+}
+
+fn ask(turn: Turn, cx: &App) -> bool {
+    let held = cx.try_global::<Held>();
+    let file = held.and_then(|h| h.0.read(cx).file.as_ref());
+    file.is_some_and(|f| f.turns.try_send(turn).is_ok())
 }
 
 pub(super) fn edit<T: Send + 'static>(
@@ -138,9 +171,7 @@ pub(super) fn edit<T: Send + 'static>(
         let result = change(file).map_err(|e| e.to_string());
         Box::new(move || _ = done.try_send(result))
     });
-    let held = cx.try_global::<Held>();
-    let file = held.and_then(|h| h.0.read(cx).file.as_ref());
-    if file.is_none_or(|f| f.edits.try_send(edit).is_err()) {
+    if !ask(Turn::Edit(edit), cx) {
         return Task::ready(Err("no folder for config.toml".into()));
     }
     cx.background_spawn(async move {
@@ -149,9 +180,10 @@ pub(super) fn edit<T: Send + 'static>(
     })
 }
 
-pub(super) fn flush(cx: &App) -> Task<()> {
-    let written = edit(|_| Ok(()), cx);
-    cx.background_spawn(async move { _ = written.await })
+pub(super) fn flush(cx: &App) -> impl Future<Output = ()> + use<> {
+    let (done, written) = async_channel::bounded(1);
+    ask(Turn::Flush(done), cx);
+    async move { _ = written.recv().await }
 }
 
 pub(super) fn roots_differ(a: &Config, b: &Config) -> bool {

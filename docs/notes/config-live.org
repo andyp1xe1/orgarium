@@ -46,7 +46,7 @@ pub(super) struct Trouble {
 
 * Threads
 
-The task runs on the UI thread and owns its state. Reading, writing, resolving folders and starting the watcher run on ~blocking~.
+The task runs in the background and owns its state. A small task on the UI thread sets what it read and answers the caller. The disk half is off the UI thread because GPUI blocks that thread while it waits at exit. Reading, writing, resolving folders and starting the watcher run on ~blocking~.
 
 * States
 
@@ -57,7 +57,7 @@ The task runs on the UI thread and owns its state. Reading, writing, resolving f
 - *No file yet.* Not trouble. The task makes the config's folder, to have something to watch, and the first app edit makes the file. An empty file at launch counts the same, and drops no tab's kept state.
 - *Broken at launch.* The app starts without tabs, as today, and shows the strip without Restore, since it has no good text yet. Once the file is fixed, the tabs appear.
 - *Launch.* The task reads the file once after the watcher starts, so an edit made during launch is not missed.
-- *Quit.* ~start_quit~ waits for the edits already asked for, as it does for the recent notes.
+- *Quit.* ~start_quit~ waits for the edits already asked for, as it does for the recent notes. The wait reads nothing. Closing the last window does not go through ~start_quit~, so ~save_on_exit~ waits for them too, for the 200 ms GPUI gives it.
 - *Not watched.* If the watcher does not start, the log says so, and the app reads the file only at its own edits and Restore. A shape for "has lost track" comes with [[id:step-value-state][a value and its state]] (#257).
 - *A missing folder.* As today, each read leaves out a tab whose folder is not there. After an unmounted drive comes back, its tab returns at the next read.
 
