@@ -193,6 +193,7 @@ After 4a, before 4b. Two PRs, per the note's PR split.
 **** REVIEW [#A] PR 1: the task for the app's own edits                :pr:
 :PROPERTIES:
 :ID: pr-4c-1
+:PRS: [[https://github.com/andyp1xe1/orgarium/pull/328][#328]]
 :BRANCH: config-live
 :END:
 
