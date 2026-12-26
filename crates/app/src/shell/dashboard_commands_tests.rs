@@ -1,13 +1,19 @@
 use super::frame::Frame;
 use super::registry::{recent, set_recent_file_for_test};
-use super::settings::set_config_file_for_test;
-use super::tests::{app, real};
+use super::tests::{app_with, real};
 use gpui::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, px, size};
 use runtime::{ConfigFile, load_recent};
 use std::fs;
 use std::path::{Path, PathBuf};
 use testkit::under;
 use ui_kit::Controls;
+
+fn config_in(root: &Path) -> ConfigFile {
+    ConfigFile {
+        path: root.join("config.toml"),
+        home: Some(root.to_path_buf()),
+    }
+}
 
 fn dashboard<'a>(
     app: &'a mut TestAppContext,
@@ -20,15 +26,11 @@ fn dashboard<'a>(
     fs::write(&b, "#+title: Beta\n").unwrap();
     let recent = root.join("recent");
     fs::write(&recent, format!("0\t{}\n0\t{}\n", a.display(), b.display())).unwrap();
-    let config = ConfigFile {
-        path: root.join("config.toml"),
-        home: Some(root.to_path_buf()),
-    };
+    let config = config_in(root);
     config.add_notebook(&work).unwrap();
     app.update(|cx| {
         crate::init(cx);
         set_recent_file_for_test(recent, cx);
-        set_config_file_for_test(config.clone(), cx);
         let config = super::notebooks::read_config_in(Some(config.clone())).unwrap();
         super::tests::set_config(config, cx);
     });
@@ -69,7 +71,7 @@ fn tab(root: &Path) -> String {
 fn a_recent_note_s_x_and_a_notebook_s_tab_menu_take_them_off_their_lists_and_leave_the_files() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
-    let mut app = app();
+    let mut app = app_with(Some(config_in(&root)));
     let (frame, config, cx) = dashboard(&mut app, &root);
     let place = |cx: &mut VisualTestContext| {
         frame.read_with(cx, |f, cx| match &f.shown {
@@ -133,7 +135,7 @@ fn a_recent_note_s_x_and_a_notebook_s_tab_menu_take_them_off_their_lists_and_lea
 fn removing_a_notebook_s_tab_leaves_the_view_of_it_that_was_open() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
-    let mut app = app();
+    let mut app = app_with(Some(config_in(&root)));
     let (frame, config, cx) = dashboard(&mut app, &root);
     let work = root.join("work");
     let query = runtime::Query {
@@ -161,7 +163,7 @@ fn removing_a_notebook_s_tab_leaves_the_view_of_it_that_was_open() {
 fn home_draws_a_note_its_notebook_has_read_from_the_index_not_the_disk() {
     let dir = tempfile::tempdir().unwrap();
     let root = real(&dir);
-    let mut app = app();
+    let mut app = app_with(Some(config_in(&root)));
     let (frame, _, cx) = dashboard(&mut app, &root);
     let work = root.join("work");
     let show = |key: runtime::spine::Key, cx: &mut VisualTestContext| {

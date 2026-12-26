@@ -1,5 +1,6 @@
 use super::model::{Config, Look, Problem, Query, Removal, Sources, Tab, inside};
 use super::nest::{nested, resolve_folder};
+use super::parse::Loaded;
 use super::{ConfigFile, normalize};
 use std::io::{self, ErrorKind};
 use std::path::Path;
@@ -68,8 +69,12 @@ impl ConfigFile {
     }
 
     pub fn remove_tab(&self, index: usize) -> io::Result<Removal> {
-        let mut doc = self.read()?;
+        let doc = self.read()?;
         let loaded = self.parse(&doc)?;
+        self.remove(index, doc, &loaded)
+    }
+
+    fn remove(&self, index: usize, mut doc: DocumentMut, loaded: &Loaded) -> io::Result<Removal> {
         let config = &loaded.config;
         let tab = config
             .tabs
@@ -124,11 +129,12 @@ impl ConfigFile {
 
     pub fn remove_notebook(&self, folder: &Path) -> io::Result<Option<Removal>> {
         let folder = resolve_folder(&normalize(folder));
-        let config = self.load()?;
-        let index = config.tabs.iter().position(
+        let doc = self.read()?;
+        let loaded = self.parse(&doc)?;
+        let index = loaded.config.tabs.iter().position(
             |t| matches!(t, Tab::Notebook { root, .. } if resolve_folder(root) == folder),
         );
-        index.map(|i| self.remove_tab(i)).transpose()
+        index.map(|i| self.remove(i, doc, &loaded)).transpose()
     }
 
     pub fn move_tab(&self, from: usize, to: usize) -> io::Result<bool> {

@@ -1,7 +1,7 @@
 use super::frame::{Frame, Shown};
 use super::registry::live_notebook;
-use super::settings::{config, roots, set_config_file_for_test};
-use super::tests::{app, close_windows, folder, real, set_config};
+use super::settings::{config, roots};
+use super::tests::{app, app_with, close_windows, folder, real, set_config};
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext, WindowHandle, px, size};
 use notebook::Scope;
 use runtime::spine::Key;
@@ -78,10 +78,9 @@ fn check_remove_notebook(is_repo: bool) {
         home: Some(root.clone()),
     };
     file.add_notebook(&work).unwrap();
-    let app = app();
+    let app = app_with(Some(file.clone()));
     app.update(|cx| {
         crate::init(cx);
-        set_config_file_for_test(file.clone(), cx);
         let cfg = super::notebooks::read_config_in(Some(file.clone())).unwrap();
         set_config(cfg, cx);
     });

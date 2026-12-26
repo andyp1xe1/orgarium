@@ -1,4 +1,4 @@
-use super::settings::{config_file, settings};
+use super::settings::edit;
 use gpui::{App, Task};
 use runtime::{Config, ConfigFile, Query, Sources, Tab};
 use std::path::PathBuf;
@@ -80,44 +80,14 @@ fn resolved(tab: Tab, real: &impl Fn(PathBuf) -> PathBuf) -> Option<Tab> {
     })
 }
 
-pub(super) fn list_folder(folder: PathBuf, cx: &mut App) -> Task<Result<PathBuf, String>> {
-    let file = config_file(cx);
-    let added = runtime::spawn_io(cx, move || {
-        let file = file.ok_or("no folder for config.toml")?;
-        file.add_notebook(&folder).map_err(|e| e.to_string())?;
-        let root = runtime::canonicalize(&folder).map_err(|e| e.to_string())?;
-        Ok::<(PathBuf, Option<Config>), String>((root, read_config_in(Some(file))))
-    });
-    cx.spawn(async move |cx| {
-        let (root, config) = added.await?;
-        cx.update(|cx| reread(config, cx));
-        Ok(root)
-    })
+pub(super) fn list_folder(folder: PathBuf, cx: &App) -> Task<Result<PathBuf, String>> {
+    let list = move |file: &ConfigFile| {
+        file.add_notebook(&folder)?;
+        runtime::canonicalize(&folder)
+    };
+    edit(list, cx)
 }
 
-pub(super) fn unlist(root: PathBuf, cx: &mut App) -> Task<Result<(), String>> {
-    edit_config(cx, move |file| file.remove_notebook(&root).map(drop))
-}
-
-fn edit_config(
-    cx: &mut App,
-    edit: impl FnOnce(&runtime::ConfigFile) -> std::io::Result<()> + Send + 'static,
-) -> Task<Result<(), String>> {
-    let file = config_file(cx);
-    let edited = runtime::spawn_io(cx, move || {
-        let file = file.ok_or("no folder for config.toml")?;
-        edit(&file).map_err(|e| e.to_string())?;
-        Ok::<_, String>(read_config_in(Some(file)))
-    });
-    cx.spawn(async move |cx| {
-        let config = edited.await?;
-        cx.update(|cx| reread(config, cx));
-        Ok(())
-    })
-}
-
-fn reread(config: Option<Config>, cx: &mut App) {
-    if let Some(config) = config {
-        settings(cx).update(cx, |s, cx| s.set(config, cx));
-    }
+pub(super) fn unlist(root: PathBuf, cx: &App) -> Task<Result<(), String>> {
+    edit(move |file| file.remove_notebook(&root).map(drop), cx)
 }

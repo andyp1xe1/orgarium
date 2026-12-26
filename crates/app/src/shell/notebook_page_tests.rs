@@ -313,11 +313,8 @@ fn a_folder_added_from_the_spine_is_listed_in_the_config_and_its_page_shows() {
         path: under(&real(&dir), "config/config.toml"),
         home: Some(real(&dir)),
     };
-    let mut app = app();
-    app.update(|cx| {
-        crate::init(cx);
-        super::settings::set_config_file_for_test(config.clone(), cx);
-    });
+    let mut app = super::tests::app_with(Some(config.clone()));
+    app.update(crate::init);
     let (frame, cx) = app.add_window_view(Frame::dashboard);
     cx.run_until_parked();
     cx.update(|window, cx| frame.update(cx, |f, cx| f.list_folder(work.clone(), window, cx)));
