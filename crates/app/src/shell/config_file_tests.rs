@@ -42,3 +42,35 @@ fn config_edits_asked_for_at_once_all_land_in_order_and_before_a_quit() {
     assert_eq!(written.notebooks().collect::<Vec<_>>(), [&b, &c]);
     assert_eq!(app.update(|cx| roots(cx)), [b, c]);
 }
+
+#[test]
+fn a_quit_with_no_config_edit_waiting_does_not_read_the_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = real(&dir).join("config.toml");
+    let app = app_with(Some(ConfigFile { path, home: None }));
+    app.update(crate::init);
+    app.run_until_parked();
+    let _pause = IoPause::before();
+    app.update(super::registry::request_quit);
+    app.run_until_parked();
+    assert_eq!(app.update(|cx| quit_count_for_test(cx)), 1);
+}
+
+#[test]
+fn a_config_edit_asked_for_just_before_the_last_window_closes_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = real(&dir);
+    let folder = root.join("a");
+    fs::create_dir_all(&folder).unwrap();
+    let file = ConfigFile {
+        path: root.join("config.toml"),
+        home: Some(root),
+    };
+    let app = app_with(Some(file.clone()));
+    app.update(crate::init);
+    app.run_until_parked();
+    app.update(|cx| drop(super::notebooks::list_folder(folder.clone(), cx)));
+    app.quit();
+    let written = file.load().unwrap();
+    assert_eq!(written.notebooks().collect::<Vec<_>>(), [&folder]);
+}
