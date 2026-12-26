@@ -58,7 +58,6 @@ impl ConfigFile {
         write_state(&self.leads_to(), doc.to_string().as_bytes())
     }
 
-    /// The file itself when `path` is a link, whether or not it exists.
     fn leads_to(&self) -> PathBuf {
         let mut path = self.path.clone();
         for _ in 0..MAX_LINKS {

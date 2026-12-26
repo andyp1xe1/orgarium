@@ -129,7 +129,6 @@ async fn run(
     }
 }
 
-/// Runs after every edit asked for before it, and answers once the config it leaves is set.
 pub(super) fn edit<T: Send + 'static>(
     change: impl FnOnce(&ConfigFile) -> io::Result<T> + Send + 'static,
     cx: &App,
@@ -150,7 +149,6 @@ pub(super) fn edit<T: Send + 'static>(
     })
 }
 
-/// Ends once every edit asked for so far is written.
 pub(super) fn flush(cx: &App) -> Task<()> {
     let written = edit(|_| Ok(()), cx);
     cx.background_spawn(async move { _ = written.await })
